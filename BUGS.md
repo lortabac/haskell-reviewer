@@ -1,0 +1,506 @@
+# BUGS — adversarial QA of M0–M3
+
+Black-box pass over everything M0, M1, M2 and M3 ship. The spec is the
+oracle, not the code and not the tests. Nothing here comes from reading
+the implementation, except where a finding says so.
+
+- Revision tested: `d464d79` (master). Binary built from it, unmodified.
+- Method: run the real binary, drive it over the CLI and the HTTP API.
+  Temporary git repos under `/tmp` are the fixtures. No browser was
+  available, so the UI itself was not clicked: the API payloads, the
+  served shell and the client source were checked instead.
+- Scope: M0–M3. Out of scope: LLM (§6, M6/M7), HIE and the precise tier
+  (§3, §11.4.6, M8), the expanded diff (§4.6, M4), M5 items (full CPP,
+  `--flag`, dependency links).
+- Eight testers in parallel, one area each: CLI, HTTP/security, diff core,
+  working-tree side, URL/API surface, Markdown, docs/links/highlighting,
+  scale and real projects. Every finding below was reproduced at least
+  twice, most of them by me as well after the report.
+
+Totals: **5 bugs, 9 spec inconsistencies, 6 nits.** One reported bug was
+withdrawn after checking GHC (see *Withdrawn*).
+
+## How to reproduce
+
+Every repro uses the same shape:
+
+```sh
+sh /path/to/fixtures/repos/lib.sh    # or just set these yourself
+export HOME=$(mktemp -d) GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@e GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@e
+export GIT_AUTHOR_DATE='2026-01-01T00:00:00 +0000' GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
+BIN=path/to/haskell-reviewer
+$BIN --no-open --port 8290 --idle-exit 0 [--diff REV]     # token on the "serving at" line
+T=<token>; curl -s -H 'Host: 127.0.0.1:8290' "http://127.0.0.1:8290/$T/api/..."
+```
+
+CBOR routes are decoded with `dev/CborJson.hs` (`make cbor-json`). Git
+status is the oracle for the working tree, `git diff --histogram` and
+`git diff -M` for the diff.
+
+---
+
+# Bugs
+
+## B-1. A size-only change is reported clean; `git status` says modified
+
+**Harm: a changed file is missing from the changed list and the diff.** This
+is the one to fix first: it hides work from the reviewer, silently.
+
+- spec: §11.4.1 "We compare each index entry's stat data with `lstat`: file
+  type and exec bit (a change there is dirty), **size (a change is dirty,
+  as in git**; with a recorded size of 0 it makes a candidate), mtime,
+  ctime, inode and owner." D-318 says it twice: "A size change (recorded
+  size not 0) is dirty without comparing, as git (`git status` says `M`
+  then even if the clean bytes match)".
+
+- repro (no attribute involved, only `core.autocrlf`):
+
+  ```sh
+  git init -q -b main . && git config core.autocrlf true
+  printf 'a\nb\n' > p.hs && git add -A && git commit -qm base
+  sleep 1 && printf 'a\r\nb\r\n' > p.hs      # recorded size 4, disk size 6
+  git hash-object --path=p.hs p.hs; git rev-parse :p.hs   # identical: clean bytes
+  $BIN --no-open --port 8296 --idle-exit 0 --diff HEAD
+  curl -s -H 'Host: 127.0.0.1:8296' "http://127.0.0.1:8296/$T/api/diff-files"   # files: []
+  curl -s -H 'Host: 127.0.0.1:8296' "http://127.0.0.1:8296/$T/api/diff/p.hs"    # status "unchanged"
+  git status --porcelain                                                       # " M p.hs"
+  ```
+
+- observed: `{"generation":1,…,"files":[]}` and `status:"unchanged"`,
+  `runs:[["equal",2]]`. `git status` says ` M p.hs`. Reproduced twice, and
+  in a 324-cell matrix (3 `core.autocrlf` values × 9 attributes × 4 disk
+  forms × 3 actions): **54 cells where the tool says clean and git says
+  modified**, including plain files with no attribute under
+  `core.autocrlf=true`/`input` (8 cells), `text=set` (4), and
+  `text=auto`/`eol=lf`/`eol=crlf`/`text` (42). No cell with different clean
+  bytes was ever missed (0/324), so this is only about the size rule.
+- expected: dirty, i.e. the file listed as `modified` (git's behaviour, and
+  what §11.4.1 spells out).
+- reading of the spec: §11.4.1's earlier bullet, "A file on disk can differ
+  from its blob and still be unchanged (CRLF, `ident`, encodings, LFS)",
+  argues the other way for exactly these bytes. But that sentence is about
+  the *blob vs disk* bytes; the size sentence is unconditional and D-318
+  states it with git as the reference. Pick one and make the spec and the
+  code agree; today the code does the hash check first and accepts a match.
+
+## B-2. `filtered` is always false in browse mode: the "filtered file" note never shows
+
+- spec: §11.4.1 "A file under any other filter (e.g. LFS), `ident` or
+  `working-tree-encoding` can't be checked without running the filter, which
+  we never do: unless clean by stat, it is dirty, shown as its on-disk text
+  with a "filtered file" note (`filtered: true` on `api/file`, `api/source`
+  and `api/markdown`, D-319, D-343…)". §4.2: "A filtered file (§11.4) has
+  the same note as in the source view (D-343)." Nothing exempts browse mode.
+
+- repro:
+
+  ```sh
+  git init -q -b main .; printf 'packages: .\n' > cabal.project
+  printf 'name: f3\nversion: 0\n' > f3.cabal
+  mkdir docs && printf '*.md filter=lfs\n' > .gitattributes
+  printf '# Doc\n\nbody\n' > docs/tracked.md && git add -A && git commit -qm one
+  printf '# Doc\n\nbody changed\n' > docs/tracked.md        # not clean by stat
+  git check-attr -a docs/tracked.md                          # filter: lfs
+  $BIN --no-open --port 8291 --idle-exit 0                   # browse mode
+  curl … "/$T/api/file/tree/docs/tracked.md"      | cborjson  # filtered:false
+  curl … "/$T/api/markdown/tree/docs/tracked.md"  | cborjson  # filtered:false
+  ```
+
+- observed: `{"generation":1,"kind":"text","text":"# Doc\n\nbody changed\n","filtered":false}`
+  and the same `filtered:false` on `api/markdown`. Reproduced in two server
+  processes and on five repos: `filter=lfs`, `filter=<custom driver>`,
+  `ident`, `working-tree-encoding`, an untracked filtered file, and the
+  project's own `fixtures/repos/worktree.sh` fixture. The same repo started
+  with `--diff HEAD` (so the working tree is the head side) reports
+  `filtered:true` on the two file routes and `note:"filtered"` in
+  `api/diff-files`, so only the browse-mode path loses it. `api/source` is
+  the same (`filtered:false`).
+- expected: `filtered:true` in browse mode too, and the note in the file
+  and Markdown views.
+- likely cause: the listing for the `tree` side never computes file notes;
+  the working-tree side of `--diff` does. Same option key, two code paths.
+
+## B-3. A file that disappears between listing and read: three different answers
+
+- spec: §11.6.2 "A module or source file that doesn't exist is a 404 with a
+  small JSON body (D-166, D-265); other errors are plain text." D-265: "a
+  path not listed, `%2F`, a bad segment or a **gone file**: 404
+  `{generation, kind: not-found, what: file}`". D-81: "read error: 500
+  `cannot read file`". D-166: "gone file: same answer for the client".
+
+- repro (browse mode; file listed at generation N, removed before the read):
+
+  ```sh
+  cp src/Hadd.hs src/Tmp1.hs     # in a cabal project, add Tmp1 to exposed-modules
+  curl -X POST -H "Origin: http://127.0.0.1:$P" -H 'Content-Type: application/json' \
+       -d '{}' "/$T/api/reload"
+  rm src/Tmp1.hs
+  curl -i "/$T/api/file/tree/src/Tmp1.hs"     # 404, plain "not found"
+  curl   "/$T/api/source/tree/src/Tmp1.hs"    # 200, highlight "lexed"
+  curl   "/$T/api/module/tree/Tmp1"           # 200, parse "parsed"
+  ```
+
+- observed, reproduced twice each, and over 7 routes:
+  `api/file` → `404` with a plain-text body `not found` (no
+  `{what:"file"}` JSON); `api/markdown` and `api/diff` → the documented
+  `404 {"generation":…,"kind":"not-found","what":"file"}`; `api/source`
+  and `api/module` → `200` with the cached parse. Same for a file replaced
+  by a directory, by a FIFO (no hang, 0.5 ms) and by `chmod 000`.
+- expected: one answer, the 404 JSON of D-265/D-166 on all five routes (or
+  the 500 of D-81 for a read error).
+- why it matters: the source view takes its text from `api/file` and its
+  runs from `api/source` (§11.6.2). Here it gets runs and a 404 for the
+  text: a blank page with an error, instead of "not found" or "cannot read".
+
+## B-4. Code inside Haddock comments is not highlighted
+
+- spec: §5.6 "It applies to the full-source, inline-source, diff and
+  expanded-diff views, **and to docs signatures and code inside Haddock
+  text (D-300)**."
+- repro:
+
+  ```sh
+  cat > src/Hadd.hs <<'EOF'
+  -- | Header with code:
+  --
+  -- @
+  -- sample x = area (Circle x)
+  -- @
+  --
+  -- Inline: @Int@ and @area@.
+  module Hadd where
+
+  -- | A value with @Int@ code.
+  bigValue :: Int
+  bigValue = 1
+  EOF
+  curl … "/$T/api/module/tree/Hadd" | cborjson
+  ```
+
+- observed: both the block and the inline spans come back as
+  `{"kind":"code","inlines":[{"kind":"text","text":"sample x = area (Circle x)\n"}]}`
+  and `{"kind":"code","inlines":[{"kind":"text","text":"Int"}]}`: plain text,
+  no class anywhere in the payload. Markdown `listing` blocks do carry
+  `pieces` with a class (`web/src/docs/RichText.tsx` uses `pieces()` for
+  `listing` and `inlines()` for `code`), so there is nothing for the client
+  to colour.
+- expected: the code in `@…@` carries the §5.6 classes, like a fenced
+  `haskell` block and like docs signatures (which do).
+- note: `Code`/`CodeBlock` in `Core/RichText.hs` hold `[Inline]`; only
+  `CodeListing` holds `[Piece]`. No fixture covers Haddock code, which is
+  why the gap survived the tests.
+
+## B-5. A clean file reported modified, with a diff that is entirely equal
+
+- spec: §11.4.1 "A file on disk can differ from its blob and still be
+  unchanged (CRLF, `ident`, encodings, LFS)." and "So is a file whose `text`
+  or `crlf` attribute is set or unset, when reading it as the value
+  (`text=set`, which `check-attr` prints the same way and git reads as no
+  action) **would clean its bytes differently**." With `core.autocrlf` on,
+  the fallback reading converts exactly like the attribute reading, so the
+  two agree and the file is clean.
+- repro:
+
+  ```sh
+  git init -q -b main . && git config core.autocrlf true
+  printf '*.t text\n' > .gitattributes
+  printf 'l1\r\nl2\r\n' > p.t && git add -A && git commit -qm base
+  sleep 1 && touch p.t                       # racy, so the tool hashes it
+  $BIN --no-open --port 8295 --idle-exit 0 --diff HEAD
+  curl … "/$T/api/diff-files" | jq -c '.files'
+  curl … "/$T/api/diff/p.t" | cborjson | jq -c '{status,diff}'
+  git status --porcelain        # empty
+  ```
+
+- observed: `[{"path":"p.t","status":"modified",…}]` and
+  `{"status":"modified","diff":{"kind":"lines","runs":[["equal",2]]}}`.
+  `git status` is empty and `git hash-object --path=p.t p.t` equals the
+  index blob. Reproduced in 8 cells of the matrix (`text` and `text=set`,
+  disk CRLF or CRLF+BOM, under `core.autocrlf=true`/`input`), twice each,
+  and with `core.autocrlf=input` too. With `core.autocrlf=false` the same
+  file is correctly dirty.
+- expected: clean. The extra-dirty window in §11.4.1 is for the cases where
+  the two readings disagree, and here they do not.
+- side effect: the diff view shows a changed file whose whole diff is
+  equal lines, which §4.5 only allows for the documented extra-dirty cases.
+
+---
+
+# Spec inconsistencies
+
+Behaviour picks one side of two spec statements. These need a decision,
+not a patch. Listed worst first.
+
+## I-1. `api/search`, `api/refs`, `api/text-search`: which sides?
+
+§4.7 and D-332: "In diff mode, search, find references and text search use
+the page's side, and head on pages with no side". D-207 and D-294 say "side
+`tree` only (else plain 404)". Observed under `--diff`: `head` 200, `base`
+200, `tree` 404 on all three routes. The behaviour follows §4.7; the two
+decision entries are wrong as written and will mislead the next
+implementer. (Browse mode is unaffected.)
+
+## I-2. HEAD is exempt from the `Origin` check but 405 on most API routes
+
+§11.6.1 models HEAD like GET ("for methods other than `GET` and `HEAD`,
+checks that `Origin` is the page's own"), D-80/D-81 say "GET only, HEAD and
+others: 405". Observed: HEAD is accepted (200, with `Content-Length`, no
+body) and skips the `Origin` check on `api/session`, `/` and the assets —
+including with `Origin: http://evil.example` — while
+`api/files`, `api/file`, `api/modules`, `api/indexing`, `api/events`,
+`api/prefs`, `api/reload` answer 405 with `Allow:`. So the server
+implements the union of the two rules. `api/session` and the shell answer
+HEAD, everything else does not: pick one.
+
+## I-3. Error bodies on CBOR routes: JSON, plain text, or both
+
+D-165: "one encoding per route, whatever the answer … Errors stay plain
+text." §11.6.2: "A module or source file that doesn't exist is a 404 with a
+small JSON body (D-166, D-265); other errors are plain text." Observed:
+`api/module`, `api/source`, `api/markdown` and `api/diff` answer their
+not-found case with `application/json`, while `api/file` answers a not-found
+path with plain text `not found` and a bad `ws` on `api/diff` with plain
+`400`. Three shapes for one rule. The fixtures
+(`source-not-found.json`, `module-not-found.json`) show JSON is deliberate,
+so D-165's "errors stay plain text" is the stale sentence — and then
+`api/file`'s plain text is the odd one out (see B-3).
+
+## I-4. `--idle-exit` is capped at 10080 minutes and nothing says so
+
+§2.1 special-cases only "`0` turns this off". Observed: `--idle-exit 10081`
+(and `999999`) exit 2 with `invalid minutes: … (expected 0 to 10080)`;
+`--help` says only "Exit after this long with no browser tab (0: never)".
+Either allow any count or document the range in §2.1 and in `--help`.
+Same class: `--port 0` is rejected (`expected 1 to 65535`), although `0` is
+the conventional "give me a free port", which is also the documented
+default; and no port range is documented.
+
+## I-5. Start-up environment failures exit 2, which §2.1 reserves for bad usage
+
+§2.1: "`0` normal exit, `1` internal error, `2` bad usage or invalid input
+(unknown revision, not a git repo when `--diff` is given, unreadable ROOT)".
+Observed, each twice: port already in use, `--port 1` (`EACCES`), and an
+unwritable or directory `--trace-file` all exit 2 with a clear message
+(`cannot listen on 127.0.0.1:8303: Address already in use`). None of these
+is bad usage. Either list them in §2.1 or use 1.
+
+## I-6. "8 token classes", nine are listed and nine are on the wire
+
+§5.6 lists keyword, type/constructor, variable, operator, literal, comment,
+pragma, CPP-excluded and CPP-directive (nine); D-31 says "8 token classes".
+The wire enum is 0..8, i.e. the nine. Fix D-31 (or merge two classes).
+
+## I-7. Loose `.lhs`: "at least one code block" or "at least one `haskell` block"?
+
+§2.3: "read the same way when it has no Bird or LaTeX code outside fenced
+blocks and **at least one code block**". D-221: "**at least one ```haskell
+block**". A loose `.lhs` whose only fence is ` ```python ` is read with
+GHC's unlit and fails (`GHC-58481 parse error on input '#'`), i.e. D-221
+wins. Under §2.3 it should be read as markdown-unlit and come out as an
+empty module with the "no Haskell code block" warning.
+
+## I-8. Markdown pages in diff mode: "browse mode only" or on both sides?
+
+§4.2 ends the Markdown paragraph with "Browse mode only for now." and D-328
+repeats it. But §5.1 puts "Markdown: the same file, the hash kept" in the
+per-view table of the side switch, and §5.3 lets `3` open the diff from a
+Markdown page. Observed: `api/markdown/head|base` render both commit sides
+correctly (200/404 per side), so the feature is there and the "browse mode
+only" sentence is stale. One leftover from the split: in diff mode the
+shell serves `/md/tree/…` and `/md/nosuchside/…` as a page (200 text/html)
+although no such side exists, so those URLs are reachable pages whose API
+call 404s.
+
+## I-9. `record-dot` is not the reason for a module's own dotted fields
+
+§3: a guess carries its reasons, "ambiguous, not ready, not parsed,
+Template Haskell, CPP, **record dot**, …". Observed: `r.val` in the module
+that declares `val` is labelled `["this-module"]`; the same syntax on a
+field from another module gets `["record-dot"]`. Both are dotted lookups
+and neither is exact, so the own-module case should carry `record-dot` too
+(the hover card is where "why it's a guess" shows, §4.4).
+Related, same area: the reason codes `via-splice` and `data-kinds` exist in
+the resolver but no input reaches them (see N-5).
+
+---
+
+# Nits
+
+## N-1. Warp's own 400s have no `Vary: Accept-Encoding`
+
+D-169: "Every response gets `Vary: Accept-Encoding`." A request that warp
+rejects itself (bad header, oversized header) gets CSP, `Referrer-Policy`,
+`nosniff` and `no-store` but no `Vary`. No body to compress, so no harm.
+
+## N-2. Repeating a flag says "Invalid option"
+
+`--port 8306 --port 8307` exits 2 with "Invalid option `--port'". The
+option is valid; the repetition is the problem. Same for `--diff`, `--ghc`,
+`--trace-file`, `--no-open`, `--verbose`. `-h -h` prints help instead.
+
+## N-3. `--ghc 99.99` is accepted
+
+Only the `X.Y[.Z]` shape is checked, so a version no companion can ever
+match starts the server silently. M8 concern, cheap to reject or warn.
+
+## N-4. A git whose version cannot be read says "… : " and nothing
+
+With `PATH` pointing at a `git` that prints nothing (`/bin/false`):
+`cannot read the version of git at /tmp/fakebin/git: ` — trailing detail
+empty. Exit code 2 is right (D-81); just say what happened.
+
+## N-5. `via-splice` and `data-kinds` are unreachable
+
+Resolver reason codes that no fixture emits (`Core/Resolve.hs`
+`plainLookup`, `dotField`). Either emit them or drop them from the tables.
+Everything else in the reason set was produced: `ambiguous`, `not-ready`,
+`not-parsed`, `made-by-splice`, `made-by-splice-here`, `cpp-import`,
+`record-dot` (foreign field only), `wildcard`, `unlisted-module`,
+`loose-import`, `ambiguous-module`, `listed-not-found`, `this-module`. No
+*silent* guess was found among decl/module targets, except `C {..}` on a
+constructor of the same module: `ca`/`cb` link as exact `field:C.ca` while
+GHC binds them as wildcard locals.
+
+## N-6. The base side's progress sits at 0 until head is done
+
+On wire-server in diff mode, `api/indexing/base` stayed `0/1972` while
+`api/indexing/head` went 1190 → 1878, then both jumped to 1972 (reproduced
+twice by two testers). Not a spec violation (§10.2 asks for the changed
+modules first), but the header's summed progress (D-333) under-reports and
+then jumps, so it cannot be used to estimate the wait.
+
+---
+
+# Withdrawn, or not confirmed
+
+- **Pattern synonyms exported by their bare name show `exported:false`.**
+  Reported as a bug, then withdrawn: GHC rejects `module M (P1)` for a
+  pattern synonym on 9.6/9.10/9.12/9.14 (`GHC-76037 Not in scope: type
+  constructor or class 'P1'`), so the input is invalid and there is no GHC
+  answer to be wrong about. What remains is a *self*-contradiction for that
+  invalid input: the declaration says `exported:false` while the same
+  payload lists it in `exports` and `api/refs` returns an `export` row at
+  the export item's span. Also: `Con (C1)`, `PsBare (P1)` and `T (.., ff)`
+  are export forms GHC rejects (`GHC-89515 Illegal export form`) and the
+  tool accepts and answers; every one of the 24 valid export forms checked
+  matches GHC.
+- **Navigation while indexing above the §10.1 "within an indexed module <
+  100 ms" target.** Measured p95 131/116/104/107 ms on wire-server during
+  indexing, 8–10 ms after. Measured with eight testers' load on the same
+  machine, so not a result: needs a `make bench` run on an idle machine
+  before anyone calls it a miss (§10.3).
+- **A port cannot be reused right after exit** (`EADDRINUSE`). Reported by
+  one tester; I could not reproduce it (restarted on the same port at once,
+  twice). Likely the old process still held the socket.
+
+---
+
+# Coverage
+
+What was checked and behaved. Counts are per area; the detailed repro kits
+are disposable (`/tmp/qa/<area>/`).
+
+**CLI and lifecycle** (149 runs): the whole revspec matrix (`A..B`,
+`A...B`, `REV`, empty end = HEAD, `..`-in-end / base-ending-`.` /
+head-starting-`.` rejected with the usage text, `-`-leading revisions,
+`HEAD@{0}`, `HEAD~0`, light and annotated tags, dotted tag names,
+6000-char specs, control characters escaped in messages); every resolution
+error with D-316's wording and the shallow-clone hints; first merge base on
+a real criss-cross; no URL before the checks pass; stdout empty in all 149
+runs; token 32 base64url chars, 47/47 distinct; Host rules; SIGTERM/SIGINT
+and idle exits (0, 60 s, 84 s after a closed stream; `--idle-exit 0` never);
+the treeless partial clone (URL, then 500 `cannot list files`); ROOT a
+subdirectory with the outside count.
+
+**HTTP, security, protocol**: strict token (404, no leak, headers intact on
+every rejection); Host 403 on 19 variants including a raw HTTP/1.0 request
+without one; Origin checked first, no CORS preflight answered; body cap
+exact at 4095/4096 → 200 and 4097 → 413, chunked too; gzip switching
+exactly at 860 bytes, honouring `gzip;q=0`, never the stream, decompression
+byte-identical; CSP/`no-referrer`/`nosniff`/`no-store` on 200/400/403/404/
+405/413/415/500 and on the stream; hashed assets `immutable`; traversal,
+`.git`, NUL, backslash and absolute static paths all 404; SSE `hello {}` →
+per-side `indexing` → `generation` before that generation's indexing
+(never on open), 15.0015 s keep-alives, Last-Event-ID ignored, clean EOF on
+exit, idle-exit only after the stream closes.
+
+**Diff core** (0 findings in ~4,500 line-diff pairs and ~7,000 requests):
+line diff identical to `git diff --histogram` on 4,540 pairs (exhaustive
+63×63 over {a,b}^≤5, compaction stress, 300 KB–1 MiB repetitive files) and
+560 `?ws=ignore` pairs vs `git diff -w`; pairing identical to
+`git diff -M`, including the exact-rename candidate quirk at 204/205
+sources, 50 % inclusive / 49 % excluded, the unique-basename ≥ 75 % step,
+the 1000² rename limit, the read budget, the 200 M span-merge budget, the
+64 MiB score cap (exact pairing still works), untracked files taking part,
+`similarity` = k for every k in 50…100; every `note` and kind (binary, too
+large, symlink, submodule, not-local, too-slow at 2.01 s, type/mode change,
+CRLF/BOM, filtered, "No changes in this file"); 404 body byte-identical to
+`api/source`'s, bad `ws` plain 400, plain 404 in browse mode and for
+`api/reload` on a range; the 100,000-row cap; `outside` 152 → 100 paths.
+
+**Working-tree side** (324-cell matrix + hand-built trees): the changed set
+against `git status`; ignore sources; `ident`, LFS and
+`working-tree-encoding`; skip-worktree, sparse, intent-to-add, unmerged,
+recorded size 0; symlinks, FIFOs, symlinked leading dirs, `000` perms,
+gitlinks (a moved HEAD is clean, as specified), nested repos, NUL bytes,
+files growing while read, the exact 64 MiB cap; browse mode reading disk
+bytes as they are vs the index blob in `--diff`; reload (generation,
+`generation` before `indexing`, coalescing, 500 `cannot list files`, range
+404, outside count refreshed). No content change is ever missed: 0/324
+cells with different clean bytes reported clean.
+
+**URLs, sides, API**: every §4.1 URL shape in both modes; a missing side
+404s while the page shell still renders and fetches nothing; not-found
+pages with the prefilled search box for unknown module/path/decl, bad
+percent-encoding, empty and duplicate segments; `api/session` (spec text
+with empty ends as `HEAD`, working-tree head with a null commit,
+`mergeBases` null vs number); generations agree within a snapshot,
+`api/prefs` and `api/session` carry none; `api/modules` (change and
+`settingsChanged`, duplicate `Main`s in the short/full form, "listed, no
+source", generated modules, `.hs-boot` under Other files); decl ids for
+every namespace (`field:Config.port`, pattern-synonym fields,
+`field:FInt.fi` for a data-instance field, `inst:Class:Head`); Haddock
+anchors' data; `api/refs` (1000-cap with total, 404 shapes, not-local 200,
+fields and instances); `api/text-search` (240 code points, hit columns,
+files not searched with reasons, `stopped`, limit bounds); `api/search`
+(best 50 + total, exact-first, qualifiers, case rules, `partial` while
+indexing, 128-code-point cap); `api/file` (1 MiB boundaries at
+1048575/1048576/1048577, NUL at 7999/8000/8001, invalid UTF-8, symlink
+target, submodule commit, `.git` segments, 100k cap, `not-local`); path
+escapes and NUL in the URL; prefs validation and persistence.
+
+**Docs, links, highlighting, refs, search**: every top-level declaration
+with its `exported` flag; abstract types, orphans, RULES/COMPLETE, fixity,
+roles, kind signatures, family and type instances, shared signatures, no
+header (`module Main (main) where`), header without export list, export-list
+grouping; a targets table with local/cross-module/external/guessed/module
+handles (every handle and link in range across all 42 pages of the fixture;
+Hoogle queries; D-88 field parents; locals not links; comments and strings
+not links); D-44 identity incl. a loose module; the nine classes on one
+file incl. CPP-excluded and directive; parse-failure and lex-failure
+payloads (D-234); the "no CPP pass needed" shortcut; refs grouping,
+snippets and heuristic flags; search tiers; copy-id data.
+
+**Markdown**: raw HTML of every kind stays text (no HTML node in the AST,
+no `eval`/`new Function` in the bundle, one `innerHTML` from Solid's own
+runtime); images as links; every relative link form (`#L<n>` kept, http(s)
+external, `javascript:`/`data:`/`file:`/`mailto:` as text); GitHub-exact
+heading anchors including the `dup, dup-1, dup-1-1, dup-2` and `""/-1/-2/-3`
+sequences; `haskell`/`hs` token classes; all markdown-unlit rules (tilde
+fences, any fence closes, `.` and `{}` in info strings, whole-word
+`haskell`/`ignore`, `-optL` ignored, no-block warning, `top`/indented fence
+→ "preprocessed, not indexed" with the reason); `.md`/`.markdown`, CRLF,
+BOM, huge and not-UTF-8 files, filtered and not-local notes.
+
+**Scale and real projects** (optparse-applicative, pandoc, wire-server):
+URL printed in 18.9–27.7 ms; module tree 179/243/446/712 ms (typical
+browse/browse/browse/diff); on-demand module ≤ 72 ms; the 10 largest
+changed files' diff p95 48 ms, max 60 ms; wire-server diff mode peak RSS
+754–825 MiB against the 2 GiB budget of D-361; sweeps over 359 pandoc
+modules + 2,888 files and 6,876 wire-server files with 0 non-200, 0
+undecodable CBOR, 0 HTML error pages; hostile input (5 MiB file, 200k
+lines, 520k nested parens, 10k declarations, 1,000 fields, a 5,000-name
+import list, BOM/CRLF, invalid UTF-8, NUL, a FIFO, 20k files) never crashing
+or hanging; 20- and 50-way concurrency, two streams, reload with requests
+in flight.
