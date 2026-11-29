@@ -15,10 +15,10 @@ implementation, except where a finding says so.
 - Eight testers in parallel, one area each: CLI, HTTP/security, diff core,
   working-tree side, URL/API surface, Markdown, docs/links/highlighting,
   scale and real projects. Then one independent review pass that tried to
-  refute every finding: two were withdrawn and several were reclassified.
+  refute every finding: one was withdrawn, one was promoted to a bug and several were reworded.
   Every finding below was reproduced at least twice.
 
-Totals: **3 bugs, 9 spec inconsistencies, 7 nits.**
+Totals: **4 bugs, 8 spec inconsistencies, 7 nits.**
 
 ## How to reproduce
 
@@ -163,6 +163,44 @@ three, because it hides work from the reviewer silently.
 
 ---
 
+## B-4. A clean file is reported modified under `core.autocrlf`, with a diff that is entirely equal
+
+**Harm: the diff view lists a changed file that has no change in it.**
+
+- spec: §11.4.1 "A file on disk can differ from its blob and still be
+  unchanged (CRLF, `ident`, encodings, LFS)." and "So is a file whose `text`
+  or `crlf` attribute is set or unset, when reading it as the value
+  (`text=set`, which `check-attr` prints the same way and git reads as no
+  action) **would clean its bytes differently**." With `core.autocrlf` on,
+  the fallback reading converts exactly like the attribute reading does, so
+  the two agree and the file is clean. D-318's rule text says the same:
+  "Never clean where git says dirty" is about the other direction, and its
+  test list admits dirty-where-git-clean only for the cells where the
+  readings differ (`crlf.t` with `autocrlf=false`, `lfs.bin`).
+- repro:
+
+  ```sh
+  git init -q -b main . && git config core.autocrlf true
+  printf '*.t text\n' > .gitattributes
+  printf 'l1\r\nl2\r\n' > p.t && git add -A && git commit -qm base
+  sleep 1 && touch p.t                       # racy, so the tool hashes it
+  $BIN --no-open --port 8295 --idle-exit 0 --diff HEAD
+  curl … "/$T/api/diff-files"     # [{"path":"p.t","status":"modified",…}]
+  curl … "/$T/api/diff/p.t"       # {"status":"modified","diff":{"runs":[["equal",2]]}}
+  cp -a . /tmp/copy && (cd /tmp/copy && git status --porcelain)   # empty
+  git hash-object --path=p.t p.t; git rev-parse :p.t              # identical
+  ```
+
+- observed: listed as `modified`, and the diff served for it is two equal
+  lines. `git status` is empty and the clean bytes equal the index blob.
+  Reproduced in 8 cells (`text` and `text=set`, disk CRLF or CRLF+BOM,
+  under `core.autocrlf=true`/`input`), twice each, by two testers.
+- expected: clean. With `autocrlf=false` the same bytes are legitimately
+  dirty ("the two readings differ"), so only the `autocrlf`-on cells are
+  wrong.
+
+---
+
 # Spec inconsistencies
 
 Behaviour picks one side of two spec statements. These need a decision, not
@@ -193,34 +231,7 @@ follows D-319. Either §11.4.1 says so, or browse mode reports it (in browse
 mode the tool reads the bytes on disk, so a user can be looking at an LFS
 pointer with no note).
 
-## I-3. A clean file is reported modified under `core.autocrlf` (the admitted extra-dirty case, one step wider)
-
-§11.4.1 allows extra dirty files only for `text`/`crlf` attributes "when
-reading it as the value … **would clean its bytes differently**". D-318
-admits the gap in its own test list: "Never clean where git says dirty;
-git's clean ones are clean here too but for `crlf.t` (text) and `lfs.bin`
-(filter) above". Observed: with `core.autocrlf` on, the two readings
-convert identically, so nothing "cleans differently", yet the file is
-reported `modified` with a diff of `runs:[["equal",2]]`:
-
-```sh
-git init -q -b main . && git config core.autocrlf true
-printf '*.t text\n' > .gitattributes
-printf 'l1\r\nl2\r\n' > p.t && git add -A && git commit -qm base
-sleep 1 && touch p.t
-$BIN … --diff HEAD
-curl … "/$T/api/diff-files"      # [{"path":"p.t","status":"modified",…}]
-curl … "/$T/api/diff/p.t"        # {"status":"modified","diff":{"runs":[["equal",2]]}}
-git status --porcelain          # empty; hash-object == the index blob
-```
-
-Reproduced in 8 cells (`text` and `text=set`, disk CRLF or CRLF+BOM, under
-`autocrlf=true`/`input`), twice each. The `autocrlf=false` variant of the
-same bytes is the one D-318 admits, so only the `autocrlf`-on cells are
-new. Decide whether the note should be "line endings differ" instead of
-"modified", or narrow the admission.
-
-## I-4. Error bodies: D-165 says plain text, §11.6.2 and D-166 say JSON
+## I-3. Error bodies: D-165 says plain text, §11.6.2 and D-166 say JSON
 
 D-165: "one encoding per route, whatever the answer … Errors stay plain
 text." §11.6.2: "A module or source file that doesn't exist is a 404 with a
@@ -232,7 +243,7 @@ and the token/Host rejections are plain text. That split is what D-166
 describes, so D-165's blanket "errors stay plain text" is the stale
 sentence: amend it.
 
-## I-5. `--idle-exit` is capped at 10080 minutes and `--port` cannot be 0; neither range is documented
+## I-4. `--idle-exit` is capped at 10080 minutes and `--port` cannot be 0; neither range is documented
 
 §2.1 special-cases only "`0` turns this off". Observed: `--idle-exit 10081`
 (and `999999`) exit 2 with `invalid minutes: … (expected 0 to 10080)`;
@@ -242,13 +253,13 @@ sentence: amend it.
 no range for either. Either document the ranges in §2.1 and `--help`, or
 accept `0`.
 
-## I-6. "8 token classes", nine are listed and nine are on the wire
+## I-5. "8 token classes", nine are listed and nine are on the wire
 
 §5.6 lists keyword, type/constructor, variable, operator, literal, comment,
 pragma, CPP-excluded and CPP-directive (nine); D-31 says "8 token classes".
 The wire enum is 0..8, i.e. the nine. Fix D-31 (or merge two classes).
 
-## I-7. Loose `.lhs`: "at least one code block" or "at least one `haskell` block"?
+## I-6. Loose `.lhs`: "at least one code block" or "at least one `haskell` block"?
 
 §2.3: "read the same way when it has no Bird or LaTeX code outside fenced
 blocks and **at least one code block**". D-221: "**at least one ```haskell
@@ -257,7 +268,7 @@ GHC's unlit and fails (`GHC-58481 parse error on input '#'`), i.e. D-221
 wins. Under §2.3 it should be read as markdown-unlit and come out as an
 empty module with the "no Haskell code block" warning.
 
-## I-8. Markdown pages in diff mode: "browse mode only" or on both sides?
+## I-7. Markdown pages in diff mode: "browse mode only" or on both sides?
 
 §4.2 ends the Markdown paragraph with "Browse mode only for now." and D-328
 repeats it. But §5.1 puts "Markdown: the same file, the hash kept" in the
@@ -269,7 +280,7 @@ shell serves `/md/tree/…` and `/md/nosuchside/…` as a page (200 text/html)
 although no such side exists, while `/garbage/whatever` is a 404, so those
 URLs are reachable pages whose API call 404s.
 
-## I-9. A dotted lookup on the module's own field carries no `record-dot` reason
+## I-8. A dotted lookup on the module's own field carries no `record-dot` reason
 
 §3: a guess carries its reasons, "ambiguous, not ready, not parsed,
 Template Haskell, CPP, **record dot**, …". Observed: in the module that
