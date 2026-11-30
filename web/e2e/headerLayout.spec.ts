@@ -86,11 +86,48 @@ function diffs(want: Layout, got: Layout): string[] {
   return out;
 }
 
-// Wider glyphs, as with DejaVu Sans (the Ubuntu CI runners' font):
-// a CSSOM write (the CSP allows it, not a <style>), on the header's
-// labels. DejaVu adds 0.04em to 0.09em a letter over Noto Sans (CI's
-// view and side labels, the widest); 0.08em.
-const wideSpacing = "0.08em";
+// A wide font, the same on every machine: the header's letter-spacing
+// is set so that a probe, "DocsSourceDiff" in bold (the view switch's
+// labels, as wide as their bold copies), is as wide as DejaVu Sans
+// Bold makes it on the Ubuntu CI runners (views slot 187.2 px at 1024
+// minus padding, borders and gaps: 137.2 px). 0 when the page's own
+// font is already that wide. A CSSOM write: the CSP blocks a style
+// attribute or tag.
+const wideProbe = "DocsSourceDiff";
+const wideTarget = 137.2;
+
+// Sets it; gives the letter-spacing in px.
+function widen(page: Page): Promise<number> {
+  return page.evaluate(
+    ([text, target]) => {
+      const header = document.querySelector<HTMLElement>(".frame-header");
+      if (header === null) throw new Error("no header");
+      const probe = document.createElement("span");
+      probe.textContent = text;
+      /* eslint-disable no-restricted-syntax -- test only, see above */
+      probe.style.setProperty("font-weight", "600");
+      probe.style.setProperty("white-space", "nowrap");
+      probe.style.setProperty("letter-spacing", "0");
+      header.append(probe);
+      const w = probe.getBoundingClientRect().width;
+      probe.remove();
+      const ls = Math.max(0, (target - w) / text.length);
+      header.style.setProperty("letter-spacing", `${ls}px`);
+      /* eslint-enable no-restricted-syntax */
+      return ls;
+    },
+    [wideProbe, wideTarget] as const,
+  );
+}
+
+// Extra right padding on the header: less room for the slots.
+function squeeze(page: Page, px: number): Promise<void> {
+  return page.evaluate((n) => {
+    const header = document.querySelector<HTMLElement>(".frame-header");
+    // eslint-disable-next-line no-restricted-syntax -- test only
+    header?.style.setProperty("padding-right", n === 0 ? "" : `${n}px`);
+  }, px);
+}
 
 // sidebar: false when hidden (nothing to settle then). wide: the wide
 // font above.
@@ -104,13 +141,9 @@ async function open(
   await page.goto(server.base + rest);
   await expect(page.locator("#main h1").first()).toBeVisible();
   if (wide) {
-    await page.evaluate((ls) => {
-      const header = document.querySelector<HTMLElement>(".frame-header");
-      // The CSP blocks a style attribute or tag; a CSSOM write is the
-      // only way in (as src/ui/cssom.ts), here for a test only.
-      // eslint-disable-next-line no-restricted-syntax
-      header?.style.setProperty("letter-spacing", ls);
-    }, wideSpacing);
+    await page.evaluate(() => document.fonts.ready);
+    const ls = await widen(page);
+    if (process.env.HEADER_DUMP) console.log(`letter-spacing ${ls}px`);
   }
   if (sidebar) await settle(page);
 }
@@ -196,6 +229,21 @@ async function checkMode(page: Page, server: Server, mode: Mode, wide = false) {
         (s.search?.y ?? 0) + 20,
       );
       expect(home.height, where("two rows")).toBeLessThan(100);
+    }
+    // Squeezed (a narrower header, as with a wider font): the status
+    // slot keeps its 6rem while other slots give way, and when they
+    // can't, the row overflows (seen), never a status quietly cut.
+    if (width === 1024) {
+      for (const pad of [40, 80, 160, 320]) {
+        await squeeze(page, pad);
+        const q = await layout(page);
+        const status = q.slots.status?.w ?? 0;
+        expect(
+          status > 95 || q.overflow,
+          where(`squeezed by ${pad}px: ${JSON.stringify(q.slots)}`),
+        ).toBe(true);
+      }
+      await squeeze(page, 0);
     }
     for (const p of pages(mode)) {
       await go(p);

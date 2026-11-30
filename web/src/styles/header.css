@@ -25,20 +25,26 @@
   white-space: nowrap;
 }
 
+/* The first to give way when the row is short (a wide font): down to
+   7rem, so the status slot keeps its 6rem. */
 .header-search {
+  flex: 0 1 auto;
   width: clamp(9rem, 15vw, 22rem);
+  min-width: 7rem;
 }
 
 .header-search .search-box-header {
   max-width: none;
 }
 
+/* No min-width: 0 here: its min-content (the status slot's 6rem and
+   the right group) holds, so the search box shrinks first, and only
+   then the row overflows. */
 .header-end {
   display: flex;
   flex: 1 1 0;
   align-items: center;
   gap: var(--space-2);
-  min-width: 0;
 }
 
 /* One line, cut. The live regions stay whole in the DOM. Its height
@@ -51,8 +57,9 @@
   min-width: 6rem;
   height: 1.5em;
   gap: var(--space-2);
-  min-width: 0;
   overflow: hidden;
+  /* Its text never widens it (or header-end's min-content). */
+  contain: inline-size;
   white-space: nowrap;
 }
 
