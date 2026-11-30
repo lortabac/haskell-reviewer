@@ -86,15 +86,32 @@ function diffs(want: Layout, got: Layout): string[] {
   return out;
 }
 
-// sidebar: false when hidden (nothing to settle then).
+// Wider glyphs, as with DejaVu Sans (the Ubuntu CI runners' font):
+// a CSSOM write (the CSP allows it, not a <style>), on the header's
+// labels. DejaVu adds 0.04em to 0.09em a letter over Noto Sans (CI's
+// view and side labels, the widest); 0.08em.
+const wideSpacing = "0.08em";
+
+// sidebar: false when hidden (nothing to settle then). wide: the wide
+// font above.
 async function open(
   page: Page,
   server: Server,
   rest: string,
   sidebar = true,
+  wide = false,
 ): Promise<void> {
   await page.goto(server.base + rest);
   await expect(page.locator("#main h1").first()).toBeVisible();
+  if (wide) {
+    await page.evaluate((ls) => {
+      const header = document.querySelector<HTMLElement>(".frame-header");
+      // The CSP blocks a style attribute or tag; a CSSOM write is the
+      // only way in (as src/ui/cssom.ts), here for a test only.
+      // eslint-disable-next-line no-restricted-syntax
+      header?.style.setProperty("letter-spacing", ls);
+    }, wideSpacing);
+  }
   if (sidebar) await settle(page);
 }
 
@@ -149,12 +166,15 @@ async function savePref(page: Page, act: () => Promise<void>) {
 const toggleSidebar = (page: Page) =>
   savePref(page, () => page.getByRole("button", { name: "Sidebar" }).click());
 
-async function checkMode(page: Page, server: Server, mode: Mode) {
-  for (const width of widths) {
+async function checkMode(page: Page, server: Server, mode: Mode, wide = false) {
+  const go = (rest: string, sidebar = true) =>
+    open(page, server, rest, sidebar, wide);
+  for (const width of wide ? [1024, 768] : widths) {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, server, "");
+    await go("");
     const home = await layout(page);
-    const where = (p: string) => `${mode} ${width}px ${p}`;
+    const where = (p: string) =>
+      `${mode}${wide ? " wide" : ""} ${width}px ${p}`;
     const want = [...modeSlots[mode], ...(width >= 1280 ? ["name"] : [])];
     expect(Object.keys(home.slots).sort(), where("Home slots")).toEqual(
       want.sort(),
@@ -162,9 +182,10 @@ async function checkMode(page: Page, server: Server, mode: Mode) {
     expect(home.overflow, where("Home overflow")).toBe(false);
     // One row from 1024 up, two rows at 768.
     const s = home.slots;
-    // Room for a short status line. At 1024 in a worktree session it
-    // is about 100 px here; 4rem leaves room for other fonts.
-    expect(s.status?.w ?? 0, where(JSON.stringify(s))).toBeGreaterThan(64);
+    // Room for a short status line: the CSS gives it 6rem at least, so
+    // less means the row overflowed (checked above too).
+    if (process.env.HEADER_DUMP) console.log(where(JSON.stringify(s)));
+    expect(s.status?.w ?? 0, where(JSON.stringify(s))).toBeGreaterThan(95);
     if (width >= 1024) {
       expect(home.height, where("one row")).toBeLessThan(60);
       for (const [name, b] of Object.entries(s)) {
@@ -177,7 +198,7 @@ async function checkMode(page: Page, server: Server, mode: Mode) {
       expect(home.height, where("two rows")).toBeLessThan(100);
     }
     for (const p of pages(mode)) {
-      await open(page, server, p);
+      await go(p);
       expect(diffs(home, await layout(page)), where(p)).toEqual([]);
     }
     // The outside-ROOT dot (none in this project): its room is kept.
@@ -191,7 +212,7 @@ async function checkMode(page: Page, server: Server, mode: Mode) {
     await toggleSidebar(page);
     await expect(page.locator(".frame-sidebar")).toBeHidden();
     expect(diffs(home, await layout(page)), where("no sidebar")).toEqual([]);
-    await open(page, server, "", false);
+    await go("", false);
     expect(diffs(home, await layout(page)), where("no sidebar, Home")).toEqual(
       [],
     );
@@ -216,20 +237,23 @@ const startArgs: Record<Mode, string | undefined> = {
 };
 
 for (const mode of ["browse", "diff", "worktree", "long"] as const) {
-  test(`${mode}: the header slots stay in place`, async ({
-    page,
-    startServer,
-    guard,
-  }) => {
-    test.setTimeout(180_000);
-    guard.allow(/status of 404.* \[\S*\/api\/module\/\w+\/Nope\]/);
-    const server = await startServer({
-      root: project.root,
-      diff: startArgs[mode],
+  for (const wide of [false, true]) {
+    const name = `${mode}${wide ? ", wide font" : ""}`;
+    test(`${name}: the header slots stay in place`, async ({
+      page,
+      startServer,
+      guard,
+    }) => {
+      test.setTimeout(180_000);
+      guard.allow(/status of 404.* \[\S*\/api\/module\/\w+\/Nope\]/);
+      const server = await startServer({
+        root: project.root,
+        diff: startArgs[mode],
+      });
+      await server.waitForLog(/indexing: done/, 20_000);
+      await checkMode(page, server, mode, wide);
     });
-    await server.waitForLog(/indexing: done/, 20_000);
-    await checkMode(page, server, mode);
-  });
+  }
 }
 
 test("diff page: find, u, a status line, the menu and the revisions popover move nothing", async ({

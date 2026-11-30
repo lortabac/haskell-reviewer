@@ -42,11 +42,13 @@
 }
 
 /* One line, cut. The live regions stay whole in the DOM. Its height
-   is one line, even when empty. */
+   is one line, even when empty. At least 6rem in a one-row header:
+   room for "Reloading…" even with a wide font. */
 .header-status {
   display: flex;
   flex: 1 1 0;
   align-items: center;
+  min-width: 6rem;
   height: 1.5em;
   gap: var(--space-2);
   min-width: 0;
@@ -69,9 +71,14 @@
   margin-left: auto;
 }
 
-/* 1024px must fit in one row, a worktree session too. */
+/* 1024px must fit in one row, a worktree session too, with the
+   status slot's 6rem, also in wider fonts (DejaVu Sans). */
 @media (width < 80rem) {
   .app-name {
+    display: none;
+  }
+
+  .copy-location-more {
     display: none;
   }
 
@@ -102,6 +109,15 @@
 }
 
 /* Buttons in the header. Off: muted, dashed, still focusable. */
+.sidebar-button,
+.rev-button,
+.reload-button,
+.copy-location,
+.menu-button,
+.side-item {
+  letter-spacing: inherit;
+}
+
 .sidebar-button,
 .rev-button,
 .reload-button,

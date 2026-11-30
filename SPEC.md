@@ -315,10 +315,10 @@ The UI has a fixed **frame** and one **main view** at a time.
     ("This page shows both sides: use Other side.").
   - The global search box.
   - Status lines (indexing, preference saves, key messages): one line,
-    cut, taking the room left.
+    cut, taking the room left (at least 6rem).
   - At the right: Reload (browse mode and `--diff REV`, §5.2), "Copy
-    location" (§5.7; off where there is no location: "No location
-    here.") and a ⋯ menu named Settings (D-364): the theme (§5.5), the
+    location" (§5.7; "Copy" below 80rem; off where there is no
+    location: "No location here.") and a ⋯ menu named Settings (D-364): the theme (§5.5), the
     single-key shortcuts switch and "Keyboard shortcuts" (the `?`
     overlay, §5.3).
 

@@ -35,11 +35,21 @@ async function openHelp(page: Page): Promise<void> {
   await settings(page).click();
   await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
 }
-// From the focused ⋯ button: Enter, End (the last item), Enter.
+// From the focused ⋯ button: Enter, End (the last item), Enter. Each
+// key waits for the menu to show the last one's effect: a key that
+// arrives before focus is in the menu goes to the button (End does
+// nothing there, Enter closes the menu again).
 async function openHelpByKeys(page: Page): Promise<void> {
+  await expect(settings(page)).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("menuitemradio", { name: "System", exact: true }),
+  ).toBeFocused();
   await page.keyboard.press("End");
+  const item = page.getByRole("menuitem", { name: "Keyboard shortcuts" });
+  await expect(item).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
 }
 const search = (page: Page): Locator =>
   page.locator(".search-box-header input");
