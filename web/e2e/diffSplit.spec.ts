@@ -5,6 +5,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
+import { viewItem } from "./support/menu";
 import type { Server } from "./support/server";
 
 const diff = "HEAD~1..HEAD";
@@ -295,6 +296,15 @@ test("too narrow: unified with a note, back to split when wide", async ({
   await expect(status).toBeVisible();
   await expect(g.locator(".diff-half")).toHaveCount(0);
   await expect(g.locator('[role="rowheader"]').first()).toBeAttached();
+  // The View menu shows what is shown; side by side is off (D-366).
+  await expect(viewItem(page, "Unified")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(viewItem(page, "Side by side")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
   // The cursor and focus are kept over a switch.
   await g
     .locator(".code-row", {
@@ -306,6 +316,14 @@ test("too narrow: unified with a note, back to split when wide", async ({
   await expect(g.locator(".diff-half").first()).toBeVisible();
   await expect(status).toHaveCount(0);
   await focusIn(half(g, "removed line 10"));
+  await expect(viewItem(page, "Side by side")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(viewItem(page, "Side by side")).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
   // The 2rem band: no flapping between 60 and 62rem.
   const wrapWidth = () =>
     page
@@ -344,6 +362,8 @@ test("the sidebar hidden: side by side fits at 1280 px, kept over a reload (D-36
   const g = await open(page, server, "src/Pairs.hs?layout=split", 1280);
   const status = page.locator("main .file-note", { hasText: note });
   await expect(status).toBeVisible();
+  // The note says hiding the sidebar may help (T22a's open note).
+  await expect(status).toContainText("Hiding the sidebar may help.");
   // t with focus in the sidebar: focus goes to main.
   await page
     .getByRole("navigation", { name: "Project" })

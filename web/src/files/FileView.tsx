@@ -20,6 +20,7 @@ import { docsHref } from "../api/module";
 import { type LexedSource, type OutlineEntry } from "../api/source";
 import { useDiffLink } from "../diff/link";
 import { FileStepButtons } from "../diff/FileStepButtons";
+import { KeyButton } from "../ui/KeyButton";
 import { fileStep, sourceOrder } from "../diff/fileOrder";
 import { filesWhy, useDiffFiles } from "../diff/store";
 import { stepTo } from "../diff/rows";
@@ -196,6 +197,7 @@ function FilePage(props: { path: string }): JSX.Element {
   return (
     <Show when={!notFound()} fallback={<NotFound />}>
       <PageTitle text={props.path} />
+      <FileStepButtons />
       <div class="copy-host">
         <CopyButton text={() => props.path} label="Copy path" />
         <h1 class="file-path" tabindex="-1">
@@ -679,9 +681,6 @@ function FileText(props: {
     () =>
       stepChange(dir, true) ?? false;
   useKeyActions({ nextChange: changeKey(1), prevChange: changeKey(-1) });
-  // "Show diff here (3)": the hint only with shortcuts on.
-  const diffButton = () =>
-    `Show diff here${prefs.singleKeyShortcuts() ? " (3)" : ""}`;
   const clickChange = (dir: 1 | -1) => {
     const r = stepChange(dir, false);
     if (typeof r === "string") keys?.say(r);
@@ -790,8 +789,17 @@ function FileText(props: {
           onFind={setFind}
           onOpen={() => refsBar?.closeQuietly()}
           handle={(h) => (findBar = h)}
-          keyHint={prefs.singleKeyShortcuts() ? "(f)" : undefined}
+          keysOn={prefs.singleKeyShortcuts()}
         >
+          <Show when={changes.state().kind === "lines"}>
+            <KeyButton action="prevChange" onClick={() => clickChange(-1)}>
+              {stepTexts.prevChange}
+            </KeyButton>
+            <KeyButton action="nextChange" onClick={() => clickChange(1)}>
+              {stepTexts.nextChange}
+            </KeyButton>
+          </Show>
+          {/* Last: its width changes with the cursor (D-366). */}
           <RefsBar
             hl={hl}
             targets={() => props.source?.targets ?? []}
@@ -801,21 +809,8 @@ function FileText(props: {
             onOpen={() => findBar?.closeQuietly()}
             handle={(h) => (refsBar = h)}
             onLeave={() => saveCursor()}
+            keysOn={prefs.singleKeyShortcuts()}
           />
-          <Show when={changes.state().kind === "lines"}>
-            <button type="button" onClick={() => clickChange(-1)}>
-              {stepTexts.prevChange}
-            </button>
-            <button type="button" onClick={() => clickChange(1)}>
-              {stepTexts.nextChange}
-            </button>
-          </Show>
-          <Show when={changes.side() !== undefined}>
-            <button type="button" onClick={() => keys?.goView("diff")}>
-              {diffButton()}
-            </button>
-          </Show>
-          <FileStepButtons />
         </FindBar>
       </Show>
       {view}

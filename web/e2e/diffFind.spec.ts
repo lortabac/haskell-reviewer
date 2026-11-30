@@ -5,6 +5,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
+import { pickView, viewButton } from "./support/menu";
 import type { Server } from "./support/server";
 
 const diff = "HEAD~1..HEAD";
@@ -87,8 +88,38 @@ test("the Find button comes first; the hint is FindBar's", async ({
   const first = page.locator("main .code-toolbar button").first();
   await expect(first).toHaveText("Find");
   await expect(page.locator("main .code-hint")).toHaveText(
-    "Browser find sees only visible lines — use Find (f) to search the whole file",
+    "Browser find sees only visible lines — use Find to search the whole file",
   );
+  // D-366's order; the key in the tip.
+  await expect(page.locator("main .code-toolbar > button")).toHaveText([
+    "Find",
+    "Previous change",
+    "Next change",
+    "Other side",
+  ]);
+  await expect(first).toHaveAttribute("data-tip", "Key: f");
+  await expect(page.locator("main .code-toolbar .menu-button")).toHaveText(
+    "View ▾",
+  );
+});
+
+test("the find bar is on a row of its own (D-366)", async ({
+  page,
+  startServer,
+  diffviewProject,
+}) => {
+  const server = await start(startServer, diffviewProject.root);
+  await open(page, server, "src/Pairs.hs");
+  await find(page, "double");
+  const bar = page.locator("main .code-find-bar");
+  const b = await findButton(page).boundingBox();
+  const v = await viewButton(page).boundingBox();
+  const r = await bar.boundingBox();
+  const tb = await page.locator("main .code-toolbar").boundingBox();
+  // The buttons on one row, the bar under them, from the left edge.
+  expect(Math.abs(v!.y - b!.y)).toBeLessThan(2);
+  expect(r!.y).toBeGreaterThanOrEqual(b!.y + b!.height - 1);
+  expect(Math.abs(r!.x - tb!.x)).toBeLessThan(2);
 });
 
 test("unified: both sides in row order, equal rows once", async ({
@@ -185,10 +216,10 @@ test("a layout switch searches again, from the cursor", async ({
   await find(page, "double");
   await page.keyboard.press("Enter");
   await expect(live(page)).toHaveText("Match 2 of 5, removed line 6");
-  await page.getByRole("button", { name: "Side by side" }).click();
+  await pickView(page, "Side by side");
   await expect(grid(page).locator(".diff-half").first()).toBeVisible();
   await expect(live(page)).toHaveText("Match 3 of 7, removed line 6");
-  await page.getByRole("button", { name: "Unified" }).click();
+  await pickView(page, "Unified");
   await expect(grid(page).locator(".diff-half")).toHaveCount(0);
   await expect(live(page)).toHaveText("Match 2 of 5, removed line 6");
 });

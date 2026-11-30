@@ -256,7 +256,7 @@ test("diff, side by side: b crosses the columns, the hash follows", async ({
   await expect(item(page)).toHaveCount(2);
   await expect(item(page).first()).toHaveAttribute(
     "data-tip",
-    "This page shows both sides: use Other side. Key: b",
+    "This page shows both sides: use Other side.\nKey: b",
   );
   await page.keyboard.press("b");
   await expect(page).toHaveURL(/\?layout=split#base-L8$/);

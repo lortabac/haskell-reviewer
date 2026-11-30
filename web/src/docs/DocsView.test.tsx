@@ -266,6 +266,15 @@ describe("module page", () => {
       "decl-refs",
       "copy-button",
     ]);
+    // Their keys in the tips (D-366).
+    expect(
+      [...(row?.children ?? [])].map((e) => e.getAttribute("data-tip")),
+    ).toEqual([
+      "Show source\nKey: s",
+      "Go to source\nKey: 2",
+      "Find references\nKeys: g then r",
+      "Key: y",
+    ]);
   });
 
   it("find references: named declarations and nested items only", async () => {
@@ -795,7 +804,9 @@ describe("synopsis, pragmas, source", () => {
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(button.getAttribute("aria-label")).toBe("Hide source of <+>");
     expect(button.getAttribute("data-glyph")).toBe("\u2212");
-    expect(button.getAttribute("data-tip")).toBe("Hide source");
+    // The key in the tip (D-365, D-366).
+    expect(button.getAttribute("data-tip")).toBe("Hide source\nKey: s");
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("s");
     expect(button.textContent).toBe("");
     expect(box?.querySelector("pre")?.textContent).toBe(
       [

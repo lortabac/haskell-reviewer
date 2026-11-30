@@ -174,7 +174,7 @@ describe("SideGroup", () => {
     open("/tok/diff/src/A.hs");
     await vi.waitFor(() =>
       expect(item()?.getAttribute("data-tip")).toBe(
-        "This page shows both sides: use Other side. Key: b",
+        "This page shows both sides: use Other side.\nKey: b",
       ),
     );
     expect(item("head")?.getAttribute("aria-disabled")).toBe("true");

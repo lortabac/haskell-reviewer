@@ -638,13 +638,13 @@ describe("reload: the same diff line (D-356)", () => {
     "/tok/api/file/head/src/A.hs": [200, file(headText(above), generation)],
   });
 
-  async function reloadFrom(url: string) {
+  async function reloadFrom(url: string, above = 3) {
     stub(at(1, 0));
     const { gen } = mountWith(url, diffSession);
     await vi.waitFor(() =>
       expect(document.querySelector('[role="grid"]')).not.toBeNull(),
     );
-    stub(at(2, 3));
+    stub(at(2, above));
     gen.seen(1);
     gen.seen(2);
     await vi.waitFor(() => expect(calls("/tok/api/diff/src/A.hs")).toBe(1));
@@ -656,6 +656,52 @@ describe("reload: the same diff line (D-356)", () => {
     await vi.waitFor(() => expect(status()).toBe(reloadTexts.done));
   });
 
+  // N3 (D-370): an untouched page keeps no hash, and its top row.
+  it("no hash: none after, the cursor on the same row", async () => {
+    await reloadFrom("/tok/diff/src/A.hs");
+    await vi.waitFor(() => expect(status()).toBe(reloadTexts.done));
+    await flush();
+    expect(location.hash).toBe("");
+    // Head line 1 is head line 4 now: row 3.
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(".code-cursor-line")?.getAttribute("data-key"),
+      ).toBe("3"),
+    );
+  });
+
+  // N3 review S2 (D-370): the page starts with a gap, untouched: the
+  // gap stays closed.
+  it("no hash, a gap first: the gap stays closed", async () => {
+    await reloadFrom("/tok/diff/src/A.hs", 0);
+    const grid = () => document.querySelector('[role="grid"]');
+    const count = grid()?.getAttribute("aria-rowcount");
+    expect(count).toBe("10");
+    await vi.waitFor(() => expect(status()).toBe(reloadTexts.done));
+    await flush();
+    expect(location.hash).toBe("");
+    expect(grid()?.getAttribute("aria-rowcount")).toBe(count);
+    // No origin in history (review r2 S1): the same entry loaded again
+    // (F5, Back) is a fresh page, the gap still closed.
+    const state: unknown = history.state;
+    expect(state).not.toHaveProperty("origin");
+    dispose?.();
+    dispose = undefined;
+    mountAppAt("/tok/diff/src/A.hs", undefined, undefined, state, diffSession);
+    await vi.waitFor(() => expect(grid()).not.toBeNull());
+    await flush();
+    expect(grid()?.getAttribute("aria-rowcount")).toBe(count);
+    expect(document.activeElement?.closest('[role="grid"]')).toBeNull();
+  });
+
+  // N3 (D-370): unified shows head on an equal row; the hash keeps base.
+  it("a base hash on an equal row stays base", async () => {
+    await reloadFrom("/tok/diff/src/A.hs#base-L9");
+    await vi.waitFor(() => expect(status()).toBe(reloadTexts.done));
+    await flush();
+    expect(location.hash).toBe("#base-L9");
+  });
+
   it("a base line stays", async () => {
     await reloadFrom("/tok/diff/src/A.hs#base-L11");
     await vi.waitFor(() =>
@@ -663,5 +709,98 @@ describe("reload: the same diff line (D-356)", () => {
     );
     await flush();
     expect(location.hash).toBe("#base-L11");
+  });
+});
+
+// N3 review S3 (D-370): a reload of a page with no hash, focus on a
+// link: once the highlight comes, focus lands on the link again.
+describe("reload: no hash, the cursor on a link", () => {
+  const same = Array.from({ length: 10 }, (_, i) => `e${i + 1}`);
+  const after = Array.from({ length: 10 }, (_, i) => `e${i + 12}`);
+  const baseText = [...same, "xold foo", ...after].join("\n") + "\n";
+  const headText = [...same, "new bar", ...after].join("\n") + "\n";
+  const diffAt = (generation: number) =>
+    cbor({
+      generation,
+      path: "src/A.hs",
+      oldPath: null,
+      status: "modified",
+      similarity: null,
+      note: null,
+      ignoreWhitespace: false,
+      base: { kind: "text" },
+      head: { kind: "text" },
+      diff: {
+        kind: "lines",
+        runs: [
+          ["equal", 10],
+          ["delete", 1],
+          ["insert", 1],
+          ["equal", 10],
+        ],
+        crlfLines: 0,
+        bom: null,
+      },
+    });
+  const file = (text: string, generation: number) =>
+    cbor({ generation, filtered: false, kind: "text", text });
+  // Base's line 11: "old" (from column 1) is a link (DiffView.test).
+  const baseSource = cbor({
+    generation: 1,
+    path: "src/A.hs",
+    ref: "A",
+    tier: { kind: "syntactic", reason: "no-hie" },
+    partial: false,
+    filtered: false,
+    highlight: "lexed",
+    runs: [11, 2, 0, 5, 2, 2, 0, 6, 0, 9, 2, 1],
+    regions: [],
+    targets: [
+      ["decl", "B", "src/B.hs", 3, "val:foo", [], 1, null, false],
+      ["local", 1, 1],
+    ],
+    outline: [],
+  });
+  const at = (generation: number): Record<string, [number, unknown]> => ({
+    "/tok/api/diff/src/A.hs": [200, diffAt(generation)],
+    "/tok/api/file/base/src/A.hs": [200, file(baseText, 1)],
+    "/tok/api/file/head/src/A.hs": [200, file(headText, generation)],
+    "/tok/api/source/base/src/A.hs": [200, baseSource],
+  });
+
+  it("lands on the link once the highlight comes", async () => {
+    stub(at(1));
+    const { gen } = mountWith("/tok/diff/src/A.hs", diffSession);
+    const link = () =>
+      document.querySelector<HTMLElement>(".diff-delete a.code-link");
+    await vi.waitFor(() => expect(link()).not.toBeNull());
+    link()!.focus();
+    expect(document.activeElement?.textContent).toBe("old");
+    // After the reload, base's highlight waits for us.
+    stub(at(2));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", (u: RequestInfo | URL, init?: RequestInit) =>
+      u === "/tok/api/source/base/src/A.hs"
+        ? gate.then(() => inner(u, init))
+        : inner(u, init),
+    );
+    gen.seen(1);
+    gen.seen(2);
+    await vi.waitFor(() => expect(status()).toBe(reloadTexts.done));
+    expect(location.hash).toBe("");
+    // The cell for now, no link yet.
+    await vi.waitFor(() =>
+      expect(
+        document.activeElement?.closest(".code-row")?.getAttribute("data-key"),
+      ).toBe("10"),
+    );
+    expect(link()).toBeNull();
+    release();
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("old"),
+    );
+    expect(location.hash).toBe("");
   });
 });

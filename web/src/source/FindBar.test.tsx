@@ -17,7 +17,7 @@ let setFinder: (f: Finder) => void = () => undefined;
 let cursorAt = { line: 1, col: 0 };
 let status: ((m: Matches, i: number) => string) | undefined;
 
-function mount(keyHint?: string): HTMLElement {
+function mount(keysOn = false): HTMLElement {
   const root = document.createElement("div");
   document.body.append(root);
   const [current, setCurrent] = createSignal(finder);
@@ -34,7 +34,7 @@ function mount(keyHint?: string): HTMLElement {
         api={() => api}
         onFind={(h) => (last = h)}
         handle={(h) => (handle = h)}
-        keyHint={keyHint}
+        keysOn={keysOn}
       />
     ),
     root,
@@ -77,10 +77,13 @@ function key(el: Element, k: string, shiftKey = false): void {
 
 describe("FindBar", () => {
   it("the handle (f, Esc): open, open again, close to the hit", () => {
-    const r = mount("(f)");
+    const r = mount(true);
+    // No key in the hint: it is in the button's tip (D-365).
     expect(q(r, ".code-hint").textContent).toBe(
-      "Browser find sees only visible lines — use Find (f) to search the whole file",
+      "Browser find sees only visible lines — use Find to search the whole file",
     );
+    expect(button(r).dataset.tip).toBe("Key: f");
+    expect(button(r).getAttribute("aria-keyshortcuts")).toBe("f");
     handle?.open();
     expect(handle?.isOpen()).toBe(true);
     expect(document.activeElement).toBe(input(r));

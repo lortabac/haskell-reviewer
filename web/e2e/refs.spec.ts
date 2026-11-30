@@ -125,6 +125,48 @@ test("source: a guess is a guess on the page; a reload gets the shell", async ({
   const f = cell(page, line("g r")).getByRole("link", { name: /^f, / });
   await f.focus();
   await expect(refsButton(page)).toHaveText("References to f");
+  // Last in the toolbar, capped, the keys in the tip (D-366).
+  await expect(page.locator("main .code-toolbar > button").last()).toHaveText(
+    "References to f",
+  );
+  // A short label isn't repeated in the tip; only the keys (D-365).
+  await expect(refsButton(page)).toHaveAttribute("data-tip", "Keys: g then r");
+  const label = refsButton(page).locator(".code-refs-label");
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  // Cut (a wide font here, by CSSOM: the CSP blocks a style tag): the
+  // full label goes in the tip too.
+  await label.evaluate((e) =>
+    // eslint-disable-next-line no-restricted-syntax -- test only
+    e.style.setProperty("letter-spacing", "1em"),
+  );
+  await expect(refsButton(page)).toHaveAttribute(
+    "data-tip",
+    "References to f\nKeys: g then r",
+  );
+  await label.evaluate((e) =>
+    // eslint-disable-next-line no-restricted-syntax -- test only
+    e.style.removeProperty("letter-spacing"),
+  );
+  await expect(refsButton(page)).toHaveAttribute("data-tip", "Keys: g then r");
+  // Keys off: a short label has no tip at all.
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith("/api/prefs") && r.request().method() === "POST",
+  );
+  await page.evaluate(
+    (url) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ singleKeyShortcuts: false }),
+      }),
+    server.base + "api/prefs",
+  );
+  await saved;
+  await page.reload();
+  await expect(view(page)).toBeVisible();
+  await f.focus();
+  await expect(refsButton(page)).toHaveText("References to f");
+  await expect(refsButton(page)).not.toHaveAttribute("data-tip", /./);
   await refsButton(page).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/refs\/tree\/Links\.Main\?decl=/);

@@ -16,6 +16,7 @@ import {
 } from "solid-js";
 import type { SourcePart } from "../api/module";
 import { usePage } from "./context";
+import { useKeyHint } from "../keys/useKeyHint";
 import { styledPieces } from "../source/display";
 import { createHoverCard } from "../source/createHoverCard";
 import { focusKeepingSelection } from "../source/focus";
@@ -33,6 +34,9 @@ export function createSourceToggle(
   const page = usePage();
   const [open, setOpen] = createSignal(false);
   const id = createUniqueId();
+  const hint = useKeyHint("source", () =>
+    open() ? "Hide source" : "Show source",
+  );
   return {
     button: () => (
       <button
@@ -42,7 +46,8 @@ export function createSourceToggle(
         aria-controls={id}
         aria-label={`${open() ? "Hide" : "Show"} source of ${label()}`}
         data-glyph={open() ? "\u2212" : "+"}
-        data-tip={open() ? "Hide source" : "Show source"}
+        data-tip={hint().tip}
+        aria-keyshortcuts={hint().shortcuts}
         onClick={() => {
           if (!open()) page.wantSource();
           setOpen(!open());

@@ -2,7 +2,9 @@
 // with --diff HEAD~1..HEAD. Changed: ren/New.hs (from ren/Old.hs),
 // src/Marks.hs, added.txt, eol.txt, removed.txt.
 import type { Locator, Page } from "@playwright/test";
+import { expectNoAxeViolations, themes } from "./support/a11y";
 import { expect, sidebar, test } from "./support/fixtures";
+import { makeStepsProject, type Project } from "./support/project";
 import type { Server } from "./support/server";
 import { settle } from "./support/settle";
 
@@ -40,7 +42,7 @@ test("diff: every changed file in sidebar order, ws kept, no wrap", async ({
   for (const [i, path] of order.entries()) {
     await page.keyboard.press("]");
     await expect(page).toHaveURL(
-      new RegExp(`/diff/${path.replace(".", "\\.")}\\?ws=ignore$`),
+      new RegExp(`/diff/${path.replaceAll(".", "\\.")}\\?ws=ignore$`),
     );
     await expect(title(page)).toHaveText(path);
     await expect(status(page)).toHaveText(
@@ -75,7 +77,7 @@ test("the Next file button: the next page's button gets focus", async ({
   const server = await start(startServer, marksProject.root);
   await page.goto(server.base + "diff/ren/New.hs");
   await ready(page, "ren/New.hs");
-  const next = page.getByRole("button", { name: "Next file (])" });
+  const next = page.getByRole("button", { name: "Next file", exact: true });
   await next.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/diff\/src\/Marks\.hs$/);
@@ -149,4 +151,160 @@ test("Home: says where it works", async ({
   await expect(status(page)).toHaveText(
     "Changed files: from the diff, source or docs view.",
   );
+});
+
+// The buttons by the heading on every docs, source and diff page
+// (D-367): makeStepsProject.
+test.describe("by the heading", () => {
+  let steps: Project;
+  test.beforeAll(async () => {
+    steps = await makeStepsProject();
+  });
+  test.afterAll(async () => {
+    await steps.remove();
+  });
+
+  const box = (page: Page) => page.locator("main .file-steps");
+  // Rendered, and api/diff-files is in (the sidebar marks the changed
+  // files). No removed file here, so no ghost to wait for.
+  async function ready(page: Page, h1: string): Promise<void> {
+    await expect(title(page)).toHaveText(h1);
+    await settle(page);
+    await expect(sidebar(page).locator(".tree-marker")).not.toHaveCount(0);
+  }
+  const next = (page: Page) =>
+    page.getByRole("button", { name: "Next file", exact: true });
+  const prev = (page: Page) =>
+    page.getByRole("button", { name: "Previous file", exact: true });
+  // Before the h1 in the DOM, and beside it on screen.
+  async function byHeading(page: Page): Promise<void> {
+    await expect(box(page)).toBeVisible();
+    expect(
+      await box(page).evaluate((b) => {
+        const h = document.querySelector("main h1");
+        return (
+          h !== null &&
+          (b.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0
+        );
+      }),
+    ).toBe(true);
+    const b = (await next(page).boundingBox())!;
+    const h = (await title(page).boundingBox())!;
+    expect(b.y).toBeLessThan(h.y + h.height);
+    expect(b.y + b.height).toBeGreaterThan(h.y);
+  }
+
+  test("on every docs, source and diff page; not elsewhere", async ({
+    page,
+    startServer,
+  }) => {
+    const server = await start(startServer, steps.root);
+    const pages: [string, string][] = [
+      ["docs/head/A", "A"],
+      ["docs/base/B", "B"],
+      // Text only: a syntax error (checked below).
+      ["docs/head/C", "C"],
+      ["src/head/big.txt", "big.txt"],
+      ["src/head/A.hs", "A.hs"],
+      ["src/head/data.bin", "data.bin"],
+      ["src/head/empty.txt", "empty.txt"],
+      ["src/head/link", "link"],
+      ["diff/A.hs", "A.hs"],
+      ["diff/data.bin", "data.bin"],
+      ["diff/big.txt", "big.txt"],
+      ["diff/empty.txt", "empty.txt"],
+      ["diff/link", "link"],
+    ];
+    for (const [url, h1] of pages) {
+      await page.goto(server.base + url);
+      await expect(title(page)).toHaveText(h1);
+      await byHeading(page);
+      await expect(next(page)).toHaveAttribute("data-tip", "Key: ]");
+      await expect(prev(page)).toHaveAttribute("aria-keyshortcuts", "[");
+      // Not in a toolbar any more.
+      await expect(page.locator("main .code-toolbar .file-steps")).toHaveCount(
+        0,
+      );
+    }
+    // The kinds above, by their text.
+    await page.goto(server.base + "docs/head/C");
+    await expect(page.locator("main .docs-banner")).toBeVisible();
+    await byHeading(page);
+    await page.goto(server.base + "src/head/big.txt");
+    await expect(page.locator("main")).toContainText("too large to show");
+    await byHeading(page);
+    for (const url of [
+      "",
+      "md/head/README.md",
+      "refs/head/A?decl=val%3Aa",
+      "search/head?q=module",
+    ]) {
+      await page.goto(server.base + url);
+      await expect(title(page)).toBeVisible();
+      await settle(page);
+      await expect(box(page)).toHaveCount(0);
+    }
+  });
+
+  // D-350's refocus, on pages that had no buttons before T22b. Each
+  // step waits for its page and focus.
+  test("a press lands focus on the next page's button", async ({
+    page,
+    startServer,
+  }) => {
+    const server = await start(startServer, steps.root);
+    await page.goto(server.base + "diff/A.hs");
+    await ready(page, "A.hs");
+    await next(page).focus();
+    await expect(next(page)).toBeFocused();
+    for (const path of [
+      "B.hs",
+      "C.hs",
+      "big.txt",
+      "data.bin",
+      "empty.txt",
+      "link",
+    ]) {
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(
+        new RegExp(`/diff/${path.replaceAll(".", "\\.")}$`),
+      );
+      await expect(title(page)).toHaveText(path);
+      await expect(next(page)).toBeFocused();
+    }
+    // Source, from a binary page to an empty one.
+    await page.goto(server.base + "src/head/data.bin");
+    await ready(page, "data.bin");
+    await next(page).focus();
+    await expect(next(page)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/src\/head\/empty\.txt$/);
+    await expect(next(page)).toBeFocused();
+    // Docs.
+    await page.goto(server.base + "docs/head/A");
+    await ready(page, "A");
+    await next(page).focus();
+    await expect(next(page)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/docs\/head\/B$/);
+    await expect(title(page)).toHaveText("B");
+    await expect(next(page)).toBeFocused();
+  });
+
+  test("axe: the buttons by the heading, both themes", async ({
+    page,
+    startServer,
+  }) => {
+    const server = await start(startServer, steps.root);
+    for (const url of ["docs/head/A", "diff/data.bin"]) {
+      await page.goto(server.base + url);
+      await byHeading(page);
+      await settle(page);
+      for (const t of themes) {
+        await page.emulateMedia({ colorScheme: t.scheme });
+        await expectNoAxeViolations(page, `${url} (${t.scheme})`);
+      }
+    }
+  });
 });

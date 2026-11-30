@@ -1,4 +1,5 @@
 // Find in the diff view (D-346): the page, the bar and the grid.
+import { pickView } from "../../test/menu";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cbor, stubFetch } from "../../test/fixtures";
 import { fakeLayout } from "../../test/layout";
@@ -108,7 +109,17 @@ describe("find in the diff view", () => {
     const first = main.querySelector(".code-toolbar button");
     expect(first?.textContent).toBe("Find");
     expect(main.querySelector(".code-hint")?.textContent).toContain(
-      "use Find (f) to search the whole file",
+      "use Find to search the whole file",
+    );
+    // The key is in the tip (D-365); the order is D-366's.
+    expect(first?.getAttribute("data-tip")).toBe("Key: f");
+    expect(
+      [...main.querySelectorAll(".code-toolbar > button")].map(
+        (b) => b.textContent,
+      ),
+    ).toEqual(["Find", "Previous change", "Next change", "Other side"]);
+    expect(main.querySelector(".code-toolbar .menu-button")?.textContent).toBe(
+      "View ▾",
     );
     expect(main.textContent).not.toContain("Browser find sees only the lines");
   });
@@ -183,10 +194,7 @@ describe("find in the diff view", () => {
     expect(live(main)).toBe("Match 2 of 7, line 2, unchanged");
     enter(input(main));
     expect(live(main)).toBe("Match 3 of 7, removed line 11");
-    const unified = [...main.querySelectorAll("button")].find(
-      (b) => b.textContent === "Unified",
-    );
-    unified?.click();
+    pickView(main, "Unified");
     await vi.waitFor(() => expect(main.querySelector(".diff-half")).toBeNull());
     await said(main, "Match 2 of 4, removed line 11");
   });

@@ -536,6 +536,12 @@ export const reloadRHs = ({
       : []),
   ].join("\n");
 
+// Commit everything in a test's own project (the reload tests).
+export function commitAll(root: string, message: string): void {
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", message);
+}
+
 export async function makeReloadProject(): Promise<Project> {
   const root = await mkdtemp(join(tmpdir(), "hr-e2e-reload-"));
   git(root, "init", "-q");
@@ -592,6 +598,51 @@ export async function makeHeaderProject(): Promise<Project> {
   git(root, "commit", "-q", "-a", "-m", "two");
   git(root, "branch", headerLongBranch);
   await put(root, "A.hs", headerAHs(3));
+  return {
+    root,
+    remove: () => rm(root, { recursive: true, force: true }),
+  };
+}
+
+// For the file steps by the heading (D-367): two commits, each kind of
+// page. Changed: A.hs, B.hs (modules), C.hs (a syntax error: a text
+// only docs page), big.txt (too large), data.bin (binary), empty.txt
+// (added, empty), link (added symlink to B.hs). README.md is the same.
+export async function makeStepsProject(): Promise<Project> {
+  const root = await mkdtemp(join(tmpdir(), "hr-e2e-steps-"));
+  git(root, "init", "-q");
+  await put(
+    root,
+    "steps.cabal",
+    [
+      "cabal-version: 2.0",
+      "name: steps",
+      "version: 0",
+      "build-type: Simple",
+      "library",
+      "  exposed-modules: A B C",
+      "  build-depends: base",
+      "  default-language: Haskell2010",
+      "",
+    ].join("\n"),
+  );
+  await put(root, "A.hs", "module A where\n\na :: Int\na = 1\n");
+  await put(root, "C.hs", "module C where\n\nc :: Int\nc = 1\n");
+  await put(root, "big.txt", "small\n");
+  await put(root, "B.hs", "module B where\n\nb :: Int\nb = 1\n");
+  await put(root, "README.md", "# Steps\n");
+  await put(root, "data.bin", Buffer.from([0x00, 0x01, 0x02]));
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  await put(root, "A.hs", "module A where\n\na :: Int\na = 2\n");
+  await put(root, "B.hs", "module B where\n\nb :: Int\nb = 2\n");
+  await put(root, "data.bin", Buffer.from([0x00, 0x01, 0x03]));
+  await put(root, "C.hs", "module C where\n\nc = = 1\n");
+  await put(root, "big.txt", "a".repeat(bigSize));
+  await put(root, "empty.txt", "");
+  await symlink("B.hs", join(root, "link"));
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "two");
   return {
     root,
     remove: () => rm(root, { recursive: true, force: true }),

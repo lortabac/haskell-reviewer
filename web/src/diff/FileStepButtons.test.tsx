@@ -3,7 +3,7 @@ import { Route, Router, useLocation, useNavigate } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cbor, stubFetch } from "../../test/fixtures";
+import { cbor, cborFixture, stubFetch } from "../../test/fixtures";
 import { fakeLayout } from "../../test/layout";
 import { mountAppAt, unmountApp } from "../../test/mount";
 import { diffSession } from "../../test/sessions";
@@ -57,7 +57,11 @@ const diffBody = cbor({
 });
 
 // Head's own files: src/B.hs, z.txt; src/A.hs is only on base.
-function open(url: string, browse = false) {
+function open(
+  url: string,
+  browse = false,
+  extra: Record<string, [number, unknown]> = {},
+) {
   stubFetch({
     "/tok/api/diff-files": [
       200,
@@ -82,6 +86,7 @@ function open(url: string, browse = false) {
     "/tok/api/file/tree/src/B.hs": [200, file(2)],
     "/tok/api/diff/src/B.hs": [200, diffBody],
     "/tok/api/diff/src/B.hs?ws=ignore": [200, diffBody],
+    ...extra,
   });
   mountAppAt(url, undefined, undefined, null, browse ? undefined : diffSession);
 }
@@ -117,8 +122,15 @@ describe("] and [ in the app", () => {
     await vi.waitFor(() =>
       expect(document.querySelector('[role="grid"]')).not.toBeNull(),
     );
-    expect(button("Next file")?.textContent).toBe("Next file (])");
-    expect(button("Previous file")?.textContent).toBe("Previous file ([)");
+    // The keys are in the tips (D-365).
+    const next = button("Next file")!;
+    expect(next.textContent).toBe("Next file");
+    expect(next.dataset.tip).toBe("Key: ]");
+    expect(next.getAttribute("aria-keyshortcuts")).toBe("]");
+    expect(button("Previous file")?.dataset.tip).toBe("Key: [");
+    // By the heading, not in the toolbar (D-367).
+    expect(next.closest(".file-steps")).not.toBeNull();
+    expect(next.closest(".code-toolbar")).toBeNull();
     // The list is in by now.
     await new Promise((r) => setTimeout(r, 20));
     button("Next file")?.click();
@@ -157,6 +169,53 @@ describe("] and [ in the app", () => {
     await vi.waitFor(() =>
       expect(status()).toBe("z.txt, changed file 2 of 2."),
     );
+  });
+
+  // The box comes right before the page's h1 (D-367).
+  const byHeading = () => {
+    const box = document.querySelector("#main .file-steps");
+    const h1 = document.querySelector("#main h1");
+    return (
+      box !== null &&
+      h1 !== null &&
+      (box.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    );
+  };
+
+  it.each([
+    ["a binary file", "/tok/src/head/z.txt", "not UTF-8"],
+    ["an empty file", "/tok/src/head/src/B.hs", "src/B.hs"],
+    ["a diff with no rows", "/tok/diff/z.txt", "z.txt"],
+    ["a docs page that failed", "/tok/docs/head/B", "Couldn't load"],
+  ])("by the heading on %s", async (_, url, text) => {
+    open(url, false, {
+      "/tok/api/file/head/z.txt": [200, cborFixture("file-binary")],
+      "/tok/api/file/head/src/B.hs": [200, file(0)],
+      "/tok/api/diff/z.txt": [200, cborFixture("diff-binary")],
+      "/tok/api/module/head/B": [500, "no"],
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelector("#main")?.textContent).toContain(text),
+    );
+    await vi.waitFor(() => expect(byHeading()).toBe(true));
+    expect(button("Previous file")).toBeDefined();
+  });
+
+  it("a press lands on a binary page: its button takes focus", async () => {
+    open("/tok/src/head/src/B.hs", false, {
+      "/tok/api/file/head/z.txt": [200, cborFixture("file-binary")],
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelector(".code-num")).not.toBeNull(),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    button("Next file")!.focus();
+    button("Next file")!.click();
+    await vi.waitFor(() => expect(here()).toBe("/tok/src/head/z.txt"));
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(button("Next file")),
+    );
+    expect(document.querySelector("#main")?.textContent).toContain("not UTF-8");
   });
 
   it("Home: says where it works", async () => {

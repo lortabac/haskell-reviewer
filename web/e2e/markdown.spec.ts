@@ -5,6 +5,7 @@ import { appendFile, cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "./support/fixtures";
+import { grantClipboard, nextWrite, stubWriteText } from "./support/copy";
 
 test("source view: coloured", async ({ page, server }) => {
   await page.goto(server.base + "src/tree/README.md");
@@ -48,6 +49,22 @@ test("Docs: links to a file line and to a heading", async ({
   await main.getByRole("link", { name: "Main" }).click();
   await expect(page).toHaveURL(/src\/tree\/src\/Main\.hs#L1$/);
   await expect(page.locator("main h1")).toHaveText("src/Main.hs");
+});
+
+test("no copy button by the h1; Copy location copies the path (D-369)", async ({
+  page,
+  context,
+  browserName,
+  server,
+}) => {
+  await grantClipboard(context, browserName);
+  await stubWriteText(page);
+  await page.goto(server.base + "md/tree/README.md");
+  await expect(page.locator("main h1")).toHaveText("README.md");
+  await expect(page.locator("main .copy-button")).toHaveCount(0);
+  const copy = page.getByRole("button", { name: "Copy location" });
+  await expect(copy).not.toHaveAttribute("aria-disabled", "true");
+  expect(await nextWrite(page, () => copy.click())).toBe("README.md");
 });
 
 test("not Markdown, or no such file: not found", async ({ page, server }) => {

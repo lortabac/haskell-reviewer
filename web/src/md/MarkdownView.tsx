@@ -17,7 +17,6 @@ import {
 import { getCbor } from "../api/client";
 import { decodeMarkdownPage, type MarkdownPage } from "../api/markdown";
 import type { Doc } from "../api/richtext";
-import { CopyButton } from "../copy/CopyButton";
 import { useDiffLink } from "../diff/link";
 import { useDiffFiles } from "../diff/store";
 import { useAnswerGeneration } from "../events/generation";
@@ -116,12 +115,10 @@ function MarkdownPageView(props: { path: string }): JSX.Element {
   return (
     <Show when={result()?.kind !== "not-found"} fallback={<NotFound />}>
       <PageTitle text={props.path} />
-      <div class="copy-host">
-        <CopyButton text={() => props.path} label="Copy path" />
-        <h1 class="file-path" tabindex="-1">
-          {props.path}
-        </h1>
-      </div>
+      {/* No copy button: Copy location copies the same path (D-369). */}
+      <h1 class="file-path" tabindex="-1">
+        {props.path}
+      </h1>
       {/* Read from disk, and git would filter it (D-343). */}
       <Show when={page()?.filtered === true}>
         <p class="file-note">{noteTexts.filtered}</p>

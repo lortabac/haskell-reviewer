@@ -125,7 +125,7 @@ test("the buttons move the cursor and keep focus", async ({
   await expect(status(page)).toHaveText("line 1, lines removed above");
 });
 
-test("3 and Show diff here: the diff at the line; Back returns", async ({
+test("3: the diff at the line; Back returns; no Show diff here (D-366)", async ({
   page,
   startServer,
   marksProject,
@@ -149,8 +149,16 @@ test("3 and Show diff here: the diff at the line; Back returns", async ({
   await page.goBack();
   await expect(page).toHaveURL(/\/src\/head\/src\/Marks\.hs#L4$/);
   await expect(cell(page, 4)).toBeFocused();
-  await page.getByRole("button", { name: /^Show diff here/ }).click();
-  await expect(page).toHaveURL(/\/diff\/src\/Marks\.hs#head-L4$/);
+  // The header's Diff link does it; the toolbar has no button for it.
+  await expect(
+    page.getByRole("button", { name: /Show diff here/ }),
+  ).toHaveCount(0);
+  await expect(page.locator("main .code-toolbar > button")).toHaveText([
+    "Find",
+    "Previous change",
+    "Next change",
+    /^References/,
+  ]);
 });
 
 test("the header Diff item", async ({ page, startServer, marksProject }) => {
@@ -193,8 +201,6 @@ test("added and removed files are marked; unchanged says why", async ({
   await expect(page.locator(".code-view-changes")).toHaveCount(1);
   await page.keyboard.press("3");
   await expect(status(page)).toHaveText("No changes in this file.");
-  await page.getByRole("button", { name: /^Show diff here/ }).click();
-  await expect(status(page)).toHaveText(/^No changes in this file\./);
   await expect(page.getByRole("button", { name: "Next change" })).toHaveCount(
     0,
   );

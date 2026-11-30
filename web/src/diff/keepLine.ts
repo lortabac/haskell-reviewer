@@ -10,6 +10,7 @@ import type { DiffSessionSide } from "../sides";
 import { clampLine } from "../source/keepLine";
 import { mapLine } from "./mapLine";
 import type { Rows } from "./rows";
+import { lineOn, sideOfRow } from "./split";
 
 export interface DiffPlace {
   side: DiffSessionSide;
@@ -71,4 +72,52 @@ export function diffPlaceFrom(v: unknown): DiffPlace | undefined {
   const { line: bl, offset } = base as Record<string, unknown>;
   if (typeof bl !== "number" || typeof offset !== "number") return undefined;
   return { side, line, base: { line: bl, offset } };
+}
+
+// What a diff reload keeps (D-356, D-370): the cursor's place. bare:
+// the page had no hash, so none after either. It carries the cursor's
+// column and gap (no origin in history: a later F5 or Back lands as a
+// fresh page) and top: the first row on screen then, and how many
+// items (display lines; a gap is one) were on screen under it.
+export interface Bare {
+  col: number;
+  gap?: true;
+  top?: { place: DiffPlace; below: number };
+}
+
+export type DiffKeep = DiffPlace & { bare?: Bare };
+
+// A row's place: its own side's line (unified: head on an equal row).
+export function rowPlace(rows: Rows, row: number): DiffPlace {
+  const side = sideOfRow(rows, row);
+  return diffPlaceOf(rows, side, lineOn(rows, row, side));
+}
+
+// The unified row of a kept place in new rows, and its side.
+export function diffRowOf(
+  place: DiffPlace,
+  rows: Rows,
+): { row: number; side: DiffSessionSide } {
+  const at = diffLineOf(place, rows);
+  const map = at.side === "base" ? rows.baseRow : rows.headRow;
+  return { row: map[at.line] ?? 0, side: at.side };
+}
+
+// A keep read back from history state. Undefined: not one.
+export function diffKeepFrom(v: unknown): DiffKeep | undefined {
+  const p = diffPlaceFrom(v);
+  if (p === undefined) return undefined;
+  const { bare } = v as Record<string, unknown>;
+  if (typeof bare !== "object" || bare === null) return p;
+  const { col, gap, top } = bare as Record<string, unknown>;
+  const out: Bare = { col: typeof col === "number" && col >= 0 ? col : 0 };
+  if (gap === true) out.gap = true;
+  if (typeof top === "object" && top !== null) {
+    const { place, below } = top as Record<string, unknown>;
+    const tp = diffPlaceFrom(place);
+    if (tp !== undefined && typeof below === "number" && below >= 0) {
+      out.top = { place: tp, below };
+    }
+  }
+  return { ...p, bare: out };
 }

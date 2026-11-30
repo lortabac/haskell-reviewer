@@ -81,20 +81,24 @@ import {
 } from "../source/origin";
 import { lineIndex, lineText } from "../source/lines";
 import { createDelay } from "../ui/focus";
+import { KeyButton } from "../ui/KeyButton";
+import { Menu, type MenuEntry } from "../ui/Menu";
 import { bringOnPage, inBox } from "../ui/scroll";
 import { type DiffApi, DiffGrid, type GridState } from "./DiffGrid";
 import type { SideText } from "./copy";
 import { createFits } from "./fit";
-import { OtherSideButton } from "./OtherSideButton";
 import { FileStepButtons } from "./FileStepButtons";
 import { diffOrder, fileStep } from "./fileOrder";
 import { filesWhy, useDiffFiles } from "./store";
 import { mapLine } from "./mapLine";
 import {
+  type Bare,
+  type DiffKeep,
+  diffKeepFrom,
   diffLineOf,
-  diffPlaceFrom,
-  type DiffPlace,
   diffPlaceOf,
+  diffRowOf,
+  rowPlace,
 } from "./keepLine";
 import {
   cellAt,
@@ -154,6 +158,13 @@ export const texts = {
   headSource: "Head source",
   noDocs: "No docs for this page.",
   tooNarrow: "Side by side needs a wider window: showing unified.",
+  // Added to tooNarrow while the sidebar is shown.
+  hideSidebar: "Hiding the sidebar may help.",
+  needsWider: "Needs a wider window.",
+  saidNeedsWider: "Side by side needs a wider window.",
+  view: "View",
+  viewMenu: "View options",
+  otherSide: "Other side",
   saidUnified: "Unified.",
   saidSideBySide: "Side by side.",
   layoutGroup: "Layout",
@@ -474,7 +485,7 @@ function DiffPage(props: { path: string }): JSX.Element {
   const prefs = usePrefs();
   const wanted = (): DiffLayout =>
     layoutFromSearch(location.search) ?? prefs.diffLayout();
-  // A click or u: save the pref, and drop layout= so the pref is the
+  // A Layout item or u: save the pref, and drop layout= so the pref is the
   // truth again. Replace: no history entry.
   // True if it dropped layout= (a navigation follows).
   const setLayout = (l: DiffLayout): boolean => {
@@ -498,6 +509,40 @@ function DiffPage(props: { path: string }): JSX.Element {
         location.hash,
       { scroll: false },
     );
+  // The layout the body shows, and whether side by side fits there.
+  const [bodyLayout, setBodyLayout] = createSignal<DiffLayout>("unified");
+  // Side by side fits on this page (the body measures it).
+  const [splitFits, setSplitFits] = createSignal(true);
+  // The View menu (D-366). The checked layout is the one shown. No
+  // rows (too slow, -w with none): only Ignore whitespace works.
+  const noLines = () => (rowsShown() ? undefined : texts.noLines);
+  const viewEntries: MenuEntry[] = [
+    {
+      kind: "check",
+      label: texts.wholeFile,
+      checked: whole,
+      set: setWhole,
+      off: noLines,
+    },
+    { kind: "check", label: texts.ws, checked: ws, set: () => toggleWs() },
+    { kind: "separator" },
+    {
+      kind: "group",
+      label: texts.layoutGroup,
+      items: diffLayouts.map((l) => ({
+        label: layoutLabels[l],
+        key: "layout",
+        checked: () => rowsShown() && bodyLayout() === l,
+        // The checked one: nothing (a saved split stays while narrow).
+        pick: () => {
+          if (bodyLayout() !== l) setLayout(l);
+        },
+        off: () =>
+          noLines() ??
+          (l === "split" && !splitFits() ? texts.needsWider : undefined),
+      })),
+    },
+  ];
   // Each side's path, for the links to it.
   const basePath = () => {
     const v = notesView();
@@ -511,7 +556,6 @@ function DiffPage(props: { path: string }): JSX.Element {
 
   // Find (D-346): one finder per side's file, kept while a new diff
   // loads (ws); the diff's finder for the body's layout on top.
-  const [bodyLayout, setBodyLayout] = createSignal<DiffLayout>("unified");
   const sideFinders = createMemo((last: SideFinders | undefined) => {
     const m = lines();
     if (m === undefined) return last;
@@ -573,7 +617,10 @@ function DiffPage(props: { path: string }): JSX.Element {
       if (h === undefined) return undefined;
       return {
         href: diffHref(props.path) + location.search + h.hash,
-        state: { origin: h.origin, keep: h.keep },
+        state:
+          h.origin === undefined
+            ? { keep: h.keep }
+            : { origin: h.origin, keep: h.keep },
       };
     },
   });
@@ -627,6 +674,7 @@ function DiffPage(props: { path: string }): JSX.Element {
       </Match>
       <Match when={true}>
         <PageTitle text={props.path} />
+        <FileStepButtons />
         <div class="copy-host">
           <CopyButton text={() => props.path} label="Copy path" />
           <h1 class="file-path" tabindex="-1" ref={(el) => (heading = el)}>
@@ -634,7 +682,7 @@ function DiffPage(props: { path: string }): JSX.Element {
           </h1>
         </div>
         {/* One toolbar for rows and no rows (too slow, -w): a flip
-            keeps "Ignore whitespace", and focus on it. */}
+            keeps the View menu, and focus on it. */}
         <Show when={toolbarShown()}>
           <FindBar
             off={!rowsShown()}
@@ -654,53 +702,28 @@ function DiffPage(props: { path: string }): JSX.Element {
                 setFind(undefined);
               });
             }}
-            keyHint={prefs.singleKeyShortcuts() ? "(f)" : undefined}
+            keysOn={prefs.singleKeyShortcuts()}
           >
-            {/* In boxes of their own (display: contents): the bar's
-                children stay put, so the ws button is never moved. */}
-            <span class="diff-tools">
-              <FileStepButtons />
-              <Show when={rowsShown()}>
-                <button type="button" onClick={() => stepChange(-1)}>
-                  {stepTexts.prevChange}
-                </button>
-                <button type="button" onClick={() => stepChange(1)}>
-                  {stepTexts.nextChange}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={whole()}
-                  onClick={() => setWhole(!whole())}
-                >
-                  {texts.wholeFile}
-                </button>
-                <OtherSideButton />
-              </Show>
-            </span>
-            <button type="button" aria-pressed={ws()} onClick={toggleWs}>
-              {texts.ws}
-            </button>
-            <span class="diff-tools">
-              <Show when={rowsShown()}>
-                <div
-                  class="diff-layout"
-                  role="group"
-                  aria-label={texts.layoutGroup}
-                >
-                  <For each={diffLayouts}>
-                    {(l) => (
-                      <button
-                        type="button"
-                        aria-pressed={wanted() === l}
-                        onClick={() => setLayout(l)}
-                      >
-                        {layoutLabels[l]}
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </span>
+            <Show when={rowsShown()}>
+              <KeyButton action="prevChange" onClick={() => stepChange(-1)}>
+                {stepTexts.prevChange}
+              </KeyButton>
+              <KeyButton action="nextChange" onClick={() => stepChange(1)}>
+                {stepTexts.nextChange}
+              </KeyButton>
+              <KeyButton action="otherSide" onClick={() => keys?.goSide()}>
+                {texts.otherSide}
+              </KeyButton>
+            </Show>
+            <Menu
+              label={texts.viewMenu}
+              text={
+                <>
+                  {texts.view} <span aria-hidden="true">▾</span>
+                </>
+              }
+              entries={viewEntries}
+            />
           </FindBar>
         </Show>
         <For each={notes()}>{(n) => <p class="file-note">{n}</p>}</For>
@@ -758,6 +781,7 @@ function DiffPage(props: { path: string }): JSX.Element {
                   takeFocus={takeFocus}
                   find={find()}
                   onLayout={setBodyLayout}
+                  onFits={setSplitFits}
                 />
               </Show>
             )}
@@ -782,7 +806,8 @@ interface BodyHooks {
   leave: () => void;
   // Where a reload lands: the cursor's hash and origin (D-354), and
   // its place (D-356).
-  here: () => { hash: string; origin: Origin; keep: DiffPlace } | undefined;
+  // No origin for a page with no hash (it is in keep.bare).
+  here: () => { hash: string; origin?: Origin; keep: DiffKeep } | undefined;
   // The change buttons: the cursor goes there, focus stays. What to
   // say: the row, or "No more changes.".
   stepChange: (dir: 1 | -1) => string | undefined;
@@ -843,6 +868,8 @@ function DiffBody(props: {
   // Find hits to show, and where the layout goes.
   find: DiffHits | undefined;
   onLayout: (l: DiffLayout) => void;
+  // Whether side by side fits.
+  onFits: (ok: boolean) => void;
 }): JSX.Element {
   const location = useLocation();
   const quietReload = useQuietReload();
@@ -887,7 +914,8 @@ function DiffBody(props: {
   let land: { row: number; col: number; side: DiffSessionSide } | undefined;
   // A reload landing: the old page's place (D-356). Used once.
   const keys = useKeys();
-  let keep: DiffPlace | undefined = diffPlaceFrom(
+  const prefs = usePrefs();
+  let keep: DiffKeep | undefined = diffKeepFrom(
     reloadKeep(untrack(() => location.state))?.keep,
   );
 
@@ -912,6 +940,7 @@ function DiffBody(props: {
     split: untrack(layout) === "split" ? rowsSplit : undefined,
   });
   createEffect(() => props.onLayout(layout()));
+  createEffect(() => props.onFits(fits()));
   let carry: GridState | undefined;
   const grid = (
     <Show when={layout()} keyed>
@@ -942,6 +971,38 @@ function DiffBody(props: {
     </Show>
   );
 
+  // A reload of a page with no hash (D-370): the cursor where it was
+  // (a gap stays closed), the old top row at the top if the cursor
+  // fits under it (counted in items: a gap is one line), else the
+  // cursor in the middle. Focus as D-354 says; the highlight may land
+  // it again on its link, as below.
+  const landBare = (
+    a: DiffApi,
+    k: DiffKeep & { bare: Bare },
+    state: unknown,
+  ) => {
+    const { row, side } = diffRowOf(k, rows);
+    const { col, gap, top: t } = k.bare;
+    if (gap !== true) a.reveal(row);
+    if (quietReload(state)) a.setCursorRow(row, side, col);
+    else {
+      a.focusRow(row, col, side);
+      const shows = untrack(layout) === "split" ? side : sideOfRow(rows, row);
+      if (gap !== true && untrack(paneOf(shows).hl) === undefined) {
+        land = { row, col, side: shows };
+      }
+    }
+    const top = t === undefined ? undefined : diffRowOf(t.place, rows).row;
+    const under = top === undefined ? -1 : a.itemOf(row) - a.itemOf(top);
+    if (
+      t !== undefined &&
+      top !== undefined &&
+      under >= 0 &&
+      under <= t.below
+    ) {
+      a.scrollToRow(top, "start");
+    } else a.scrollToRow(row, "center");
+  };
   createEffect(
     on([marked, () => location.state], ([m]) => {
       const a = api;
@@ -950,6 +1011,14 @@ function DiffBody(props: {
       const k = keep;
       keep = undefined;
       if (k !== undefined && reloadKeep(state) !== undefined) {
+        // No hash before the reload: none now (D-370). No grid yet
+        // (can't happen: it is made before this runs): leave the page
+        // as it is rather than add a hash.
+        const bare = k.bare;
+        if (bare !== undefined) {
+          if (a !== undefined) landBare(a, { ...k, bare }, state);
+          return;
+        }
         const hash = diffHash(diffLineOf(k, rows));
         if (hash !== location.hash) {
           keys?.keepStatus();
@@ -1135,10 +1204,12 @@ function DiffBody(props: {
     prev: key(hunks, -1),
     nextChange: key(blocks, 1),
     prevChange: key(blocks, -1),
-    // Flip what is wanted, even if too narrow to show it.
+    // Flip what is wanted. Too narrow for side by side: say so, change
+    // nothing (D-366).
     layout: () => {
+      if (!fits()) return texts.saidNeedsWider;
       const l: DiffLayout = wanted() === "split" ? "unified" : "split";
-      const words = l === "unified" ? texts.saidUnified : texts.saidSideBySide; // too narrow: the note says why
+      const words = l === "unified" ? texts.saidUnified : texts.saidSideBySide;
       // A dropped layout= changes the URL, which clears the status.
       return props.setLayout(l) ? { afterNav: words } : words;
     },
@@ -1187,15 +1258,31 @@ function DiffBody(props: {
     otherSide: switchSide,
     at,
     leave: () => saveCursor(),
+    // A reload (D-356, D-370). A hash on the cursor's row keeps its
+    // own side (unified shows head on an equal row). No hash: none
+    // after, the top row on screen kept too, and no origin: the
+    // column and gap go in keep.bare (as source's createKeepLanding).
     here: () => {
       const a = api;
       if (a === undefined) return undefined;
       const c = a.cursor();
-      return {
-        hash: cursorHash(c),
-        origin: c.gap ? { col: 0, gap: true } : { col: c.col },
-        keep: diffPlaceOf(rows, c.side, lineOn(rows, c.row, c.side)),
-      };
+      const origin: Origin = c.gap ? { col: 0, gap: true } : { col: c.col };
+      const h = untrack(hash);
+      if (h !== undefined && hashAt(c)) {
+        return {
+          hash: location.hash,
+          origin,
+          keep: diffPlaceOf(rows, h.side, h.line),
+        };
+      }
+      const keep = diffPlaceOf(rows, c.side, lineOn(rows, c.row, c.side));
+      if (h !== undefined) return { hash: cursorHash(c), origin, keep };
+      const s = a.onScreen();
+      const bare: Bare = c.gap ? { col: 0, gap: true } : { col: c.col };
+      if (s !== undefined) {
+        bare.top = { place: rowPlace(rows, s.from), below: s.items };
+      }
+      return { hash: "", keep: { ...keep, bare } };
     },
     stepChange: (dir) => {
       const r = go(blocks, dir, false);
@@ -1313,7 +1400,11 @@ function DiffBody(props: {
       {/* Always there, so the note is said when it comes. */}
       <div role="status">
         <Show when={narrow()}>
-          <p class="file-note">{texts.tooNarrow}</p>
+          <p class="file-note">
+            {prefs.sidebarHidden()
+              ? texts.tooNarrow
+              : `${texts.tooNarrow} ${texts.hideSidebar}`}
+          </p>
         </Show>
       </div>
       {/* 1rem wide: createFits reads the rem size off it. */}

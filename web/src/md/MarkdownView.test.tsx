@@ -62,6 +62,10 @@ describe("MarkdownView", () => {
   it("a doc", async () => {
     const main = await open({ kind: "doc", doc });
     expect(main.querySelector("h1.file-path")?.textContent).toBe("README.md");
+    // No copy button by the h1: Copy location copies the path (D-369).
+    // No file steps on Markdown pages (D-367).
+    expect(main.querySelector(".copy-button")).toBeNull();
+    expect(main.querySelector(".file-steps")).toBeNull();
     const page = main.querySelector(".md-page");
     expect(page?.querySelector("h1, h2")?.textContent).toContain("Title");
     expect(page?.textContent).toContain("Some words.");

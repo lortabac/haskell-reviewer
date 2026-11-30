@@ -115,7 +115,8 @@
   }
 }
 
-/* Buttons in the header. Off: muted, dashed, still focusable. */
+/* Header buttons and menu buttons (also the diff View menu). Off:
+   muted, dashed, still focusable. */
 .sidebar-button,
 .rev-button,
 .reload-button,
@@ -313,7 +314,8 @@
   left: auto;
 }
 
-/* Menus (ui/Menu.tsx). The check mark is a glyph, not colour alone. */
+/* Menus (ui/Menu.tsx), in the header and the diff toolbar. The check
+   mark is a glyph, not colour alone. */
 .menu-list {
   min-width: 12rem;
   padding: var(--space-1) 0;

@@ -29,8 +29,15 @@ describe("keyHint (D-365)", () => {
 
   it("with a reason: the reason first", () => {
     expect(keyHint("otherSide", true, "Only on head.")).toEqual({
-      tip: "Only on head. Key: b",
+      tip: "Only on head.\nKey: b",
       shortcuts: "b",
     });
+  });
+
+  it("a plain label: as is, the key on its own line", () => {
+    expect(keyHint("source", true, "Show source").tip).toBe(
+      "Show source\nKey: s",
+    );
+    expect(keyHint("source", false, "Show source").tip).toBe("Show source");
   });
 });

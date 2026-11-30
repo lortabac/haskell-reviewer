@@ -7,32 +7,32 @@
   --code-find-bar: inset 3px 0 0 var(--color-focus);
 }
 
-/* Find (source/FindBar.tsx): the button and the hint, then the bar. */
+/* Find (source/FindBar.tsx): the buttons, the bar on its own row, the
+   hint. */
 .code-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
   margin: 0 0 var(--space-1);
+}
+
+.code-toolbar,
+.file-steps {
   font-family: var(--font-sans);
   font-size: 0.85rem;
 }
 
-/* Unified / Side by side: one group. Pressed look: frame.css. */
-.diff-layout {
-  display: flex;
-  gap: var(--space-1);
-}
-
-/* Its own line under the button and the bar, so opening the bar
-   doesn't change the toolbar's height. */
+/* Its own line, last in the toolbar. */
 .code-hint {
   flex: 1 1 100%;
   min-width: 0;
   color: var(--color-muted);
 }
 
+/* On a row of its own, under the buttons (D-366). */
 .code-find-bar {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -42,10 +42,13 @@
 /* Buttons and inputs in and around the code views (also the diff view's
    gap buttons, diff.css). */
 .code-toolbar button,
+.file-steps button,
 .code-find-bar input,
 .diff-gap-button {
   padding: var(--space-1) var(--space-2);
   font: inherit;
+  /* No change for users; lets a test's wider letter-spacing in. */
+  letter-spacing: inherit;
   color: var(--color-fg);
   background: var(--color-bg);
   /* Muted, not the border token: the edge needs 3:1 to be seen. */
@@ -54,8 +57,18 @@
 }
 
 .code-toolbar button,
+.file-steps button,
 .diff-gap-button {
   cursor: pointer;
+}
+
+/* Previous / Next file, before the page's h1 and floated right, like
+   the heading copy buttons (D-367). Its top is about the h1's. */
+.file-steps {
+  float: right;
+  display: flex;
+  gap: var(--space-2);
+  margin: 0.75rem 0 var(--space-2) var(--space-2);
 }
 
 .code-toolbar button:disabled {
@@ -76,19 +89,25 @@
 }
 
 /* The scroll box: both ways. As tall as the file, but at most the
-   window less the header, the path and the toolbar (two lines, the
-   same with the bar open) and a bit of room below (16rem in all).
-   Fonts differ, so the page may still scroll a little. */
+   window less the header, the path and the toolbar (two lines) and a
+   bit of room below (16rem in all). Fonts differ, so the page may
+   still scroll a little. */
 .code-view {
   position: relative;
   --code-gutter: calc(var(--code-digits, 1) * 1ch + 2 * var(--space-2));
   --code-mark-width: 1.5ch;
-  max-height: max(12rem, calc(100dvh - 16rem));
+  max-height: max(12rem, calc(100dvh - 16rem - var(--code-bar-room, 0rem)));
   overflow: auto;
   overflow-anchor: none;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   font-family: var(--font-mono);
+}
+
+/* An open find or refs bar is a row of its own (D-366): the box gives
+   up that row, so the page doesn't grow. */
+#main:has(.code-find-bar:not([hidden]), .code-refs-bar:not([hidden])) {
+  --code-bar-room: 2.5rem;
 }
 
 /* As tall as all rows, as wide as the widest line, so the scrollbars
@@ -483,10 +502,21 @@
 
 /* The References button and the local bar (source/RefsBar.tsx). */
 .code-refs-bar {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
+}
+
+/* Last in the toolbar; its width changes with the cursor, so it is
+   capped (D-366). The tip has the full text. */
+.code-refs-label {
+  display: block;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .code-refs-bar[hidden] {

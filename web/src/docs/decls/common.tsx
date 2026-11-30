@@ -14,6 +14,7 @@ import type {
 import type { DocComment } from "../../api/richtext";
 import { Signature } from "../Code";
 import { usePage, useAnchor } from "../context";
+import { useKeyHint } from "../../keys/useKeyHint";
 import { useLinks } from "../links";
 import type { PageIndex } from "../pageIndex";
 import { DocView } from "../RichText";
@@ -126,12 +127,16 @@ export function SharedWith(props: {
 
 // "Find references" of a declaration, in its actions row (T12). Not
 // for one with no refs page (instances, splices, nameless).
+// The refs links' tip, with its keys (D-365).
+const useRefsHint = () => useKeyHint("references", () => "Find references");
+
 export function RefsLink(props: {
   d: Pick<DeclInfo, "n" | "name">;
   // For screen readers: whose references.
   label: string;
 }): JSX.Element {
   const page = usePage();
+  const hint = useRefsHint();
   return (
     <Show when={page.refsHref(props.d)}>
       {(h) => (
@@ -140,7 +145,7 @@ export function RefsLink(props: {
           href={h()}
           aria-label={`Find references (refs) of ${props.label}`}
           data-glyph="refs"
-          data-tip="Find references"
+          data-tip={hint().tip}
         />
       )}
     </Show>
@@ -307,6 +312,7 @@ export function Sub(props: {
   // eslint-disable-next-line solid/reactivity -- a handle never changes
   const anchor = useAnchor(props.d.n);
   const page = usePage();
+  const hint = useRefsHint();
   const mark = () =>
     page.marks ? exportMark(props.d.exported, props.parentExported) : undefined;
   return (
@@ -325,7 +331,7 @@ export function Sub(props: {
               href={h()}
               aria-label={`Find references (refs) of ${props.d.name}`}
               data-glyph="refs"
-              data-tip="Find references"
+              data-tip={hint().tip}
             />
           )}
         </Show>
