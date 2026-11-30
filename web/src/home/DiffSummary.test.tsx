@@ -319,8 +319,11 @@ describe("Home in diff mode", () => {
   });
 });
 
-describe("header: changed files outside ROOT", () => {
-  it("a link to Home, its name, a tip with the first 10 paths", async () => {
+describe("header: changed files outside ROOT (in the revisions)", () => {
+  const button = (root: HTMLElement) =>
+    root.querySelector<HTMLElement>("header .rev-button");
+
+  it("a dot on the button, said; in the popover a link to Home and the first 10 paths", async () => {
     const root = mount();
     let a: HTMLAnchorElement | null = null;
     await vi.waitFor(() => {
@@ -328,11 +331,19 @@ describe("header: changed files outside ROOT", () => {
       expect(a).not.toBeNull();
     });
     const link = a as unknown as HTMLAnchorElement;
+    expect(link.closest(".rev-popup")).not.toBeNull();
     expect(link.getAttribute("href")).toBe("/tok");
-    expect(text(link)).toBe("12 changed files outside ROOT");
-    expect(link.querySelector(".sr-only")?.textContent).toBe(" changed files");
-    expect(link.getAttribute("data-tip")).toBe(
-      [...outsidePaths.slice(0, 10), "and 2 more, listed on Home"].join("\n"),
+    expect(text(link)).toBe("12 files changed outside ROOT.");
+    expect(
+      [...root.querySelectorAll("header .rev-outside-paths li")].map(
+        (li) => li.textContent,
+      ),
+    ).toEqual([...outsidePaths.slice(0, 10), "and 2 more, listed on Home"]);
+    const b = button(root);
+    expect(b?.querySelector(".rev-mark-on")).not.toBeNull();
+    const why = b?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(why)?.textContent).toBe(
+      "12 files changed outside ROOT.",
     );
   });
 
@@ -347,6 +358,8 @@ describe("header: changed files outside ROOT", () => {
       expect(counts(root).length).toBeGreaterThan(0);
     });
     expect(root.querySelector(".outside-count")).toBeNull();
+    expect(root.querySelector(".rev-mark-on")).toBeNull();
+    expect(button(root)?.hasAttribute("aria-describedby")).toBe(false);
     unmountApp();
     root = mount({ diff: [200, diffFiles({ outside: null })] });
     await vi.waitFor(() => {
@@ -362,7 +375,7 @@ describe("header: changed files outside ROOT", () => {
     });
     await vi.waitFor(() => {
       expect(text(root.querySelector(".outside-count"))).toBe(
-        "100+ changed files outside ROOT",
+        "100+ files changed outside ROOT.",
       );
     });
   });

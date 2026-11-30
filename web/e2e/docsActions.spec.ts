@@ -163,7 +163,8 @@ test("320 px: every tip is inside the window, no sideways scroll", async ({
   await page.goto(server.base + url);
   await expect(page.locator(".subdecl-refs").first()).toBeVisible();
   await page.keyboard.press("Shift");
-  const all = page.locator("[data-tip]");
+  // Not the ones in a closed menu.
+  const all = page.locator("[data-tip]").filter({ visible: true });
   const n = await all.count();
   expect(n).toBeGreaterThan(3);
   for (let i = 0; i < n; i++) {

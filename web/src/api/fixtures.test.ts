@@ -492,6 +492,7 @@ describe("API fixtures", () => {
       singleKeyShortcuts: true,
       changedOnly: false,
       diffLayout: "unified",
+      sidebarHidden: false,
     });
     // Every key off its default.
     const other = decodePrefs(fixture("prefs"));
@@ -967,6 +968,7 @@ describe("decoders reject bad shapes", () => {
       singleKeyShortcuts: false,
       changedOnly: true,
       diffLayout: "split",
+      sidebarHidden: true,
     };
     expect(decodePrefs(good)).toEqual(good);
     for (const bad of [

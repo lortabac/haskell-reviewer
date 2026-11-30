@@ -28,8 +28,19 @@ const line = (start: string) => lineOf(linksMainHs, start);
 const dialog = (page: Page): Locator => page.getByRole("dialog");
 const toggle = (page: Page): Locator =>
   dialog(page).getByRole("checkbox", { name: "Single-key shortcuts" });
-const shortcuts = (page: Page): Locator =>
-  page.getByRole("button", { name: "Shortcuts", exact: true });
+// The ⋯ menu (D-364), and its "Keyboard shortcuts" item.
+const settings = (page: Page): Locator =>
+  page.getByRole("button", { name: "Settings" });
+async function openHelp(page: Page): Promise<void> {
+  await settings(page).click();
+  await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+}
+// From the focused ⋯ button: Enter, End (the last item), Enter.
+async function openHelpByKeys(page: Page): Promise<void> {
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+}
 const search = (page: Page): Locator =>
   page.locator(".search-box-header input");
 const sections = (page: Page): Locator => page.locator("main section.decl");
@@ -81,8 +92,8 @@ test("?: the overlay, focus on the switch, Tab wraps, Esc puts focus back", asyn
   server,
 }) => {
   await page.goto(server.base);
-  const dark = page.getByRole("button", { name: "Dark", exact: true });
-  await dark.focus();
+  const opener = page.getByRole("button", { name: "Sidebar" });
+  await opener.focus();
   await page.keyboard.press("?");
   await expect(dialog(page)).toBeVisible();
   await expect(
@@ -90,7 +101,7 @@ test("?: the overlay, focus on the switch, Tab wraps, Esc puts focus back", asyn
   ).toBeVisible();
   await expect(toggle(page)).toBeFocused();
   await expect(toggle(page)).toBeChecked();
-  await expect(dialog(page).locator("tbody tr")).toHaveCount(21);
+  await expect(dialog(page).locator("tbody tr")).toHaveCount(22);
   await expect(dialog(page)).toContainText("Copy the name or path");
   await expect(dialog(page)).toContainText("Next declaration or hunk");
   const close = dialog(page).getByRole("button", { name: "Close" });
@@ -104,15 +115,15 @@ test("?: the overlay, focus on the switch, Tab wraps, Esc puts focus back", asyn
   await expect(toggle(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
-  await expect(dark).toBeFocused();
-  // The header button opens it too; Close puts focus back on it.
-  await shortcuts(page).focus();
-  await page.keyboard.press("Enter");
+  await expect(opener).toBeFocused();
+  // The ⋯ menu opens it too; Close puts focus back on ⋯.
+  await settings(page).focus();
+  await openHelpByKeys(page);
   await expect(toggle(page)).toBeFocused();
   await close.focus();
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeHidden();
-  await expect(shortcuts(page)).toBeFocused();
+  await expect(settings(page)).toBeFocused();
 });
 
 test("docs: j k move by declaration, s shows the source, Esc clears the selection", async ({
@@ -373,12 +384,12 @@ test("a pointer card under the overlay: Esc closes the overlay", async ({
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 });
   const card = page.locator("main .code-card");
   await expect(card).toBeVisible();
-  await shortcuts(page).focus();
-  await page.keyboard.press("Enter");
+  await settings(page).focus();
+  await openHelpByKeys(page);
   await expect(toggle(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
-  await expect(shortcuts(page)).toBeFocused();
+  await expect(settings(page)).toBeFocused();
 });
 
 test("refs page: Docs and Source links, 2 goes to the binding", async ({
@@ -420,7 +431,7 @@ test("off: the keys do nothing, remembered over a reload and a restart", async (
 }) => {
   const a = await startServer({ root: docsProject.root });
   await openDocs(page, a.base);
-  await shortcuts(page).click();
+  await openHelp(page);
   const saved = prefsSaved(page);
   await toggle(page).uncheck();
   await saved;
@@ -443,7 +454,7 @@ test("off: the keys do nothing, remembered over a reload and a restart", async (
   await openDocs(page, b.base);
   await page.keyboard.press("j");
   await expect(sections(page).nth(0)).not.toBeFocused();
-  await shortcuts(page).click();
+  await openHelp(page);
   await expect(toggle(page)).not.toBeChecked();
   const on = prefsSaved(page);
   await toggle(page).check();
@@ -464,6 +475,10 @@ for (const t of themes) {
     await page.emulateMedia({ colorScheme: t.scheme });
     await openDocs(page, server.base);
     await axe(page, `docs page header, ${t.scheme}`);
+    await settings(page).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await axe(page, `the ⋯ menu, ${t.scheme}`);
+    await page.keyboard.press("Escape");
     await page.keyboard.press("?");
     await expect(dialog(page)).toBeVisible();
     await axe(page, `the ? overlay, ${t.scheme}`);
@@ -488,4 +503,35 @@ test("320 px: the header and the overlay fit", async ({
   const box = await dialog(page).boundingBox();
   expect(box).not.toBeNull();
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
+});
+
+test("key tips (D-365): no keys in labels; tips and aria-keyshortcuts only while on", async ({
+  page,
+  startServer,
+  docsProject,
+}) => {
+  const server = await startServer({ root: docsProject.root });
+  await openDocs(page, server.base);
+  const reload = page.getByRole("button", { name: "Reload" });
+  const source = page
+    .getByRole("navigation", { name: "View" })
+    .getByRole("link", { name: "Source" });
+  await expect(reload).toHaveText("Reload");
+  await expect(reload).toHaveAttribute("data-tip", "Key: r");
+  await expect(reload).toHaveAttribute("aria-keyshortcuts", "r");
+  await expect(source).toHaveAttribute("aria-keyshortcuts", "2");
+  await expect(search(page)).toHaveAttribute("aria-keyshortcuts", "/");
+  // Off from the menu: no tips, no aria-keyshortcuts.
+  await settings(page).click();
+  const saved = prefsSaved(page);
+  await page
+    .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
+    .click();
+  await saved;
+  await expect(reload).not.toHaveAttribute("data-tip");
+  await expect(reload).not.toHaveAttribute("aria-keyshortcuts");
+  await expect(source).not.toHaveAttribute("aria-keyshortcuts");
+  await expect(search(page)).not.toHaveAttribute("aria-keyshortcuts");
+  await page.keyboard.press("j");
+  await expect(sections(page).nth(0)).not.toBeFocused();
 });

@@ -23,6 +23,7 @@ export type ActionId =
   | "diffView"
   | "otherSide"
   | "reload"
+  | "sidebar"
   | "escape"
   | "help";
 
@@ -184,7 +185,7 @@ export const keymap: readonly KeyRow[] = [
     keys: ["b"],
     label: "View on the other side (base or head)",
     where: "Diff mode",
-    control: "View on base / head in the header; Other side button (diff)",
+    control: "base / head in the header; Other side button (diff)",
   },
   {
     id: "reload",
@@ -193,6 +194,14 @@ export const keymap: readonly KeyRow[] = [
     label: "Reload the files from disk",
     where: "Browse mode, --diff REV",
     control: "Reload button in the header",
+  },
+  {
+    id: "sidebar",
+    bindings: ["t"],
+    keys: ["t"],
+    label: "Hide or show the sidebar",
+    where: "Everywhere",
+    control: "Sidebar button in the header",
   },
   {
     id: "escape",
@@ -208,7 +217,7 @@ export const keymap: readonly KeyRow[] = [
     keys: ["?"],
     label: "Show this list",
     where: "Everywhere",
-    control: "Shortcuts button in the header",
+    control: "⋯ menu in the header: Keyboard shortcuts",
   },
 ];
 

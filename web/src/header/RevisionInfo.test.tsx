@@ -1,42 +1,34 @@
-import { render } from "solid-js/web";
+// The revisions button and popover in the header (D-363).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { browseSession, type Session } from "../api/session";
-import { SessionContext } from "../session";
-import type { Side } from "../sides";
-import { diffSession } from "../../test/sessions";
-import { RevisionInfo } from "./RevisionInfo";
+import { stubFetch } from "../../test/fixtures";
+import { mountAppAt, unmountApp } from "../../test/mount";
+import { diffSession, worktreeSession } from "../../test/sessions";
+import type { Session } from "../api/session";
+import { revisionsText } from "./RevisionInfo";
 
-let dispose: (() => void) | undefined;
-
-function mount(session: Session, current?: Side): HTMLElement {
-  const root = document.createElement("div");
-  document.body.append(root);
-  dispose = render(
-    () => (
-      <SessionContext.Provider value={session}>
-        <RevisionInfo current={current} />
-      </SessionContext.Provider>
-    ),
-    root,
-  );
-  return root;
+function mount(session: Session): HTMLElement {
+  stubFetch({});
+  return mountAppAt("/tok/", undefined, undefined, null, session);
 }
 
 afterEach(() => {
-  dispose?.();
-  dispose = undefined;
-  document.body.replaceChildren();
+  unmountApp();
   vi.unstubAllGlobals();
 });
 
-// Each item's text, spaces as one.
-const items = (root: HTMLElement) =>
-  [...root.querySelectorAll(".rev-item")].map((e) =>
+const button = (root: HTMLElement) =>
+  root.querySelector<HTMLButtonElement>("header .rev-button");
+const popup = (root: HTMLElement) =>
+  root.querySelector<HTMLElement>("header .rev-popup");
+
+// Each line of the popover, spaces as one.
+const lines = (root: HTMLElement) =>
+  [...(popup(root)?.querySelectorAll(".rev-line") ?? [])].map((e) =>
     e.textContent.replace(/\s+/g, " ").trim(),
   );
 
 const copies = (root: HTMLElement) =>
-  [...root.querySelectorAll("button.copy-button")].map((b) =>
+  [...(popup(root)?.querySelectorAll("button.copy-button") ?? [])].map((b) =>
     b.getAttribute("aria-label"),
   );
 
@@ -45,44 +37,85 @@ const d = diffSession as Extract<Session, { mode: "diff" }>;
 
 const hex40 = "0123456789abcdef0123456789abcdef01234567";
 
+describe("revisionsText", () => {
+  it("the spec as typed; the working tree added when it is head", () => {
+    expect(revisionsText("a..b", d.head)).toBe("a..b");
+    const w = worktreeSession as Extract<Session, { mode: "diff" }>;
+    expect(revisionsText("HEAD", w.head)).toBe("HEAD..worktree");
+  });
+});
+
 describe("RevisionInfo", () => {
   it("browse mode: nothing", () => {
-    const root = mount(browseSession, "tree");
-    expect(root.childNodes).toHaveLength(0);
+    stubFetch({});
+    const root = mountAppAt("/tok/");
+    expect(root.querySelector("header .revisions")).toBeNull();
   });
 
-  it("two dots: spec, both ends with short hashes", () => {
+  it("the button: the spec, its name, closed", () => {
     const root = mount(diffSession);
-    expect(items(root)).toEqual([
+    const b = button(root);
+    expect(b?.querySelector(".rev-text")?.textContent).toBe("main..feature");
+    expect(b?.getAttribute("aria-label")).toBe("Revisions: main..feature");
+    expect(b?.getAttribute("aria-expanded")).toBe("false");
+    expect(b?.getAttribute("aria-controls")).toBe(popup(root)?.id);
+    expect(popup(root)?.hidden).toBe(true);
+  });
+
+  it("a click opens the popover: spec, both ends, full hashes", () => {
+    const root = mount(diffSession);
+    button(root)?.click();
+    expect(button(root)?.getAttribute("aria-expanded")).toBe("true");
+    expect(popup(root)?.hidden).toBe(false);
+    expect(lines(root)).toEqual([
       "Diff main..feature",
-      "base: main aaaaaaa",
-      "head: feature bbbbbbb",
+      `base: main ${"a".repeat(40)}`,
+      `head: feature ${"b".repeat(40)}`,
     ]);
     expect(copies(root)).toEqual([
       "Copy base commit hash",
       "Copy head commit hash",
     ]);
+    button(root)?.click();
+    expect(popup(root)?.hidden).toBe(true);
   });
 
-  it("the current side, when given", () => {
-    const root = mount(diffSession, "base");
-    expect(root.querySelector(".rev-current")?.textContent).toBe(
-      "Viewing: base",
-    );
+  it("Esc closes it, focus back on the button", () => {
+    const root = mount(diffSession);
+    button(root)?.click();
+    const copy = popup(root)?.querySelector<HTMLElement>("button");
+    copy?.focus();
+    const e = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    copy?.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(popup(root)?.hidden).toBe(true);
+    expect(document.activeElement).toBe(button(root));
   });
 
-  it("three dots, one merge base: no count; the tip is a Tab stop", () => {
+  it("a press outside closes it", () => {
+    const root = mount(diffSession);
+    button(root)?.click();
+    root
+      .querySelector("main")
+      ?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(popup(root)?.hidden).toBe(true);
+  });
+
+  it("three dots, one merge base: no count", () => {
     const root = mount({ ...d, spec: "main...feature", mergeBases: 1 });
-    expect(items(root)[1]).toBe("base: merge base of main and feature aaaaaaa");
-    const mb = root.querySelector(".rev-merge-base");
-    expect(mb?.getAttribute("data-tip")).toBe("merge base of main and feature");
-    expect(mb?.getAttribute("tabindex")).toBe("0");
+    expect(lines(root)[1]).toBe(
+      `base: merge base of main and feature ${"a".repeat(40)}`,
+    );
   });
 
   it("three dots, two merge bases: (1 of 2)", () => {
     const root = mount({ ...d, mergeBases: 2 });
-    expect(items(root)[1]).toBe(
-      "base: merge base of main and feature aaaaaaa (1 of 2)",
+    expect(lines(root)[1]).toBe(
+      `base: merge base of main and feature (1 of 2) ${"a".repeat(40)}`,
     );
   });
 
@@ -94,9 +127,12 @@ describe("RevisionInfo", () => {
       head: { label: "working tree", commit: null },
       mergeBases: null,
     });
-    expect(items(root)).toEqual([
+    expect(button(root)?.getAttribute("aria-label")).toBe(
+      "Revisions: HEAD~1..worktree",
+    );
+    expect(lines(root)).toEqual([
       "Diff HEAD~1",
-      "base: HEAD~1 ccccccc",
+      `base: HEAD~1 ${"c".repeat(40)}`,
       "head: working tree",
     ]);
     expect(copies(root)).toEqual(["Copy base commit hash"]);
@@ -106,70 +142,12 @@ describe("RevisionInfo", () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const root = mount({ ...d, head: { label: "feature", commit: hex40 } });
-    root
-      .querySelector<HTMLButtonElement>(
+    button(root)?.click();
+    popup(root)
+      ?.querySelector<HTMLButtonElement>(
         'button[aria-label="Copy head commit hash"]',
       )
       ?.click();
     expect(writeText).toHaveBeenCalledWith(hex40);
-  });
-
-  it("a SHA-256 hash is cut to 7", () => {
-    const root = mount({
-      ...d,
-      base: { label: "main", commit: "e".repeat(64) },
-    });
-    expect(root.querySelector(".rev-hash")?.textContent).toBe("eeeeeee");
-  });
-
-  it("a label gets its tip and a Tab stop only while cut", () => {
-    const observers: (() => void)[] = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(cb: () => void) {
-          observers.push(cb);
-        }
-        observe(): void {}
-        disconnect(): void {}
-      },
-    );
-    const long = "feature/" + "x".repeat(80);
-    const root = mount({ ...d, head: { label: long, commit: hex40 } });
-    const cut = root.querySelectorAll<HTMLElement>(".rev-cut")[2];
-    const inner = cut?.querySelector<HTMLElement>(".rev-cut-text");
-    if (cut === undefined || inner === undefined || inner === null) {
-      throw new Error("no label");
-    }
-    // No layout here: fake the widths, then report a resize.
-    let scroll = 100;
-    Object.defineProperty(inner, "scrollWidth", { get: () => scroll });
-    Object.defineProperty(inner, "clientWidth", { value: 100 });
-    const resize = () => {
-      for (const cb of observers) cb();
-    };
-    resize();
-    expect(cut.hasAttribute("data-tip")).toBe(false);
-    expect(cut.hasAttribute("tabindex")).toBe(false);
-    scroll = 500;
-    resize();
-    expect(cut.getAttribute("data-tip")).toBe(long);
-    expect(cut.getAttribute("tabindex")).toBe("0");
-    scroll = 100;
-    resize();
-    expect(cut.hasAttribute("data-tip")).toBe(false);
-    expect(cut.hasAttribute("tabindex")).toBe(false);
-    // Focused when it stops being cut: kept until focus leaves.
-    scroll = 500;
-    resize();
-    cut.focus();
-    expect(document.activeElement).toBe(cut);
-    scroll = 100;
-    resize();
-    expect(cut.getAttribute("tabindex")).toBe("0");
-    expect(document.activeElement).toBe(cut);
-    cut.blur();
-    expect(cut.hasAttribute("tabindex")).toBe(false);
-    expect(cut.hasAttribute("data-tip")).toBe(false);
   });
 });

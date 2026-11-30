@@ -1,4 +1,4 @@
-// View on base / head and b (D-349).
+// base / head in the header and b (D-349, D-363).
 import { Route, Router, useLocation } from "@solidjs/router";
 import { render } from "solid-js/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,7 +75,11 @@ function open(url: string, browse = false) {
   mountAppAt(url, undefined, undefined, null, browse ? undefined : diffSession);
 }
 
-const item = () => document.querySelector<HTMLElement>(".side-switch");
+// The header's item for a side (base: the other side on head pages).
+const item = (side = "base") =>
+  [...document.querySelectorAll<HTMLElement>(".side-group .side-item")].find(
+    (e) => e.textContent === side,
+  );
 const status = () => document.querySelector(".keys-status")?.textContent;
 const here = () => location.pathname + location.hash;
 const press = (key: string) =>
@@ -96,13 +100,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("SideSwitch", () => {
+describe("SideGroup", () => {
   it("a link to the other side's top; a click maps the line", async () => {
     open("/tok/src/head/src/A.hs#L4");
     await vi.waitFor(() => expect(item()?.tagName).toBe("A"));
     const a = item()!;
-    expect(a.textContent).toBe("View on base");
     expect(a.getAttribute("href")).toBe("/tok/src/base/src/A.hs");
+    expect(a.getAttribute("data-tip")).toBe("Key: b");
+    expect(a.getAttribute("aria-keyshortcuts")).toBe("b");
+    // head: the page's side.
+    expect(item("head")?.getAttribute("aria-current")).toBe("page");
     // Not in a nav (the link crawl in e2e/sides.spec.ts).
     expect(a.closest("nav")).toBeNull();
     await vi.waitFor(() =>
@@ -129,7 +136,7 @@ describe("SideSwitch", () => {
     const desc = document.getElementById(b.getAttribute("aria-describedby")!);
     expect(desc?.textContent).toBe("Only on head.");
     // The name is the label only.
-    expect(b.textContent).toBe("View on base");
+    expect(b.textContent).toBe("base");
     b.focus();
     expect(document.activeElement).toBe(b);
     b.click();
@@ -145,22 +152,40 @@ describe("SideSwitch", () => {
     await vi.waitFor(() =>
       expect(document.querySelector(".code-view")).not.toBeNull(),
     );
-    expect(item()).toBeNull();
+    expect(document.querySelector(".side-group")).toBeNull();
     press("b");
     expect(status()).toBe("Not in diff mode.");
   });
 
-  it("Home: none; b says there is no other side", async () => {
+  it("Home: both off; b says there is no other side", async () => {
     open("/tok/");
     await new Promise((r) => setTimeout(r, 20));
-    expect(item()).toBeNull();
+    for (const side of ["base", "head"]) {
+      expect(item(side)?.getAttribute("aria-disabled")).toBe("true");
+      expect(item(side)?.getAttribute("data-tip")).toBe(
+        "No other side for this page.",
+      );
+    }
     press("b");
     expect(status()).toBe("No other side for this page.");
+  });
+
+  it("the diff page: both off, b works there", async () => {
+    open("/tok/diff/src/A.hs");
+    await vi.waitFor(() =>
+      expect(item()?.getAttribute("data-tip")).toBe(
+        "This page shows both sides: use Other side. Key: b",
+      ),
+    );
+    expect(item("head")?.getAttribute("aria-disabled")).toBe("true");
+    item("head")?.click();
+    expect(status()).toBe("This page shows both sides: use Other side.");
+    expect(here()).toBe("/tok/diff/src/A.hs");
   });
 });
 
 // The other side targets of Markdown, refs and text search pages.
-describe("SideSwitch on other pages", () => {
+describe("SideGroup on other pages", () => {
   const diffFiles = {
     generation: 1,
     base: { label: "main", commit: "a".repeat(40) },
@@ -202,15 +227,17 @@ describe("SideSwitch on other pages", () => {
         "/tok/refs/base/R.Shape?decl=val%3Aarea",
       ),
     );
-    expect(item()?.textContent).toBe("View on base");
+    expect(item("head")?.getAttribute("aria-current")).toBe("page");
   });
 
   it("text search: the same query on the other side", async () => {
     openPage("/tok/search/base?q=main");
     await vi.waitFor(() =>
-      expect(item()?.getAttribute("href")).toBe("/tok/search/head?q=main"),
+      expect(item("head")?.getAttribute("href")).toBe(
+        "/tok/search/head?q=main",
+      ),
     );
-    item()!.click();
+    item("head")!.click();
     await vi.waitFor(() =>
       expect(location.pathname + location.search).toBe(
         "/tok/search/head?q=main",

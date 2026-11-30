@@ -71,6 +71,7 @@ dump f = do
       "single-key-shortcuts: " <> bool d.singleKeyShortcuts,
       "changed-only: " <> bool d.changedOnly,
       "diff-layout: " <> diffLayoutName d.diffLayout,
+      "sidebar-hidden: " <> bool d.sidebarHidden,
       "== warnings"
     ]
       <> map (renderConfigWarning "config.toml") parsed.warnings

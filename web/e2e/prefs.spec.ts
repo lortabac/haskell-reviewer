@@ -13,6 +13,22 @@ async function writeConfig(configHome: string, toml: string): Promise<void> {
   await writeFile(join(dir, "config.toml"), toml);
 }
 
+// The theme is in the ⋯ menu (D-364).
+const settings = (page: Page) => page.getByRole("button", { name: "Settings" });
+const themeItem = (page: Page, name: string) =>
+  page.getByRole("menuitemradio", { name, exact: true });
+
+async function pickTheme(page: Page, name: string): Promise<void> {
+  await settings(page).click();
+  await themeItem(page, name).click();
+}
+
+async function expectTheme(page: Page, name: string): Promise<void> {
+  await settings(page).click();
+  await expect(themeItem(page, name)).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+}
+
 // Set up before the action that triggers the POST (a response can
 // arrive before a wait started after it): the save has reached the
 // server (and been written) before the caller stops it (C5).
@@ -30,7 +46,7 @@ test("restart persistence: theme and exported only survive a restart", async ({
   const a = await startServer({ root: docsProject.root });
   await page.goto(a.base + "docs/tree/Shapes");
   const darkSaved = prefsPostSaved(page);
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await pickTheme(page, "Dark");
   await darkSaved;
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("body")).toHaveCSS(
@@ -71,7 +87,7 @@ test("config default: Light wins over it, and survives a restart", async ({
   await page.goto(a.base);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const lightSaved = prefsPostSaved(page);
-  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await pickTheme(page, "Light");
   await lightSaved;
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await settle(page);
@@ -90,9 +106,7 @@ test("System follows the OS live, no override", async ({
   const server = await startServer({ root: docsProject.root });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(server.base);
-  await expect(
-    page.getByRole("button", { name: "System", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expectTheme(page, "System");
   await expect(page.locator("body")).toHaveCSS(
     "background-color",
     "rgb(255, 255, 255)",
@@ -113,7 +127,7 @@ test("a good POST from the page saves right away, no restart needed", async ({
   const server = await startServer({ root: docsProject.root });
   await page.goto(server.base);
   const saved = prefsPostSaved(page);
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await pickTheme(page, "Dark");
   await saved;
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const prefs: unknown = await page.evaluate(() =>
@@ -124,29 +138,34 @@ test("a good POST from the page saves right away, no restart needed", async ({
   await expect(page.locator(".prefs-status")).toHaveText("");
 });
 
-test("ThemeSwitch is keyboard operable", async ({
+test("the theme menu is keyboard operable", async ({
   page,
   startServer,
   docsProject,
 }) => {
   const server = await startServer({ root: docsProject.root });
   await page.goto(server.base);
-  const dark = page.getByRole("button", { name: "Dark", exact: true });
-  await dark.focus();
-  const darkSaved = prefsPostSaved(page);
+  await settings(page).focus();
   await page.keyboard.press("Enter");
-  await darkSaved;
-  await expect(dark).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  // Space activates a focused button too.
-  const light = page.getByRole("button", { name: "Light", exact: true });
-  await light.focus();
-  const lightSaved = prefsPostSaved(page);
+  await expect(themeItem(page, "System")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(themeItem(page, "Dark")).toBeFocused();
+  // Space checks it and the menu stays open.
+  const darkSaved = prefsPostSaved(page);
   await page.keyboard.press(" ");
+  await darkSaved;
+  await expect(themeItem(page, "Dark")).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  // Enter checks it and closes the menu, focus back on ⋯.
+  await page.keyboard.press("ArrowUp");
+  const lightSaved = prefsPostSaved(page);
+  await page.keyboard.press("Enter");
   await lightSaved;
-  await expect(light).toHaveAttribute("aria-pressed", "true");
-  await expect(dark).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(settings(page)).toBeFocused();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expectTheme(page, "Light");
 });
 
 test("a POST with a foreign Origin: 403, nothing written", async ({
@@ -180,9 +199,7 @@ test("bad config.toml: a warning, the page still works", async ({
   await page.goto(server.base + "docs/tree/Shapes");
   await expect(page.locator("section.decl").first()).toBeVisible();
   // Built-in defaults, since the bad file is ignored (D-199).
-  await expect(
-    page.getByRole("button", { name: "System", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expectTheme(page, "System");
   await expect(
     page.getByRole("checkbox", { name: "Exported only" }),
   ).not.toBeChecked();
@@ -206,7 +223,7 @@ for (const [button, bg] of [
       colorScheme: button === "Dark" ? "light" : "dark",
     });
     await page.goto(server.base + "docs/tree/Shapes");
-    await page.getByRole("button", { name: button, exact: true }).click();
+    await pickTheme(page, button);
     await expect(page.locator("body")).toHaveCSS("background-color", bg);
     await expect(page.locator("section.decl").first()).toBeVisible();
     await axe(page, `theme forced to ${button}`);

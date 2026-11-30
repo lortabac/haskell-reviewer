@@ -51,9 +51,9 @@
   margin-left: 0;
 }
 
-/* A header revision item: the item has the gap. */
-.rev-item > .copy-button {
-  margin-left: 0;
+/* The revisions popover: always shown. */
+.rev-popup .copy-button {
+  opacity: 1;
 }
 
 /* A tree row: the link and the button on one line. */
@@ -71,14 +71,4 @@
 .tree-row > .copy-button {
   flex: none;
   margin-left: 0;
-}
-
-.copy-location {
-  padding: var(--space-1) var(--space-2);
-  font: inherit;
-  color: var(--color-fg);
-  background: var(--color-bg);
-  border: 1px solid var(--color-muted);
-  border-radius: 4px;
-  cursor: pointer;
 }

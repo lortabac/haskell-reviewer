@@ -1,6 +1,7 @@
 // The UI preferences (theme, exported only, sidebar view, single-key
-// shortcuts, changed only, diff layout): kept in a signal each, changed
-// optimistically, saved with api/prefs (D-197, D-203). The first GET
+// shortcuts, changed only, diff layout, sidebar hidden): kept in a
+// signal each, changed optimistically, saved with api/prefs (D-197,
+// D-203). The first GET
 // happens in main.tsx, before render (so the theme is right from the
 // first paint); this provider only takes that value and keeps it in
 // sync with the server from then on.
@@ -38,6 +39,8 @@ export interface PrefsApi {
   setChangedOnly: (v: boolean) => void;
   diffLayout: Accessor<DiffLayout>;
   setDiffLayout: (v: DiffLayout) => void;
+  sidebarHidden: Accessor<boolean>;
+  setSidebarHidden: (v: boolean) => void;
   // A save failed: a polite status for the header's live region. Clears
   // once every key's latest save has succeeded.
   status: Accessor<string | undefined>;
@@ -51,6 +54,7 @@ const keys: readonly Key[] = [
   "singleKeyShortcuts",
   "changedOnly",
   "diffLayout",
+  "sidebarHidden",
 ];
 
 const PrefsContext = createContext<PrefsApi>();
@@ -77,6 +81,9 @@ export function PrefsProvider(
   );
   const [diffLayout, setDiffLayoutSignal] = createSignal(
     props.initial.diffLayout,
+  );
+  const [sidebarHidden, setSidebarHiddenSignal] = createSignal(
+    props.initial.sidebarHidden,
   );
   const [status, setStatusSignal] = createSignal<string>();
 
@@ -115,6 +122,7 @@ export function PrefsProvider(
     singleKeyShortcuts: false,
     changedOnly: false,
     diffLayout: false,
+    sidebarHidden: false,
   };
   // A plain promise, read once (not a reactive value): no effect
   // needed, but onMount gives eslint-plugin-solid the "one-time" scope
@@ -127,6 +135,7 @@ export function PrefsProvider(
       if (!touched.singleKeyShortcuts) setShortcutsSignal(p.singleKeyShortcuts);
       if (!touched.changedOnly) setChangedOnlySignal(p.changedOnly);
       if (!touched.diffLayout) setDiffLayoutSignal(p.diffLayout);
+      if (!touched.sidebarHidden) setSidebarHiddenSignal(p.sidebarHidden);
     });
   });
 
@@ -144,6 +153,7 @@ export function PrefsProvider(
     singleKeyShortcuts: 0,
     changedOnly: 0,
     diffLayout: 0,
+    sidebarHidden: 0,
   };
   const failed: Record<Key, boolean> = {
     theme: false,
@@ -152,6 +162,7 @@ export function PrefsProvider(
     singleKeyShortcuts: false,
     changedOnly: false,
     diffLayout: false,
+    sidebarHidden: false,
   };
   const updateStatus = (): void => {
     setStatus(
@@ -228,6 +239,13 @@ export function PrefsProvider(
       touched.diffLayout = true;
       setDiffLayoutSignal(v);
       save("diffLayout", { diffLayout: v });
+    },
+    sidebarHidden,
+    setSidebarHidden: (v) => {
+      if (v === sidebarHidden()) return;
+      touched.sidebarHidden = true;
+      setSidebarHiddenSignal(v);
+      save("sidebarHidden", { sidebarHidden: v });
     },
     status,
   };

@@ -4,5 +4,6 @@ sidebar: modules
 single-key-shortcuts: true
 changed-only: false
 diff-layout: unified
+sidebar-hidden: false
 == warnings
 config.toml:3:18: ui.exported-only: expected a boolean, got an integer

@@ -21,6 +21,8 @@ export type Prefs = {
   changedOnly: boolean;
   // Diff view layout (D-345).
   diffLayout: DiffLayout;
+  // The sidebar is hidden (D-363).
+  sidebarHidden: boolean;
 };
 
 // Before the first GET answers (or if it's slow or fails): same as the
@@ -32,6 +34,7 @@ export const defaultPrefs: Prefs = {
   singleKeyShortcuts: true,
   changedOnly: false,
   diffLayout: "unified",
+  sidebarHidden: false,
 };
 
 export function decodePrefs(value: unknown, path = "$"): Prefs {
@@ -43,5 +46,6 @@ export function decodePrefs(value: unknown, path = "$"): Prefs {
     singleKeyShortcuts: field(o, "singleKeyShortcuts", path, bool),
     changedOnly: field(o, "changedOnly", path, bool),
     diffLayout: field(o, "diffLayout", path, oneOf(diffLayouts)),
+    sidebarHidden: field(o, "sidebarHidden", path, bool),
   };
 }

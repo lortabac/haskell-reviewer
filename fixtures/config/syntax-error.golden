@@ -4,5 +4,6 @@ sidebar: auto
 single-key-shortcuts: true
 changed-only: false
 diff-layout: unified
+sidebar-hidden: false
 == warnings
 config.toml:3:17: parse error: unexpected bare key; file ignored

@@ -31,8 +31,17 @@ function press(key: string, init: KeyboardEventInit = {}): void {
 const dialog = () => document.querySelector<HTMLDialogElement>("dialog");
 const toggle = () =>
   document.querySelector<HTMLInputElement>("dialog input[type=checkbox]");
+// The ⋯ menu's button, and its "Keyboard shortcuts" item.
 const button = () =>
-  document.querySelector<HTMLButtonElement>(".shortcuts-button");
+  document.querySelector<HTMLButtonElement>('[data-slot="menu"] button');
+const helpItem = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (i) => i.textContent === "Keyboard shortcuts",
+  );
+function openFromMenu(): void {
+  button()?.click();
+  helpItem()?.click();
+}
 
 function mount(path = "/tok") {
   const fetch = stubFetch({
@@ -56,17 +65,17 @@ describe("the ? overlay", () => {
     );
     const rows = dialog()?.querySelectorAll("tbody tr") ?? [];
     expect(rows.length).toBe(keymap.length);
-    expect(rows.length).toBe(21);
+    expect(rows.length).toBe(22);
     const u = [...rows].find((r) => r.textContent?.includes("Unified or side"));
     expect(u?.textContent).toContain("u");
     expect(u?.textContent).toContain("Unified / Side by side buttons");
     expect(dialog()?.textContent).toContain("Go to definition");
   });
 
-  it("the header button opens it; Close puts focus back", () => {
+  it("the menu item opens it; Close puts focus back on the menu button", () => {
     mount();
     button()?.focus();
-    button()?.click();
+    openFromMenu();
     expect(dialog()?.open).toBe(true);
     const close = [...(dialog()?.querySelectorAll("button") ?? [])].find(
       (b) => b.textContent === "Close",
@@ -76,10 +85,11 @@ describe("the ? overlay", () => {
     expect(document.activeElement).toBe(button());
   });
 
-  it("opened by a click that didn't focus the button (WebKit): focus goes to it", () => {
+  it("focus lost before the item ran: focus goes to the menu button", () => {
     mount();
-    (document.activeElement as HTMLElement | null)?.blur();
     button()?.click();
+    (document.activeElement as HTMLElement | null)?.blur();
+    helpItem()?.click();
     expect(dialog()?.open).toBe(true);
     dialog()?.close();
     expect(document.activeElement).toBe(button());
@@ -95,7 +105,7 @@ describe("the ? overlay", () => {
 
   it("Tab wraps inside", () => {
     mount();
-    button()?.click();
+    openFromMenu();
     const close = [...(dialog()?.querySelectorAll("button") ?? [])].at(-1);
     close?.focus();
     press("Tab");
@@ -106,7 +116,7 @@ describe("the ? overlay", () => {
 
   it("the switch saves the pref and turns the keys off", () => {
     const fetch = mount();
-    button()?.click();
+    openFromMenu();
     toggle()?.click();
     const calls = fetch.mock.calls as unknown as [string, RequestInit][];
     const post = calls.find(([url]) => url === "/tok/api/prefs");
@@ -131,9 +141,15 @@ describe("the ? overlay", () => {
 });
 
 describe("the view switch", () => {
-  it("none on the home page", () => {
+  it("all muted on the home page (D-363)", () => {
     mount();
-    expect(document.querySelector("nav.view-switch")).toBeNull();
+    const nav = document.querySelector("nav.view-switch");
+    expect(nav?.querySelectorAll("a")).toHaveLength(0);
+    expect(
+      [...(nav?.querySelectorAll(".view-missing") ?? [])].map(
+        (e) => e.textContent,
+      ),
+    ).toEqual(["Docs (not available)", "Source (not available)"]);
   });
 
   it("a source page: Source is current, Docs links to its module", async () => {

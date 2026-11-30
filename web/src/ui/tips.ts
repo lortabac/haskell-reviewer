@@ -1,6 +1,5 @@
-// Tips on buttons and links (D-300), and on a few spans that are Tab
-// stops for them (the header's revisions, D-335): CSS shows [data-tip]
-// on hover and keyboard focus (and only when the device can hover).
+// Tips on buttons and links (D-300): CSS shows [data-tip] on hover
+// and keyboard focus (and only when the device can hover).
 // Esc hides every tip on screen (WCAG 1.4.13) until the pointer leaves
 // or focus moves.
 // Only then it is ours (preventDefault, so it does not also clear a
@@ -68,6 +67,10 @@ export function installTips(doc: Document = document): () => void {
     if (e.isComposing || e.keyCode === 229) return;
     // A modal dialog over the page (the ? overlay): its Esc, not ours.
     if (e.target instanceof Element && e.target.closest("dialog[open]")) return;
+    // An open popup closes on it (ui/popup.ts): its tips are off.
+    if (e.target instanceof Element && e.target.closest("[data-popup-open]")) {
+      return;
+    }
     const on = [...doc.querySelectorAll(TIP)].filter((el) =>
       shown(el, doc.defaultView),
     );

@@ -1,0 +1,361 @@
+/* The header (D-363): fixed slots, so every control keeps its place
+   from page to page. Left: sidebar button, app name, views, revisions,
+   sides, search. Then the status lines (they take what is left, one
+   line, cut) and at the right Reload, Copy location and ⋯.
+   - 80rem and up: one row.
+   - 64 to 80rem: one row, no app name.
+   - 48 to 64rem: two rows; the status lines and the right group go to
+     the second one.
+   - Narrower: rows as needed, search on its own row. */
+.frame-header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.frame-header > *,
+.header-controls > * {
+  flex: none;
+}
+
+.app-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.header-search {
+  width: clamp(9rem, 15vw, 22rem);
+}
+
+.header-search .search-box-header {
+  max-width: none;
+}
+
+.header-end {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* One line, cut. The live regions stay whole in the DOM. Its height
+   is one line, even when empty. */
+.header-status {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  height: 1.5em;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.header-status p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-controls {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* 1024px must fit in one row, a worktree session too. */
+@media (width < 80rem) {
+  .app-name {
+    display: none;
+  }
+
+  .frame-header {
+    padding-inline: var(--space-2);
+  }
+}
+
+@media (width < 64rem) {
+  .frame-header {
+    flex-wrap: wrap;
+  }
+
+  .header-search {
+    flex: 1 1 10rem;
+    width: auto;
+  }
+
+  .header-end {
+    flex: 1 1 100%;
+  }
+}
+
+@media (width < 48rem) {
+  .header-search {
+    flex-basis: 100%;
+  }
+}
+
+/* Buttons in the header. Off: muted, dashed, still focusable. */
+.sidebar-button,
+.rev-button,
+.reload-button,
+.copy-location,
+.menu-button {
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  white-space: nowrap;
+  color: var(--color-fg);
+  background: var(--color-bg);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.reload-button[aria-disabled="true"],
+.copy-location[aria-disabled="true"] {
+  color: var(--color-muted);
+  border-style: dashed;
+  cursor: default;
+}
+
+/* A panel at the left of a box: the sidebar. Drawn, not a glyph, so
+   it looks the same in every font. */
+.sidebar-icon {
+  position: relative;
+  display: inline-block;
+  width: 1.1em;
+  height: 0.9em;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+}
+
+.sidebar-icon::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 35%;
+  background: currentColor;
+}
+
+/* Views and sides: the current one bold with a border, not colour
+   alone. ::before is a hidden bold copy of the label, so the box is as
+   wide bold or not. */
+.view-switch,
+.side-group {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.view-link,
+.view-missing,
+.side-item {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-1) 0.375rem;
+  font: inherit;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+
+.view-link::before,
+.view-missing::before,
+.side-item::before {
+  content: attr(data-label) / "";
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
+
+.view-link[aria-current="page"],
+.side-item[aria-current="page"] {
+  font-weight: 600;
+  color: var(--color-fg);
+  text-decoration: none;
+  border-color: var(--color-fg);
+}
+
+.view-missing {
+  color: var(--color-muted);
+}
+
+.side-item[aria-disabled="true"] {
+  color: var(--color-muted);
+  background: none;
+  border-style: dashed;
+  border-color: var(--color-muted);
+  cursor: default;
+}
+
+/* The revisions button: the spec, cut, then a dot when files outside
+   ROOT changed (room kept when not), then ▾. */
+.rev-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.rev-text {
+  display: block;
+  max-width: 14ch;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rev-mark {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+}
+
+.rev-mark-on {
+  background: currentColor;
+}
+
+/* Popups (ui/popup.ts): under the button, moved by --popup-shift
+   when they would leave the window. */
+.revisions,
+.menu {
+  position: relative;
+}
+
+.popup {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  translate: var(--popup-shift, 0px) 0;
+  z-index: 10;
+  margin-top: var(--space-1);
+  color: var(--color-fg);
+  background: var(--color-bg);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px light-dark(rgb(0 0 0 / 15%), rgb(0 0 0 / 50%));
+}
+
+.popup[hidden] {
+  display: none;
+}
+
+.rev-popup {
+  width: max-content;
+  max-width: min(40rem, calc(100vw - 1rem));
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.rev-line {
+  margin: 0 0 var(--space-1);
+}
+
+.rev-key {
+  color: var(--color-muted);
+}
+
+.rev-hash {
+  margin-right: var(--space-1);
+}
+
+.rev-outside {
+  margin-top: var(--space-2);
+}
+
+.rev-outside-paths {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+/* An open popup covers its button's tip. */
+.frame-header [data-popup-open] > button[data-tip]::after {
+  display: none;
+}
+
+/* The ⋯ menu is at the right edge: its right edge under the button's. */
+.menu-end .popup {
+  right: 0;
+  left: auto;
+}
+
+/* Menus (ui/Menu.tsx). The check mark is a glyph, not colour alone. */
+.menu-list {
+  min-width: 12rem;
+  padding: var(--space-1) 0;
+}
+
+.menu-item {
+  display: block;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu-item::before {
+  content: "";
+  display: inline-block;
+  width: 1.25em;
+}
+
+.menu-item[aria-checked="true"]::before {
+  content: "✓" / "";
+}
+
+.menu-item:hover,
+.menu-item:focus {
+  background: var(--color-surface);
+}
+
+.menu-item:focus {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.menu-item[aria-disabled="true"] {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.menu-group-label {
+  padding: var(--space-1) var(--space-2) 0;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.menu-separator {
+  margin: var(--space-1) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+/* The header is at the top of the page: tips go below, not above
+   (base rule: [data-tip] in docs.css). Long ones wrap. */
+.frame-header [data-tip]::after {
+  top: 100%;
+  bottom: auto;
+  margin-top: 2px;
+  margin-bottom: 0;
+  max-width: min(40ch, calc(100vw - 2rem));
+  width: max-content;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The right group's tips grow left from the start: no flip needed at
+   the window's edge (WebKit kept the sideways overflow of the first,
+   unflipped place). */
+.frame-header .header-controls [data-tip]::after {
+  right: 0;
+  left: auto;
+}

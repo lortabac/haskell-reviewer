@@ -90,7 +90,8 @@ data Prefs = Prefs
     sidebar :: !(Maybe SidebarView),
     singleKeyShortcuts :: !(Maybe Bool),
     changedOnly :: !(Maybe Bool),
-    diffLayout :: !(Maybe DiffLayout)
+    diffLayout :: !(Maybe DiffLayout),
+    sidebarHidden :: !(Maybe Bool)
   }
   deriving (Eq, Show)
 
@@ -108,7 +109,8 @@ data Effective = Effective
     sidebar :: !SidebarView,
     singleKeyShortcuts :: !Bool,
     changedOnly :: !Bool,
-    diffLayout :: !DiffLayout
+    diffLayout :: !DiffLayout,
+    sidebarHidden :: !Bool
   }
   deriving (Eq, Show)
 
@@ -174,7 +176,8 @@ noPrefs =
       sidebar = Nothing,
       singleKeyShortcuts = Nothing,
       changedOnly = Nothing,
-      diffLayout = Nothing
+      diffLayout = Nothing,
+      sidebarHidden = Nothing
     }
 
 -- | No ui.json yet.
@@ -190,7 +193,8 @@ effective d p =
       sidebar = fromMaybe d.sidebar p.sidebar,
       singleKeyShortcuts = fromMaybe d.singleKeyShortcuts p.singleKeyShortcuts,
       changedOnly = fromMaybe d.changedOnly p.changedOnly,
-      diffLayout = fromMaybe d.diffLayout p.diffLayout
+      diffLayout = fromMaybe d.diffLayout p.diffLayout,
+      sidebarHidden = fromMaybe d.sidebarHidden p.sidebarHidden
     }
 
 -- | The keys of the patch win.
@@ -206,7 +210,8 @@ overridePrefs new old =
       sidebar = orElse new.sidebar old.sidebar,
       singleKeyShortcuts = orElse new.singleKeyShortcuts old.singleKeyShortcuts,
       changedOnly = orElse new.changedOnly old.changedOnly,
-      diffLayout = orElse new.diffLayout old.diffLayout
+      diffLayout = orElse new.diffLayout old.diffLayout,
+      sidebarHidden = orElse new.sidebarHidden old.sidebarHidden
     }
   where
     orElse a b = maybe b Just a
@@ -229,6 +234,7 @@ patchKeys (PrefsPatch new) =
     <> ["singleKeyShortcuts" | Just _ <- [new.singleKeyShortcuts]]
     <> ["changedOnly" | Just _ <- [new.changedOnly]]
     <> ["diffLayout" | Just _ <- [new.diffLayout]]
+    <> ["sidebarHidden" | Just _ <- [new.sidebarHidden]]
 
 -- | The keys a patch sets.
 patchPrefs :: PrefsPatch -> Prefs
@@ -272,6 +278,7 @@ encodePrefsFile file =
         mempty
         (Encoding.pair "diffLayout" . Encoding.text . diffLayoutName)
         p.diffLayout
+      <> maybe mempty (Encoding.pair "sidebarHidden" . Encoding.bool) p.sidebarHidden
       <> foldMap
         (\(k, v) -> Encoding.pair k (Aeson.toEncoding v))
         (KeyMap.toAscList file.others)
@@ -328,6 +335,7 @@ readKey key v = case key of
   "singleKeyShortcuts" -> Just (bool setSingleKeyShortcuts)
   "changedOnly" -> Just (bool setChangedOnly)
   "diffLayout" -> Just (enum diffLayoutFromName ["unified", "split"] setDiffLayout)
+  "sidebarHidden" -> Just (bool setSidebarHidden)
   _ -> Nothing
   where
     bool :: (Bool -> Prefs -> Prefs) -> Either BadValue (Prefs -> Prefs)
@@ -359,7 +367,8 @@ setTheme x =
         sidebar = Nothing,
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
-        diffLayout = Nothing
+        diffLayout = Nothing,
+        sidebarHidden = Nothing
       }
 
 setExportedOnly :: Bool -> Prefs -> Prefs
@@ -371,7 +380,8 @@ setExportedOnly x =
         sidebar = Nothing,
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
-        diffLayout = Nothing
+        diffLayout = Nothing,
+        sidebarHidden = Nothing
       }
 
 setSidebar :: SidebarView -> Prefs -> Prefs
@@ -383,7 +393,8 @@ setSidebar x =
         sidebar = Just x,
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
-        diffLayout = Nothing
+        diffLayout = Nothing,
+        sidebarHidden = Nothing
       }
 
 setSingleKeyShortcuts :: Bool -> Prefs -> Prefs
@@ -395,7 +406,8 @@ setSingleKeyShortcuts x =
         sidebar = Nothing,
         singleKeyShortcuts = Just x,
         changedOnly = Nothing,
-        diffLayout = Nothing
+        diffLayout = Nothing,
+        sidebarHidden = Nothing
       }
 
 setChangedOnly :: Bool -> Prefs -> Prefs
@@ -407,7 +419,8 @@ setChangedOnly x =
         sidebar = Nothing,
         singleKeyShortcuts = Nothing,
         changedOnly = Just x,
-        diffLayout = Nothing
+        diffLayout = Nothing,
+        sidebarHidden = Nothing
       }
 
 setDiffLayout :: DiffLayout -> Prefs -> Prefs
@@ -419,7 +432,21 @@ setDiffLayout x =
         sidebar = Nothing,
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
-        diffLayout = Just x
+        diffLayout = Just x,
+        sidebarHidden = Nothing
+      }
+
+setSidebarHidden :: Bool -> Prefs -> Prefs
+setSidebarHidden x =
+  overridePrefs
+    Prefs
+      { theme = Nothing,
+        exportedOnly = Nothing,
+        sidebar = Nothing,
+        singleKeyShortcuts = Nothing,
+        changedOnly = Nothing,
+        diffLayout = Nothing,
+        sidebarHidden = Just x
       }
 
 quoted :: Text -> Text

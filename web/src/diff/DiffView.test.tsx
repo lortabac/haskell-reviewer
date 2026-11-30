@@ -1557,9 +1557,13 @@ describe("b, the other side (D-349)", () => {
     expect(document.activeElement?.textContent).toBe("foo");
   });
 
-  it("no header item on the diff page", async () => {
+  it("diff page: base and head both off (D-363)", async () => {
     const { main } = open("/tok/diff/src/A.hs");
     await ready(main);
-    expect(document.querySelector(".side-switch")).toBeNull();
+    const items = [...document.querySelectorAll(".side-group .side-item")];
+    expect(items.map((e) => e.getAttribute("aria-disabled"))).toEqual([
+      "true",
+      "true",
+    ]);
   });
 });

@@ -1,0 +1,335 @@
+// The header's slots don't move (D-363). For each session mode and
+// window width, every header slot sits at the same place (x, y, width,
+// height) on every page as on Home, the header keeps its height, and
+// hiding the sidebar, the outside-ROOT dot or a stopped server move
+// nothing. Compared within one browser only.
+import type { Page } from "@playwright/test";
+import { stubWriteText } from "./support/copy";
+import { expect, test } from "./support/fixtures";
+import {
+  headerLongBranch,
+  makeHeaderProject,
+  type Project,
+} from "./support/project";
+import type { Server } from "./support/server";
+import { settle } from "./support/settle";
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Layout {
+  slots: Record<string, Box>;
+  height: number;
+  // The header's content is wider than the header.
+  overflow: boolean;
+}
+
+const widths = [1440, 1280, 1024, 768];
+
+// Every slot on screen.
+async function layout(page: Page): Promise<Layout> {
+  await page.evaluate(() => document.fonts.ready);
+  return page.evaluate(() => {
+    const header = document.querySelector<HTMLElement>(".frame-header");
+    if (header === null) throw new Error("no header");
+    const slots: Record<
+      string,
+      { x: number; y: number; w: number; h: number }
+    > = {};
+    for (const el of header.querySelectorAll<HTMLElement>("[data-slot]")) {
+      // display: none (the app name below 80rem).
+      if (el.getClientRects().length === 0) continue;
+      const r = el.getBoundingClientRect();
+      const name = el.dataset.slot ?? "?";
+      const round = (n: number) => Math.round(n * 10) / 10;
+      slots[name] = {
+        x: round(r.x),
+        y: round(r.y),
+        w: round(r.width),
+        h: round(r.height),
+      };
+    }
+    return {
+      slots,
+      height: header.getBoundingClientRect().height,
+      overflow: header.scrollWidth > header.clientWidth + 1,
+    };
+  });
+}
+
+// What differs from want, one line each.
+function diffs(want: Layout, got: Layout): string[] {
+  const out: string[] = [];
+  for (const [name, a] of Object.entries(want.slots)) {
+    const b = got.slots[name];
+    if (b === undefined) out.push(`${name}: missing`);
+    else if (
+      Math.abs(a.x - b.x) > 1 ||
+      Math.abs(a.y - b.y) > 1 ||
+      Math.abs(a.w - b.w) > 1 ||
+      Math.abs(a.h - b.h) > 1
+    ) {
+      out.push(`${name}: want ${JSON.stringify(a)}, got ${JSON.stringify(b)}`);
+    }
+  }
+  for (const name of Object.keys(got.slots)) {
+    if (!(name in want.slots)) out.push(`${name}: extra`);
+  }
+  if (Math.abs(want.height - got.height) > 1) {
+    out.push(`header height: want ${want.height}, got ${got.height}`);
+  }
+  if (got.overflow) out.push("header content wider than the header");
+  return out;
+}
+
+// sidebar: false when hidden (nothing to settle then).
+async function open(
+  page: Page,
+  server: Server,
+  rest: string,
+  sidebar = true,
+): Promise<void> {
+  await page.goto(server.base + rest);
+  await expect(page.locator("#main h1").first()).toBeVisible();
+  if (sidebar) await settle(page);
+}
+
+// long: a diff session with a long --diff text.
+type Mode = "browse" | "diff" | "worktree" | "long";
+
+function pages(mode: Mode): string[] {
+  const s = mode === "browse" ? "tree" : "head";
+  const common = [
+    `docs/${s}/A`,
+    `src/${s}/A.hs`,
+    `md/${s}/README.md`,
+    `refs/${s}/A?decl=val%3Aa`,
+    `search/${s}?q=answer`,
+    `src/${s}/data.bin`,
+    // Not found.
+    `docs/${s}/Nope`,
+  ];
+  return mode === "browse"
+    ? common
+    : [...common, "docs/base/A", "diff/A.hs", "diff/data.bin"];
+}
+
+// The slots each mode has (name: below 80rem).
+const modeSlots: Record<Mode, string[]> = {
+  browse: ["panel", "views", "search", "status", "reload", "copy", "menu"],
+  diff: ["panel", "views", "revs", "sides", "search", "status", "copy", "menu"],
+  long: ["panel", "views", "revs", "sides", "search", "status", "copy", "menu"],
+  worktree: [
+    "panel",
+    "views",
+    "revs",
+    "sides",
+    "search",
+    "status",
+    "reload",
+    "copy",
+    "menu",
+  ],
+};
+
+// Do what changes a pref and wait for it to be saved: the next page
+// load must see it.
+async function savePref(page: Page, act: () => Promise<void>) {
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith("/api/prefs") && r.request().method() === "POST",
+  );
+  await act();
+  await saved;
+}
+
+const toggleSidebar = (page: Page) =>
+  savePref(page, () => page.getByRole("button", { name: "Sidebar" }).click());
+
+async function checkMode(page: Page, server: Server, mode: Mode) {
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, server, "");
+    const home = await layout(page);
+    const where = (p: string) => `${mode} ${width}px ${p}`;
+    const want = [...modeSlots[mode], ...(width >= 1280 ? ["name"] : [])];
+    expect(Object.keys(home.slots).sort(), where("Home slots")).toEqual(
+      want.sort(),
+    );
+    expect(home.overflow, where("Home overflow")).toBe(false);
+    // One row from 1024 up, two rows at 768.
+    const s = home.slots;
+    // Room for a short status line. At 1024 in a worktree session it
+    // is about 100 px here; 4rem leaves room for other fonts.
+    expect(s.status?.w ?? 0, where(JSON.stringify(s))).toBeGreaterThan(64);
+    if (width >= 1024) {
+      expect(home.height, where("one row")).toBeLessThan(60);
+      for (const [name, b] of Object.entries(s)) {
+        expect(b.y, where(`one row: ${name}`)).toBeLessThan(25);
+      }
+    } else {
+      expect(s.status?.y ?? 0, where("two rows")).toBeGreaterThan(
+        (s.search?.y ?? 0) + 20,
+      );
+      expect(home.height, where("two rows")).toBeLessThan(100);
+    }
+    for (const p of pages(mode)) {
+      await open(page, server, p);
+      expect(diffs(home, await layout(page)), where(p)).toEqual([]);
+    }
+    // The outside-ROOT dot (none in this project): its room is kept.
+    if (mode !== "browse") {
+      await page.locator(".rev-mark").evaluate((e) => {
+        e.classList.add("rev-mark-on");
+      });
+      expect(diffs(home, await layout(page)), where("dot")).toEqual([]);
+    }
+    // The sidebar hidden: the header doesn't change.
+    await toggleSidebar(page);
+    await expect(page.locator(".frame-sidebar")).toBeHidden();
+    expect(diffs(home, await layout(page)), where("no sidebar")).toEqual([]);
+    await open(page, server, "", false);
+    expect(diffs(home, await layout(page)), where("no sidebar, Home")).toEqual(
+      [],
+    );
+    await toggleSidebar(page);
+    await expect(page.locator(".frame-sidebar")).toBeVisible();
+  }
+}
+
+let project: Project;
+test.beforeAll(async () => {
+  project = await makeHeaderProject();
+});
+test.afterAll(async () => {
+  await project.remove();
+});
+
+const startArgs: Record<Mode, string | undefined> = {
+  browse: undefined,
+  diff: "HEAD~1..HEAD",
+  worktree: "HEAD",
+  long: `HEAD~1..${headerLongBranch}`,
+};
+
+for (const mode of ["browse", "diff", "worktree", "long"] as const) {
+  test(`${mode}: the header slots stay in place`, async ({
+    page,
+    startServer,
+    guard,
+  }) => {
+    test.setTimeout(180_000);
+    guard.allow(/status of 404.* \[\S*\/api\/module\/\w+\/Nope\]/);
+    const server = await startServer({
+      root: project.root,
+      diff: startArgs[mode],
+    });
+    await server.waitForLog(/indexing: done/, 20_000);
+    await checkMode(page, server, mode);
+  });
+}
+
+test("diff page: find, u, a status line, the menu and the revisions popover move nothing", async ({
+  page,
+  startServer,
+}) => {
+  test.setTimeout(120_000);
+  await stubWriteText(page, true);
+  const server = await startServer({ root: project.root, diff: "HEAD" });
+  await server.waitForLog(/indexing: done/, 20_000);
+  for (const width of [1440, 1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, server, "diff/A.hs");
+    const want = await layout(page);
+    // The mouse off the header: a tip there is not what we check.
+    const check = async (what: string) => {
+      await page.mouse.move(width / 2, 880);
+      expect(diffs(want, await layout(page)), `${width}px ${what}`).toEqual([]);
+    };
+    await page.locator("#main h1").first().click();
+    await page.keyboard.press("f");
+    await expect(page.locator(".code-find-bar input")).toBeFocused();
+    await check("find open");
+    await page.keyboard.press("Escape");
+    await page.locator("#main h1").first().click();
+    await page.keyboard.press("u");
+    await check("u");
+    await page.keyboard.press("u");
+    // A status line.
+    await page.getByRole("button", { name: "Copy location" }).click();
+    await expect(page.locator(".keys-status")).not.toBeEmpty();
+    await check("status");
+    // The menu: open, shortcuts off, open again, close.
+    const menu = page.getByRole("button", { name: "Settings" });
+    await menu.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await check("menu open");
+    await page
+      .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
+      .click();
+    await expect(page.getByRole("menu")).toBeHidden();
+    await check("shortcuts off");
+    await menu.click();
+    await savePref(page, () =>
+      page
+        .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
+        .click(),
+    );
+    await check("shortcuts on");
+    // The revisions popover.
+    await page.getByRole("button", { name: /^Revisions:/ }).click();
+    await expect(page.getByRole("group", { name: "Revisions" })).toBeVisible();
+    await check("revisions open");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("group", { name: "Revisions" })).toBeHidden();
+  }
+});
+
+// What a page logs when its event stream breaks (as events.spec.ts).
+const streamErrors = [
+  /^error: Failed to load resource: .* \[\S*\/api\/events\]$/,
+  /can’t establish a connection to the server at \S*\/api\/events\./,
+  /The connection to \S*\/api\/events was interrupted/,
+];
+
+test("server stopped: the notice is read in full, the header doesn't move", async ({
+  page,
+  startServer,
+  guard,
+}) => {
+  for (const re of streamErrors) guard.allow(re);
+  const server = await startServer({ root: project.root, diff: "HEAD" });
+  await server.waitForLog(/indexing: done/, 20_000);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await open(page, server, "docs/head/A");
+  const want = await layout(page);
+  await server.stop();
+  const notice = page.locator("main .connection-notice").first();
+  await expect(notice).toHaveText(
+    /^(Connection lost\. Reconnecting…|This session has ended\. Run haskell-reviewer again\.)$/,
+    { timeout: 15_000 },
+  );
+  // Whole, not cut: it may wrap, nothing hides or clips it (the
+  // header's status slot was one line, nowrap, with an ellipsis).
+  const cut = await notice.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return {
+      nowrap: s.whiteSpace === "nowrap",
+      ellipsis: s.textOverflow === "ellipsis",
+      wide: e.scrollWidth > e.clientWidth,
+      tall: e.scrollHeight > e.clientHeight,
+      inHeader: e.closest(".frame-header") !== null,
+    };
+  });
+  expect(cut).toEqual({
+    nowrap: false,
+    ellipsis: false,
+    wide: false,
+    tall: false,
+    inHeader: false,
+  });
+  expect(diffs(want, await layout(page)), "server stopped").toEqual([]);
+});

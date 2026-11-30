@@ -301,7 +301,7 @@ describe("FileView navigation", () => {
       "/tok/api/file/tree/app/Main.hs": [200, cborFixture("file-text")],
     });
     const root = mountAppAt("/tok");
-    const nav = root.querySelector("nav");
+    const nav = root.querySelector("#frame-sidebar");
     const main = root.querySelector("main");
     if (nav === null || main === null) throw new Error("no frame");
     await vi.waitFor(() => {

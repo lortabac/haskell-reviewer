@@ -74,10 +74,14 @@ describe("CopyLocation", () => {
     expect(e.defaultPrevented).toBe(true);
   });
 
-  it("is hidden with no location (no provider)", () => {
+  it("is off with no location (no provider): the reason in a tip", () => {
     const root = document.createElement("div");
     document.body.append(root);
     render(() => <CopyLocation />, root);
-    expect(root.querySelector("button")).toBeNull();
+    const b = root.querySelector("button");
+    expect(b?.getAttribute("aria-disabled")).toBe("true");
+    expect(b?.getAttribute("data-tip")).toBe("No location here.");
+    const why = b?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(why)?.textContent).toBe("No location here.");
   });
 });

@@ -3,16 +3,33 @@ import { ConnectionNotice } from "./events/ConnectionNotice";
 import { IndexingStatus } from "./events/IndexingStatus";
 import { setVar } from "./ui/cssom";
 
+// The sidebar's id, for the sidebar button's aria-controls.
+export const sidebarId = "frame-sidebar";
+
 // The page frame (SPEC §4.1): header, sidebar, main view.
-// No router hooks here, so tests can render it alone. The sidebar,
-// revisions, view switch, header controls (the theme switch) and the
-// project notices come in as props.
+// No router hooks here, so tests can render it alone. The parts come in
+// as props.
+//
+// The header has fixed slots (D-363), left to right: sidebar button,
+// app name, views, revisions, sides, search, status lines, then at the
+// right Reload, Copy location and the ⋯ menu. Each part carries its
+// own data-slot. A part that doesn't apply on a page is off, not gone,
+// so the others keep their place. Revisions, sides and Reload depend
+// only on the session's mode: the caller leaves them out when they
+// don't apply. The connection notices are at the top of main, not in
+// the header: they are long and rare, and must be read in full.
 export function Frame(
   props: ParentProps<{
     sidebar?: JSX.Element;
-    revisions?: JSX.Element;
+    sidebarHidden?: boolean;
+    panel?: JSX.Element;
     views?: JSX.Element;
+    revisions?: JSX.Element;
+    sides?: JSX.Element;
     search?: JSX.Element;
+    // More status lines (prefs, keys).
+    status?: JSX.Element;
+    // Reload, Copy location, the menu.
     controls?: JSX.Element;
     notices?: JSX.Element;
   }>,
@@ -24,8 +41,8 @@ export function Frame(
     event.preventDefault();
     document.getElementById("main")?.focus();
   };
-  // The sidebar's height leaves room for the header, which can wrap to
-  // more lines (the revisions): measure it.
+  // The sidebar's height leaves room for the header, which can take two
+  // rows (narrow windows): measure it.
   let frame!: HTMLDivElement;
   const watchHeader = (header: HTMLElement): void => {
     // None (old browsers, tests): the CSS default stays.
@@ -38,23 +55,43 @@ export function Frame(
     onCleanup(() => ro.disconnect());
   };
   return (
-    <div class="frame" ref={(el) => (frame = el)}>
+    <div
+      class="frame"
+      classList={{ "frame-no-sidebar": props.sidebarHidden === true }}
+      ref={(el) => (frame = el)}
+    >
       <a class="skip-link" href="#main" on:click={skip}>
         Skip to main content
       </a>
       <header class="frame-header" ref={watchHeader}>
-        <span class="app-name">haskell-reviewer</span>
-        {props.revisions}
+        {props.panel}
+        <span class="app-name" data-slot="name">
+          haskell-reviewer
+        </span>
         {props.views}
-        {props.search}
-        <IndexingStatus />
-        {props.controls}
-        <ConnectionNotice />
+        {props.revisions}
+        {props.sides}
+        <div class="header-search" data-slot="search">
+          {props.search}
+        </div>
+        <div class="header-end">
+          <div class="header-status" data-slot="status">
+            <IndexingStatus />
+            {props.status}
+          </div>
+          <div class="header-controls">{props.controls}</div>
+        </div>
       </header>
-      <nav class="frame-sidebar" aria-label="Project">
+      <nav
+        id={sidebarId}
+        class="frame-sidebar"
+        aria-label="Project"
+        hidden={props.sidebarHidden === true}
+      >
         <div class="frame-sidebar-content">{props.sidebar}</div>
       </nav>
       <main id="main" class="frame-main" tabindex="-1">
+        <ConnectionNotice />
         {props.notices}
         {props.children}
       </main>

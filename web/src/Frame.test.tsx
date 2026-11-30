@@ -31,51 +31,58 @@ describe("Frame", () => {
     expect(nav?.getAttribute("aria-label")).toBe("Project");
     const main = root.querySelector("main");
     expect(main?.id).toBe("main");
-    // Notices first, then the page.
+    // The connection notices (empty), the notices, then the page.
     expect(main?.textContent).toBe("notehello");
-    expect(main?.firstElementChild?.className).toBe("note");
+    expect(main?.children[1]?.className).toBe("note");
   });
 
-  it("the header: app name, then search, then controls", () => {
+  it("the header slots in order (D-363)", () => {
     const root = document.createElement("div");
     document.body.append(root);
     dispose = render(
       () => (
         <Frame
-          search={<span class="s">search</span>}
-          controls={<span class="c">controls</span>}
-          notices={<p class="note">note</p>}
+          panel={<button data-slot="panel">p</button>}
+          views={<nav data-slot="views">v</nav>}
+          revisions={<div data-slot="revs">r</div>}
+          sides={<div data-slot="sides">s</div>}
+          search={<span>search</span>}
+          status={<p class="extra-status">x</p>}
+          controls={<button data-slot="copy">c</button>}
         >
           hello
         </Frame>
       ),
       root,
     );
-    const children = [...(root.querySelector("header")?.children ?? [])];
-    const classes = children.map((c) => c.className);
-    expect(classes.indexOf("app-name")).toBeLessThan(classes.indexOf("s"));
-    expect(classes.indexOf("s")).toBeLessThan(classes.indexOf("c"));
+    const slots = [...root.querySelectorAll<HTMLElement>("header [data-slot]")];
+    expect(slots.map((e) => e.dataset.slot)).toEqual([
+      "panel",
+      "name",
+      "views",
+      "revs",
+      "sides",
+      "search",
+      "status",
+      "copy",
+    ]);
+    // The status lines: indexing and the extra ones. The connection
+    // notices are at the top of main, read in full.
+    const status = root.querySelector('[data-slot="status"]');
+    expect(status?.querySelector(".indexing-status")).not.toBeNull();
+    expect(status?.querySelector(".extra-status")).not.toBeNull();
+    expect(status?.querySelector(".connection-notices")).toBeNull();
+    expect(root.querySelector("main")?.firstElementChild?.className).toBe(
+      "connection-notices",
+    );
   });
 
-  it("indexing status sits between search and controls", () => {
+  it("sidebarHidden hides the sidebar nav", () => {
     const root = document.createElement("div");
     document.body.append(root);
-    dispose = render(
-      () => (
-        <Frame
-          search={<span class="s">search</span>}
-          controls={<span class="c">controls</span>}
-        >
-          hello
-        </Frame>
-      ),
-      root,
-    );
-    const children = [...(root.querySelector("header")?.children ?? [])];
-    const classes = children.map((c) => c.className);
-    const i = classes.findIndex((c) => c.includes("indexing-status"));
-    expect(i).toBeGreaterThan(classes.indexOf("s"));
-    expect(i).toBeLessThan(classes.indexOf("c"));
+    dispose = render(() => <Frame sidebarHidden>hello</Frame>, root);
+    expect(root.querySelector("nav")?.hidden).toBe(true);
+    expect(root.querySelector(".frame-no-sidebar")).not.toBeNull();
   });
 
   it("skip link comes first and focuses main", () => {

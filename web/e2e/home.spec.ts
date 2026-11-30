@@ -1,4 +1,5 @@
-// Home in diff mode and the header's outside-ROOT count (D-338).
+// Home in diff mode and the outside-ROOT count in the header's
+// revisions (D-338, D-363).
 // fixtures/repos/sides.sh: base has A and B, head has A (changed), C
 // and readme-link. renames.sh with ROOT pkg: 3 changes outside ROOT
 // (other/x, other/new, other/moved.hs).
@@ -65,8 +66,9 @@ test("sides.sh: counts, the list, links to the diff view", async ({
       .locator(".diff-delete")
       .first(),
   ).toBeVisible();
-  // No changes outside ROOT here: no header count.
+  // No changes outside ROOT here: no header count, no dot.
   await expect(page.locator(".outside-count")).toHaveCount(0);
+  await expect(page.locator(".rev-mark-on")).toHaveCount(0);
 });
 
 test("browse mode: Home as before, no header count", async ({
@@ -97,34 +99,27 @@ test.describe("renames.sh, ROOT pkg", () => {
     const server = await start(startServer, join(project.root, "pkg"));
     await page.goto(server.base + "src/head/exact/b.txt");
     await expect(page.locator("main h1")).toHaveText("exact/b.txt");
-    const count = page.getByRole("link", {
-      name: "3 changed files outside ROOT",
-    });
-    // What the eye sees: the text without the sr-only words.
-    const seen = () =>
-      count.evaluate((e) =>
-        [...e.childNodes]
-          .filter((n) => !(n instanceof Element && n.matches(".sr-only")))
-          .map((n) => n.textContent)
-          .join(""),
-      );
-    await expect.poll(seen).toBe("3 outside ROOT");
-    await expect(count).toHaveAttribute(
-      "data-tip",
-      "other/moved.hs\nother/new\nother/x",
+    // A dot on the revisions button, said as its description.
+    const button = page.getByRole("button", { name: /^Revisions:/ });
+    await expect(button.locator(".rev-mark-on")).toBeVisible();
+    await expect(button).toHaveAccessibleDescription(
+      "3 files changed outside ROOT.",
     );
-    // Tab from the control before it: the tip shows on keyboard focus.
-    await page.getByRole("button", { name: "Copy head commit hash" }).focus();
+    // The popover: the count links to Home, then the paths.
+    await button.click();
+    const pop = page.getByRole("group", { name: "Revisions" });
+    await expect(pop.locator(".rev-outside-paths li")).toHaveText([
+      "other/moved.hs",
+      "other/new",
+      "other/x",
+    ]);
+    const count = pop.getByRole("link", {
+      name: "3 files changed outside ROOT.",
+    });
+    // Tab from the control before it.
+    await pop.getByRole("button", { name: "Copy head commit hash" }).focus();
     await page.keyboard.press("Tab");
     await expect(count).toBeFocused();
-    const tip = () =>
-      count.evaluate((e) => {
-        const s = getComputedStyle(e, "::after");
-        return { display: s.display, ws: s.whiteSpace };
-      });
-    await expect.poll(tip).toEqual({ display: "block", ws: "pre-line" });
-    await page.keyboard.press("Escape");
-    await expect.poll(async () => (await tip()).display).toBe("none");
     await page.keyboard.press("Enter");
     // The router's base has no slash; the server serves both.
     await expect(page).toHaveURL(server.base.replace(/\/$/, ""));
@@ -155,13 +150,17 @@ for (const t of themes) {
       const server = await start(startServer, join(project.root, "pkg"));
       await page.emulateMedia({ colorScheme: t.scheme });
       await home(page, server);
-      await expect(page.locator(".outside-count")).toBeVisible();
+      await expect(page.locator(".rev-mark-on")).toBeVisible();
       await expect(
         main(page).locator(".home-files li", { hasText: "from exact/a.txt" }),
       ).toBeVisible();
       await main(page).locator(".home-outside summary").click();
       await expect(main(page).locator(".home-outside li")).toHaveCount(3);
       await expectNoAxeViolations(page, `Home, renames.sh (${t.scheme})`);
+      // The revisions popover open.
+      await page.getByRole("button", { name: /^Revisions:/ }).click();
+      await expect(page.locator(".rev-popup .outside-count")).toBeVisible();
+      await expectNoAxeViolations(page, `revisions popover (${t.scheme})`);
     } finally {
       await project.remove();
     }

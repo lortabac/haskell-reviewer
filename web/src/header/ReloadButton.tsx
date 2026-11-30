@@ -1,8 +1,7 @@
-// Reload in the header (SPEC §5.2, D-354), and its key r. On its own,
-// so it is easy to move (T22). Only in sessions that can reload
-// (browse mode, --diff REV). The POST only asks: the new generation
-// comes back here and in the event stream, and ReloadApply does the
-// rest.
+// Reload in the header (SPEC §5.2, D-354), and its key r. Only in
+// sessions that can reload (browse mode, --diff REV). The POST only
+// asks: the new generation comes back here and in the event stream,
+// and ReloadApply does the rest.
 import {
   createSignal,
   createUniqueId,
@@ -15,9 +14,11 @@ import { decodeReloaded } from "../api/reload";
 import { canReload } from "../api/session";
 import { ConnectionContext } from "../events/ConnectionNotice";
 import { useGeneration } from "../events/generation";
+import { keyHint } from "../keys/keyHint";
 import { useKeyActions, useKeys } from "../keys/KeysProvider";
 import { usePrefs } from "../prefs/store";
 import { useSession } from "../session";
+import { Reason } from "../ui/Reason";
 
 export const reloadTexts = {
   pending: "Reloading…",
@@ -81,25 +82,29 @@ export function ReloadButton(): JSX.Element {
   });
   const off = () => pending() || ended();
   const id = createUniqueId();
+  const hint = () =>
+    keyHint(
+      "reload",
+      prefs.singleKeyShortcuts(),
+      ended() ? reloadTexts.ended : undefined,
+    );
   // Off: aria-disabled but focusable; ended: the reason in a tip and
-  // said on use (as SideSwitch).
+  // said on use (as SideGroup).
   return (
     <Show when={can}>
       <button
         type="button"
         class="reload-button"
+        data-slot="reload"
         aria-disabled={off() ? "true" : undefined}
         aria-describedby={ended() ? id : undefined}
-        data-tip={ended() ? reloadTexts.ended : undefined}
+        aria-keyshortcuts={hint().shortcuts}
+        data-tip={hint().tip}
         onClick={reload}
       >
-        Reload{prefs.singleKeyShortcuts() ? " (r)" : ""}
+        Reload
       </button>
-      <Show when={ended()}>
-        <span id={id} hidden>
-          {reloadTexts.ended}
-        </span>
-      </Show>
+      <Reason id={id} why={ended() ? reloadTexts.ended : undefined} />
     </Show>
   );
 }

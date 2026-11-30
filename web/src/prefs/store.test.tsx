@@ -122,6 +122,16 @@ describe("PrefsProvider", () => {
     expect(JSON.parse(init.body as string)).toEqual({ diffLayout: "split" });
   });
 
+  it("sidebar hidden: shown at first, a set posts only that key", () => {
+    const fetch = stubFetch({});
+    mount();
+    expect(current().sidebarHidden()).toBe(false);
+    current().setSidebarHidden(true);
+    expect(current().sidebarHidden()).toBe(true);
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ sidebarHidden: true });
+  });
+
   it("a click that doesn't change the value is a no-op: no POST (round 2)", () => {
     const fetch = stubFetch({});
     mount();
@@ -131,6 +141,7 @@ describe("PrefsProvider", () => {
     current().setSingleKeyShortcuts(true); // already on
     current().setChangedOnly(false); // already off
     current().setDiffLayout("unified"); // already unified
+    current().setSidebarHidden(false); // already shown
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -148,6 +159,7 @@ describe("PrefsProvider", () => {
           singleKeyShortcuts: true,
           changedOnly: false,
           diffLayout: "unified",
+          sidebarHidden: false,
         },
       ],
     });
@@ -174,6 +186,7 @@ describe("PrefsProvider", () => {
       singleKeyShortcuts: true,
       changedOnly: false,
       diffLayout: "unified",
+      sidebarHidden: false,
     });
     await vi.waitFor(() => {
       expect(current().status()).toBeUndefined();
@@ -207,6 +220,7 @@ describe("PrefsProvider", () => {
       singleKeyShortcuts: true,
       changedOnly: false,
       diffLayout: "unified",
+      sidebarHidden: false,
     });
     // exportedOnly's own latest save succeeded, but theme's latest
     // save is still failed: the status must stay (per-key failed
@@ -234,6 +248,7 @@ describe("PrefsProvider", () => {
       singleKeyShortcuts: false,
       changedOnly: true,
       diffLayout: "split",
+      sidebarHidden: true,
     });
     await vi.waitFor(() => {
       expect(current().theme()).toBe("dark");
@@ -243,6 +258,7 @@ describe("PrefsProvider", () => {
     expect(current().exportedOnly()).toBe(true);
     expect(current().changedOnly()).toBe(true);
     expect(current().diffLayout()).toBe("split");
+    expect(current().sidebarHidden()).toBe(true);
   });
 
   it("failure keeps the chosen value and shows a polite status", async () => {

@@ -97,12 +97,12 @@ export function outsideLine(o: Outside): string {
   return `${outsideCount(o)} ${files} changed outside ROOT.`;
 }
 
-// How many paths the header's tip lists.
-const tipPaths = 10;
+// How many paths the revisions popover lists.
+const listedPaths = 10;
 
-// The header tip: the first paths, one per line, then what is left.
-export function outsideTip(o: Outside): string {
-  const lines = o.paths.slice(0, tipPaths);
+// The popover's list: the first paths, then what is left.
+export function outsidePaths(o: Outside): string[] {
+  const lines = o.paths.slice(0, listedPaths);
   const rest = o.total - lines.length;
   if (rest > 0) {
     const n = rest.toLocaleString("en-US") + (o.truncated ? "+" : "");
@@ -110,5 +110,5 @@ export function outsideTip(o: Outside): string {
   } else if (o.truncated) {
     lines.push("and more");
   }
-  return lines.join("\n");
+  return lines;
 }

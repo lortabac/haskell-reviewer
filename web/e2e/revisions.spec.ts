@@ -1,6 +1,7 @@
-// The revisions in the header and the filtered note (D-335, SPEC
-// §4.1, §5.7). sides.sh: two commits; edits.sh: one commit plus edits
-// in the working tree, data.bin filtered (filter=lfs).
+// The revisions in the header (a button and its popover) and the
+// filtered note (D-335, D-363, SPEC §4.1, §5.7). sides.sh: two
+// commits; edits.sh: one commit plus edits in the working tree,
+// data.bin filtered (filter=lfs).
 import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
@@ -26,13 +27,17 @@ async function start(
   return server;
 }
 
-const items = (page: Page) => page.locator(".frame-header .rev-item");
+const button = (page: Page) =>
+  page.locator(".frame-header").getByRole("button", { name: /^Revisions:/ });
+const popover = (page: Page) =>
+  page.locator(".frame-header").getByRole("group", { name: "Revisions" });
+const lines = (page: Page) => popover(page).locator(".rev-line");
 
 test.beforeEach(async ({ context, browserName }) => {
   await grantClipboard(context, browserName);
 });
 
-test("two dots: spec, short hashes, the side; copy gives the full hash", async ({
+test("two dots: the spec; the popover has full hashes, copy gives one", async ({
   page,
   startServer,
   sidesProject,
@@ -43,21 +48,32 @@ test("two dots: spec, short hashes, the side; copy gives the full hash", async (
   const server = await start(startServer, sidesProject.root, "HEAD~1..HEAD");
   await page.goto(server.base + "docs/base/A");
   await expect(page.locator("main")).toContainText("One.");
-  await expect(items(page)).toHaveText([
+  await expect(button(page)).toHaveAccessibleName("Revisions: HEAD~1..HEAD");
+  await expect(button(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(popover(page)).toBeHidden();
+  await button(page).click();
+  await expect(button(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(lines(page)).toHaveText([
     "Diff HEAD~1..HEAD",
-    `base: HEAD~1 ${base.slice(0, 7)}`,
-    `head: HEAD ${head.slice(0, 7)}`,
-    "Viewing: base",
+    `base: HEAD~1 ${base}`,
+    `head: HEAD ${head}`,
   ]);
-  const copyHead = page
-    .locator(".frame-header")
-    .getByRole("button", { name: "Copy head commit hash" });
+  // The page's side: base, current in the side group.
+  await expect(
+    page.locator('.frame-header .side-item[aria-current="page"]'),
+  ).toHaveText("base");
+  const copyHead = popover(page).getByRole("button", {
+    name: "Copy head commit hash",
+  });
+  // Seen without hovering.
+  await expect(copyHead).toHaveCSS("opacity", "1");
   expect(await nextWrite(page, () => copyHead.click())).toBe(head);
   await expect(page.locator(".keys-status")).toContainText("Copied");
-  // Home: no side.
-  await page.goto(server.base);
-  await expect(items(page).first()).toBeVisible();
-  await expect(page.locator(".frame-header .rev-current")).toHaveCount(0);
+  // Esc closes it, focus back on the button.
+  await copyHead.focus();
+  await page.keyboard.press("Escape");
+  await expect(popover(page)).toBeHidden();
+  await expect(button(page)).toBeFocused();
 });
 
 test("working tree: no head hash; the filtered note on its file only", async ({
@@ -68,10 +84,12 @@ test("working tree: no head hash; the filtered note on its file only", async ({
   const server = await start(startServer, editsProject.root, "HEAD");
   await page.goto(server.base + "src/head/data.bin");
   await expect(page.locator("main .code-view")).toContainText("big data");
-  await expect(items(page).nth(2)).toHaveText("head: working tree");
-  await expect(
-    page.locator(".frame-header .revisions").getByRole("button"),
-  ).toHaveCount(1);
+  await expect(button(page)).toHaveAccessibleName("Revisions: HEAD..worktree");
+  await button(page).click();
+  await expect(lines(page).nth(2)).toHaveText("head: working tree");
+  // One copy button: base's.
+  await expect(popover(page).getByRole("button")).toHaveCount(1);
+  await page.keyboard.press("Escape");
   const note = page.locator("main .file-note");
   await expect(note).toHaveText(
     "Shown as on disk: a git filter applies; the stored content may differ.",
@@ -86,7 +104,7 @@ test("working tree: no head hash; the filtered note on its file only", async ({
   await expect(note).toHaveCount(0);
 });
 
-test("three dots, a long branch: merge base, cut label, no sideways scroll at 320px", async ({
+test("three dots, a long branch: cut on the button, whole in the popover, no sideways scroll at 320px", async ({
   page,
   startServer,
 }) => {
@@ -110,26 +128,24 @@ async function threeDots(
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(server.base + "src/head/src/A.hs");
   await expect(page.locator("main .code-view")).toContainText("a = c + 1");
-  await expect(items(page).nth(1)).toContainText("merge base");
-  const label = page.locator(".frame-header .rev-cut-text").last();
-  await expect(label).toHaveText(long);
-  // Cut: narrower than its text.
-  expect(await label.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  // Cut on the button, narrower than its text.
+  const text = button(page).locator(".rev-text");
+  await expect(text).toHaveText(`HEAD~1...${long}`);
+  expect(await text.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  await expect(button(page)).toHaveAccessibleName(
+    `Revisions: HEAD~1...${long}`,
+  );
   await noSideways(page);
-  // Keyboard focus shows the tips: the cut label and the merge base.
-  const tipShown = (sel: string) =>
-    page
-      .locator(sel)
-      .evaluate((e) => getComputedStyle(e, "::after").display !== "none");
-  // The head label (the third item).
-  const cut = ".frame-header .rev-item:nth-child(3) .rev-cut";
-  for (const sel of [cut, ".frame-header .rev-merge-base"]) {
-    await expect(page.locator(sel)).toHaveAttribute("tabindex", "0");
-    await expect(page.locator(sel)).toHaveAttribute("data-tip", /./);
-    await page.keyboard.press("Shift");
-    await page.locator(sel).focus();
-    await expect.poll(() => tipShown(sel)).toBe(true);
-  }
+  // The popover: whole, inside the window.
+  await button(page).click();
+  await expect(lines(page).nth(1)).toContainText(
+    `merge base of HEAD~1 and ${long}`,
+  );
+  await expect(lines(page).nth(2)).toContainText(long);
+  const box = await popover(page).boundingBox();
+  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
+  await noSideways(page);
 }
 
 test("the header grows when it wraps and shrinks back; the sidebar follows", async ({
@@ -172,7 +188,10 @@ for (const t of themes) {
     await page.emulateMedia({ colorScheme: t.scheme });
     await page.goto(server.base + "src/head/data.bin");
     await expect(page.locator("main .file-note")).toBeVisible();
-    await expect(items(page).first()).toBeVisible();
+    await expect(button(page)).toBeVisible();
     await expectNoAxeViolations(page, `a diff page (${t.scheme})`);
+    await button(page).click();
+    await expect(popover(page)).toBeVisible();
+    await expectNoAxeViolations(page, `revisions popover (${t.scheme})`);
   });
 }

@@ -57,6 +57,7 @@
 
 /* Project notices at the top of the main view, and the file banner. */
 .project-notice,
+.connection-notice,
 .file-banner {
   margin: 0 0 var(--space-2);
   padding: var(--space-2) var(--space-3);

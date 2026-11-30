@@ -305,7 +305,8 @@ cases =
             sidebar = SidebarModules,
             singleKeyShortcuts = False,
             changedOnly = True,
-            diffLayout = LayoutSplit
+            diffLayout = LayoutSplit,
+            sidebarHidden = True
           }
         (Left HomeUnset)
     answering r =
