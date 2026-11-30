@@ -304,22 +304,29 @@ test("diff page: find, u, a status line, the menu and the revisions popover move
     await page.getByRole("button", { name: "Copy location" }).click();
     await expect(page.locator(".keys-status")).not.toBeEmpty();
     await check("status");
-    // The menu: open, shortcuts off, open again, close.
+    // The menu open; then shortcuts off and on again, in the ? overlay
+    // (D-371), reached from the menu.
     const menu = page.getByRole("button", { name: "Settings" });
     await menu.click();
     await expect(page.getByRole("menu")).toBeVisible();
     await check("menu open");
-    await page
-      .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
-      .click();
-    await expect(page.getByRole("menu")).toBeHidden();
+    const flip = async () => {
+      if ((await menu.getAttribute("aria-expanded")) !== "true") {
+        await menu.click();
+      }
+      await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+      const dialog = page.getByRole("dialog");
+      const box = dialog.getByRole("checkbox", {
+        name: "Single-key shortcuts",
+      });
+      await expect(box).toBeFocused();
+      await savePref(page, () => box.click());
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    };
+    await flip();
     await check("shortcuts off");
-    await menu.click();
-    await savePref(page, () =>
-      page
-        .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
-        .click(),
-    );
+    await flip();
     await check("shortcuts on");
     // The revisions popover.
     await page.getByRole("button", { name: /^Revisions:/ }).click();

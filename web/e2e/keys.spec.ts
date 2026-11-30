@@ -531,13 +531,15 @@ test("key tips (D-365): no keys in labels; tips and aria-keyshortcuts only while
   await expect(reload).toHaveAttribute("aria-keyshortcuts", "r");
   await expect(source).toHaveAttribute("aria-keyshortcuts", "2");
   await expect(search(page)).toHaveAttribute("aria-keyshortcuts", "/");
-  // Off from the menu: no tips, no aria-keyshortcuts.
-  await settings(page).click();
+  // Off in the ? overlay, from the menu (D-371): no tips, no
+  // aria-keyshortcuts.
+  await openHelp(page);
+  await expect(toggle(page)).toBeFocused();
   const saved = prefsSaved(page);
-  await page
-    .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
-    .click();
+  await toggle(page).click();
   await saved;
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
   await expect(reload).not.toHaveAttribute("data-tip");
   await expect(reload).not.toHaveAttribute("aria-keyshortcuts");
   await expect(source).not.toHaveAttribute("aria-keyshortcuts");

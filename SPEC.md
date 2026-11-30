@@ -318,9 +318,9 @@ The UI has a fixed **frame** and one **main view** at a time.
     cut, taking the room left (at least 6rem).
   - At the right: Reload (browse mode and `--diff REV`, §5.2), "Copy
     location" (§5.7; "Copy" below 80rem; off where there is no
-    location: "No location here.") and a ⋯ menu named Settings (D-364): the theme (§5.5), the
-    single-key shortcuts switch and "Keyboard shortcuts" (the `?`
-    overlay, §5.3).
+    location: "No location here.") and a ⋯ menu named Settings
+    (D-364, D-371): the theme (§5.5) and "Keyboard shortcuts" (the `?`
+    overlay, with the single-key shortcuts switch, §5.3).
 
   One row from 64rem up, two rows from 48 to 64rem (status lines and
   the right group on the second), more rows below. Keys are not in
@@ -863,14 +863,14 @@ side there is no file watching. Instead:
 Every action is reachable by keyboard; a `?` overlay lists the bindings.
 The style is single-key and GitHub/Gmail-like (D-21). Bindings are fixed in
 v1 and work only when no text input has focus. For WCAG 2.1 SC 2.1.4, one
-setting, **"single-key shortcuts: on/off"** (default on, toggle in the `?`
-overlay, the header's ⋯ menu and the user config), turns them all off (D-45). Every action
+setting, **"single-key shortcuts: on/off"** (default on, toggle in the
+`?` overlay and the user config), turns them all off (D-45). Every action
 also has a UI control, so nothing is lost with shortcuts off. Keys match
 the character typed (`event.key`), so Shift is fine where a layout needs
 it for `?`, `/`, `1`, `2`, `3`; with Ctrl, Alt or Meta held no shortcut fires.
 `g d` and `g r` are sequences: the second key within 1 second. The
-header's ⋯ menu has "Keyboard shortcuts", which opens the overlay, also
-when shortcuts are off, and the on/off switch (D-297, D-364).
+header's ⋯ menu has "Keyboard shortcuts", which opens the overlay (and
+its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 
 | Key | Action |
 |-----|--------|

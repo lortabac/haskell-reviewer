@@ -132,10 +132,19 @@ test("shortcuts off: r does nothing, the button still works", async ({
     if (r.method() === "POST" && r.url().endsWith("/api/reload")) posts++;
   });
   await openDocs(page, server.base, "R");
+  // Off in the ? overlay (D-371), from the ⋯ menu.
   await page.getByRole("button", { name: "Settings" }).click();
-  await page
-    .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
-    .click();
+  await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("checkbox", { name: "Single-key shortcuts" });
+  await expect(box).toBeFocused();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith("/api/prefs") && r.request().method() === "POST",
+  );
+  await box.click();
+  await saved;
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await expect(button(page)).not.toHaveAttribute("data-tip");
   await expect(button(page)).toHaveText("Reload");
   await page.locator("main h1").focus();
