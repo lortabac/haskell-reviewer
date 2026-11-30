@@ -68,9 +68,9 @@ describe("RefsView", () => {
     expect(li.textContent).toContain("guess");
     expect(li.textContent).toContain("Resolved heuristically: One of several");
     expect(li.querySelector("mark")?.textContent).toBe("area");
-    expect(main.querySelector("[role=status]")?.textContent).toBe(
-      "10 references in 3 modules.",
-    );
+    expect(
+      main.querySelector("[role=status]:not(.connection-notices)")?.textContent,
+    ).toBe("10 references in 3 modules.");
   });
 
   it("partial: asked again, rows kept, announced once at done", async () => {
@@ -89,7 +89,9 @@ describe("RefsView", () => {
     await vi.waitFor(() =>
       expect(main.querySelector(".refs-partial")).not.toBeNull(),
     );
-    expect(main.querySelector("[role=status]")?.textContent).toBe("");
+    expect(
+      main.querySelector("[role=status]:not(.connection-notices)")?.textContent,
+    ).toBe("");
     const first = main.querySelector("li a");
     setIx(at(1, 1));
     await vi.waitFor(() => expect(calls).toBe(1));
@@ -98,9 +100,9 @@ describe("RefsView", () => {
     await settle();
     expect(main.querySelector(".refs-partial")).toBeNull();
     expect(main.querySelector("li a")).toBe(first);
-    expect(main.querySelector("[role=status]")?.textContent).toBe(
-      "10 references in 3 modules.",
-    );
+    expect(
+      main.querySelector("[role=status]:not(.connection-notices)")?.textContent,
+    ).toBe("10 references in 3 modules.");
   });
 
   it("a complete answer adds a row before the focused one and drops one", async () => {

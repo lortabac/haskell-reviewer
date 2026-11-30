@@ -13,6 +13,7 @@ import { applyTheme } from "./prefs/theme";
 import { installTips } from "./ui/tips";
 import "./styles/tokens.css";
 import "./styles/frame.css";
+import "./styles/header.css";
 import "./styles/files.css";
 import "./styles/home.css";
 import "./styles/code.css";

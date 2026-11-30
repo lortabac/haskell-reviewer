@@ -15,15 +15,16 @@ import { ReloadApply } from "./events/ReloadApply";
 import { Frame } from "./Frame";
 import { ReloadButton } from "./header/ReloadButton";
 import { RevisionInfo } from "./header/RevisionInfo";
+import { SettingsMenu } from "./header/SettingsMenu";
+import { SidebarButton } from "./header/SidebarButton";
+import { keyHint } from "./keys/keyHint";
 import { KeysProvider, KeysStatus } from "./keys/KeysProvider";
-import { ShortcutsButton } from "./keys/ShortcutsButton";
-import { SideSwitch } from "./keys/SideSwitch";
+import { SideGroup } from "./keys/SideGroup";
 import { ViewSwitch } from "./keys/ViewSwitch";
 import { ProjectNotices } from "./modules/ProjectNotices";
 import { ModulesProvider } from "./modules/store";
 import { NotFound } from "./NotFound";
-import { PrefsProvider, PrefsStatus } from "./prefs/store";
-import { ThemeSwitch } from "./prefs/ThemeSwitch";
+import { PrefsProvider, PrefsStatus, usePrefs } from "./prefs/store";
 import { SearchBox } from "./search/SearchBox";
 import { notDiffMode } from "./diff/words";
 import { onSide, SideContext, urlSide, useSession } from "./session";
@@ -63,12 +64,6 @@ export function Root(
     const p = page();
     return p.kind === "wrong" ? defaultSide(session) : p.side;
   });
-  // The side shown in the header: side pages only, not Home or not
-  // found.
-  const current = (): Side | undefined => {
-    const p = page();
-    return p.kind === "ok" ? p.side : undefined;
-  };
   // Bumped by a reload (D-354): the page mounts again.
   const [epoch, setEpoch] = createSignal(0);
   const pageKey = () => `${side()} ${epoch()}`;
@@ -82,28 +77,7 @@ export function Root(
           <ModulesProvider>
             <KeysProvider>
               <ReloadApply remount={() => setEpoch((e) => e + 1)}>
-                <Frame
-                  sidebar={<Sidebar />}
-                  revisions={<RevisionInfo current={current()} />}
-                  notices={<ProjectNotices />}
-                  views={
-                    <>
-                      <ViewSwitch />
-                      <SideSwitch />
-                    </>
-                  }
-                  search={<SearchBox placement="header" />}
-                  controls={
-                    <>
-                      <ReloadButton />
-                      <CopyLocation />
-                      <ThemeSwitch />
-                      <ShortcutsButton />
-                      <PrefsStatus />
-                      <KeysStatus />
-                    </>
-                  }
-                >
+                <PageFrame>
                   <Show
                     when={wrongSide()}
                     fallback={
@@ -119,13 +93,53 @@ export function Root(
                   >
                     {(typed) => <WrongSide side={typed()} />}
                   </Show>
-                </Frame>
+                </PageFrame>
               </ReloadApply>
             </KeysProvider>
           </ModulesProvider>
         </DiffFilesProvider>
       </PrefsProvider>
     </SideContext.Provider>
+  );
+}
+
+// The frame with the header's parts (D-363). Inside the providers: the
+// sidebar's pref. Revisions and sides: diff mode only.
+function PageFrame(props: ParentProps): JSX.Element {
+  const session = useSession();
+  const prefs = usePrefs();
+  const diff = session.mode === "diff";
+  return (
+    <Frame
+      sidebar={<Sidebar />}
+      sidebarHidden={prefs.sidebarHidden()}
+      panel={<SidebarButton />}
+      views={<ViewSwitch />}
+      revisions={diff ? <RevisionInfo /> : undefined}
+      sides={diff ? <SideGroup /> : undefined}
+      notices={<ProjectNotices />}
+      search={
+        <SearchBox
+          placement="header"
+          shortcuts={keyHint("search", prefs.singleKeyShortcuts()).shortcuts}
+        />
+      }
+      status={
+        <>
+          <PrefsStatus />
+          <KeysStatus />
+        </>
+      }
+      controls={
+        <>
+          <ReloadButton />
+          <CopyLocation />
+          <SettingsMenu />
+        </>
+      }
+    >
+      {props.children}
+    </Frame>
   );
 }
 

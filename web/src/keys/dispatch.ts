@@ -55,6 +55,13 @@ export function isEditable(t: EventTarget | null): boolean {
   return role !== null && textRoles.has(role);
 }
 
+function inPopup(t: EventTarget | null): boolean {
+  return (
+    t instanceof Element &&
+    t.closest('[role="menu"], [data-popup-open]') !== null
+  );
+}
+
 // True: the dispatcher leaves this event alone.
 export function ignored(
   e: KeyboardEvent,
@@ -67,6 +74,8 @@ export function ignored(
   if (e.isComposing || e.keyCode === 229) return true;
   if (e.ctrlKey || e.metaKey || e.altKey) return true;
   if (e.repeat && !repeatable.has(e.key.toLowerCase())) return true;
+  // A menu or an open popup has its own keys (D-364).
+  if (inPopup(e.target)) return true;
   return isEditable(e.target);
 }
 

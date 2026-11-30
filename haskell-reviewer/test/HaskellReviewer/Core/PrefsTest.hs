@@ -40,7 +40,8 @@ tests =
                   sidebar = SidebarFiles,
                   singleKeyShortcuts = True,
                   changedOnly = False,
-                  diffLayout = LayoutUnified
+                  diffLayout = LayoutUnified,
+                  sidebarHidden = False
                 }
             configOff =
               UiDefaults
@@ -49,25 +50,28 @@ tests =
                   sidebar = SidebarFiles,
                   singleKeyShortcuts = False,
                   changedOnly = True,
-                  diffLayout = LayoutSplit
+                  diffLayout = LayoutSplit,
+                  sidebarHidden = True
                 }
         effective builtinDefaults noPrefs @?= eff ThemeSystem False SidebarAuto
-        effective configOff noPrefs
-          @?= layoutEff
-            LayoutSplit
-            (changedEff True (shortcutsEff False (eff ThemeDark True SidebarFiles)))
+        let offEff =
+              hiddenEff True . layoutEff LayoutSplit . changedEff True $
+                shortcutsEff False (eff ThemeDark True SidebarFiles)
+        effective configOff noPrefs @?= offEff
+        effective configOff (withHidden (Just False) noPrefs)
+          @?= hiddenEff False offEff
         effective
           configOff
           (withChangedOnly (Just False) (withShortcuts (Just True) noPrefs))
-          @?= layoutEff LayoutSplit (eff ThemeDark True SidebarFiles)
+          @?= hiddenEff True (layoutEff LayoutSplit (eff ThemeDark True SidebarFiles))
         effective config (withChangedOnly (Just True) noPrefs)
           @?= changedEff True (eff ThemeDark True SidebarFiles)
         effective config (withLayout (Just LayoutSplit) noPrefs)
           @?= layoutEff LayoutSplit (eff ThemeDark True SidebarFiles)
         effective configOff (withLayout (Just LayoutUnified) noPrefs)
-          @?= layoutEff
-            LayoutUnified
-            (changedEff True (shortcutsEff False (eff ThemeDark True SidebarFiles)))
+          @?= layoutEff LayoutUnified offEff
+        effective config (withHidden (Just True) noPrefs)
+          @?= hiddenEff True (eff ThemeDark True SidebarFiles)
         effective config (withShortcuts (Just False) noPrefs)
           @?= shortcutsEff False (eff ThemeDark True SidebarFiles)
         effective config noPrefs @?= eff ThemeDark True SidebarFiles
@@ -96,7 +100,10 @@ tests =
         patchKeys p4 @?= ["theme", "changedOnly"]
         p5 <- decoded "{\"diffLayout\":\"split\"}"
         patchPrefs p5 @?= withLayout (Just LayoutSplit) noPrefs
-        patchKeys p5 @?= ["diffLayout"],
+        patchKeys p5 @?= ["diffLayout"]
+        p6 <- decoded "{\"sidebarHidden\":true}"
+        patchPrefs p6 @?= withHidden (Just True) noPrefs
+        patchKeys p6 @?= ["sidebarHidden"],
       testCase "decodePatch: bad ones, with a reason" $
         mapM_
           ( \(body, why) ->
@@ -123,7 +130,8 @@ tests =
             ("{\"changedOnly\":[]}", "changedOnly: expected true or false"),
             ("{\"diffLayout\":\"wide\"}", badLayout),
             ("{\"diffLayout\":\"Split\"}", badLayout),
-            ("{\"diffLayout\":true}", badLayout)
+            ("{\"diffLayout\":true}", badLayout),
+            ("{\"sidebarHidden\":\"yes\"}", "sidebarHidden: expected true or false")
           ],
       testCase "ui.json: unknown keys and values we don't understand are kept" $
         decodePrefsFile
@@ -194,7 +202,7 @@ goldens =
         ( "full",
           PrefsFile
             { prefs =
-                withLayout (Just LayoutSplit) $
+                withHidden (Just True) . withLayout (Just LayoutSplit) $
                   withChangedOnly (Just True) $
                     withShortcuts
                       (Just False)
@@ -233,6 +241,7 @@ genFile = do
   shortcuts <- Gen.maybe Gen.bool
   changed <- Gen.maybe Gen.bool
   layout <- Gen.maybe (Gen.element [LayoutUnified, LayoutSplit])
+  hidden <- Gen.maybe Gen.bool
   others <- Gen.list (Range.linear 0 5) ((,) <$> genKey <*> genValue)
   pure
     PrefsFile
@@ -243,7 +252,8 @@ genFile = do
               sidebar = sidebar,
               singleKeyShortcuts = shortcuts,
               changedOnly = changed,
-              diffLayout = layout
+              diffLayout = layout,
+              sidebarHidden = hidden
             },
         others = KeyMap.fromList [(Key.fromText k, v) | (k, v) <- others]
       }
@@ -260,7 +270,8 @@ genFile = do
         "sidebar",
         "singleKeyShortcuts",
         "changedOnly",
-        "diffLayout"
+        "diffLayout",
+        "sidebarHidden"
       ]
     genValue =
       Gen.choice
@@ -298,7 +309,8 @@ badShortcuts = "singleKeyShortcuts: expected true or false"
 nums :: [Maybe Int]
 nums = [Just 1, Nothing]
 
--- | Shortcuts on, changed only off, layout unified: the defaults.
+-- | Shortcuts on, changed only off, layout unified, sidebar shown: the
+-- defaults.
 eff :: Theme -> Bool -> SidebarView -> Effective
 eff t e s =
   Effective
@@ -307,7 +319,8 @@ eff t e s =
       sidebar = s,
       singleKeyShortcuts = True,
       changedOnly = False,
-      diffLayout = LayoutUnified
+      diffLayout = LayoutUnified,
+      sidebarHidden = False
     }
 
 shortcutsEff :: Bool -> Effective -> Effective
@@ -318,7 +331,8 @@ shortcutsEff k e =
       sidebar = e.sidebar,
       singleKeyShortcuts = k,
       changedOnly = e.changedOnly,
-      diffLayout = e.diffLayout
+      diffLayout = e.diffLayout,
+      sidebarHidden = e.sidebarHidden
     }
 
 changedEff :: Bool -> Effective -> Effective
@@ -329,7 +343,8 @@ changedEff c e =
       sidebar = e.sidebar,
       singleKeyShortcuts = e.singleKeyShortcuts,
       changedOnly = c,
-      diffLayout = e.diffLayout
+      diffLayout = e.diffLayout,
+      sidebarHidden = e.sidebarHidden
     }
 
 layoutEff :: DiffLayout -> Effective -> Effective
@@ -340,10 +355,12 @@ layoutEff l e =
       sidebar = e.sidebar,
       singleKeyShortcuts = e.singleKeyShortcuts,
       changedOnly = e.changedOnly,
-      diffLayout = l
+      diffLayout = l,
+      sidebarHidden = e.sidebarHidden
     }
 
--- | Prefs with these keys; shortcuts, changed only and layout not set.
+-- | Prefs with these keys; shortcuts, changed only, layout and sidebar
+-- hidden not set.
 -- Record updates would be ambiguous here.
 prefsOf :: Maybe Theme -> Maybe Bool -> Maybe SidebarView -> Prefs
 prefsOf t e s =
@@ -353,7 +370,8 @@ prefsOf t e s =
       sidebar = s,
       singleKeyShortcuts = Nothing,
       changedOnly = Nothing,
-      diffLayout = Nothing
+      diffLayout = Nothing,
+      sidebarHidden = Nothing
     }
 
 withShortcuts :: Maybe Bool -> Prefs -> Prefs
@@ -364,7 +382,8 @@ withShortcuts k p =
       sidebar = p.sidebar,
       singleKeyShortcuts = k,
       changedOnly = p.changedOnly,
-      diffLayout = p.diffLayout
+      diffLayout = p.diffLayout,
+      sidebarHidden = p.sidebarHidden
     }
 
 withChangedOnly :: Maybe Bool -> Prefs -> Prefs
@@ -375,7 +394,8 @@ withChangedOnly c p =
       sidebar = p.sidebar,
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = c,
-      diffLayout = p.diffLayout
+      diffLayout = p.diffLayout,
+      sidebarHidden = p.sidebarHidden
     }
 
 withLayout :: Maybe DiffLayout -> Prefs -> Prefs
@@ -386,5 +406,30 @@ withLayout l p =
       sidebar = p.sidebar,
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = p.changedOnly,
-      diffLayout = l
+      diffLayout = l,
+      sidebarHidden = p.sidebarHidden
+    }
+
+hiddenEff :: Bool -> Effective -> Effective
+hiddenEff h e =
+  Effective
+    { theme = e.theme,
+      exportedOnly = e.exportedOnly,
+      sidebar = e.sidebar,
+      singleKeyShortcuts = e.singleKeyShortcuts,
+      changedOnly = e.changedOnly,
+      diffLayout = e.diffLayout,
+      sidebarHidden = h
+    }
+
+withHidden :: Maybe Bool -> Prefs -> Prefs
+withHidden h p =
+  Prefs
+    { theme = p.theme,
+      exportedOnly = p.exportedOnly,
+      sidebar = p.sidebar,
+      singleKeyShortcuts = p.singleKeyShortcuts,
+      changedOnly = p.changedOnly,
+      diffLayout = p.diffLayout,
+      sidebarHidden = h
     }

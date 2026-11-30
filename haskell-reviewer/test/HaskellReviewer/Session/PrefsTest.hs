@@ -75,6 +75,14 @@ tests =
           BS.readFile path >>= (@?= "{\"version\":1,\"diffLayout\":\"split\"}\n")
           (b, _) <- fileStore path
           b.current >>= (@?= layoutSplit (effectiveOf config)),
+      testCase "sidebar hidden: saved, read back by another store" $
+        withState $ \_ path -> do
+          (a, _) <- fileStore path
+          r <- a.update =<< patch "{\"sidebarHidden\":true}"
+          r @?= sidebarHiddenOn (effectiveOf config)
+          BS.readFile path >>= (@?= "{\"version\":1,\"sidebarHidden\":true}\n")
+          (b, _) <- fileStore path
+          b.current >>= (@?= sidebarHiddenOn (effectiveOf config)),
       testCase "two stores on one file: both keys survive, each sees the other" $
         withState $ \_ path -> do
           (a, _) <- fileStore path
@@ -341,7 +349,8 @@ config =
       sidebar = SidebarFiles,
       singleKeyShortcuts = True,
       changedOnly = False,
-      diffLayout = LayoutUnified
+      diffLayout = LayoutUnified,
+      sidebarHidden = False
     }
 
 effectiveOf :: UiDefaults -> Effective
@@ -352,10 +361,12 @@ effectiveOf d =
       sidebar = d.sidebar,
       singleKeyShortcuts = d.singleKeyShortcuts,
       changedOnly = d.changedOnly,
-      diffLayout = d.diffLayout
+      diffLayout = d.diffLayout,
+      sidebarHidden = d.sidebarHidden
     }
 
--- | Shortcuts on, changed only off, layout unified: the defaults.
+-- | Shortcuts on, changed only off, layout unified, sidebar shown: the
+-- defaults.
 eff :: Theme -> Bool -> SidebarView -> Effective
 eff t e s =
   Effective
@@ -364,7 +375,8 @@ eff t e s =
       sidebar = s,
       singleKeyShortcuts = True,
       changedOnly = False,
-      diffLayout = LayoutUnified
+      diffLayout = LayoutUnified,
+      sidebarHidden = False
     }
 
 shortcutsOff :: Effective -> Effective
@@ -375,7 +387,8 @@ shortcutsOff e =
       sidebar = e.sidebar,
       singleKeyShortcuts = False,
       changedOnly = e.changedOnly,
-      diffLayout = e.diffLayout
+      diffLayout = e.diffLayout,
+      sidebarHidden = e.sidebarHidden
     }
 
 changedOnlyOn :: Effective -> Effective
@@ -386,7 +399,8 @@ changedOnlyOn e =
       sidebar = e.sidebar,
       singleKeyShortcuts = e.singleKeyShortcuts,
       changedOnly = True,
-      diffLayout = e.diffLayout
+      diffLayout = e.diffLayout,
+      sidebarHidden = e.sidebarHidden
     }
 
 layoutSplit :: Effective -> Effective
@@ -397,7 +411,20 @@ layoutSplit e =
       sidebar = e.sidebar,
       singleKeyShortcuts = e.singleKeyShortcuts,
       changedOnly = e.changedOnly,
-      diffLayout = LayoutSplit
+      diffLayout = LayoutSplit,
+      sidebarHidden = e.sidebarHidden
+    }
+
+sidebarHiddenOn :: Effective -> Effective
+sidebarHiddenOn e =
+  Effective
+    { theme = e.theme,
+      exportedOnly = e.exportedOnly,
+      sidebar = e.sidebar,
+      singleKeyShortcuts = e.singleKeyShortcuts,
+      changedOnly = e.changedOnly,
+      diffLayout = e.diffLayout,
+      sidebarHidden = True
     }
 
 -- | A temp state dir and where ui.json goes in it.

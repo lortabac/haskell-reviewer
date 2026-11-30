@@ -1,51 +1,51 @@
 // Docs / Source in the header, and Diff in diff mode (SPEC §4.1, D-298,
-// D-348). A view this page has none of is muted text, said "(not
+// D-348, D-363). On every page: a view this page has none of (or
+// every view, on Home and text search) is muted text, said "(not
 // available)". A plain click goes to the same place in the other view,
 // like 1, 2 and 3; the href itself is the page's top (for a new tab).
-// A plain click on the current one does nothing.
+// A plain click on the current one does nothing. data-label: a hidden
+// bold copy keeps the width the same, bold or not.
 import { useResolvedPath } from "@solidjs/router";
 import { For, type JSX, Show } from "solid-js";
 import { withBase } from "../files/paths";
+import { usePrefs } from "../prefs/store";
 import { useSession } from "../session";
-import { useKeys, type ToView, type ViewLinks } from "./KeysProvider";
+import type { ActionId } from "./keymap";
+import { keyHint } from "./keyHint";
+import { type ToView, useKeys } from "./KeysProvider";
 import { plainClick } from "./plainClick";
 
 interface Item {
   to: ToView;
   label: string;
+  action: ActionId;
 }
 
 const views: Item[] = [
-  { to: "docs", label: "Docs" },
-  { to: "source", label: "Source" },
+  { to: "docs", label: "Docs", action: "docsView" },
+  { to: "source", label: "Source", action: "sourceView" },
 ];
 
 // Diff only in diff mode.
-const diffView: Item = { to: "diff", label: "Diff" };
+const diffView: Item = { to: "diff", label: "Diff", action: "diffView" };
 
 export function ViewSwitch(): JSX.Element {
-  const keys = useKeys();
   const session = useSession();
   const list = () => (session.mode === "diff" ? [...views, diffView] : views);
   return (
-    <Show when={keys?.links()}>
-      {(l) => (
-        <nav class="view-switch" aria-label="View">
-          <For each={list()}>{(v) => <ViewItem links={l()} {...v} />}</For>
-        </nav>
-      )}
-    </Show>
+    <nav class="view-switch" aria-label="View" data-slot="views">
+      <For each={list()}>{(v) => <ViewItem {...v} />}</For>
+    </nav>
   );
 }
 
-function ViewItem(props: {
-  links: ViewLinks;
-  to: ToView;
-  label: string;
-}): JSX.Element {
+function ViewItem(props: Item): JSX.Element {
   const keys = useKeys();
+  const prefs = usePrefs();
   const base = useResolvedPath(() => "/");
-  const current = () => props.links.current === props.to;
+  const links = () => keys?.links();
+  const current = () => links()?.current === props.to;
+  const hint = () => keyHint(props.action, prefs.singleKeyShortcuts());
   // Native: before the router's own click handler. The current view:
   // nothing (no jump to the page's top).
   const onClick = (e: MouseEvent) => {
@@ -53,9 +53,9 @@ function ViewItem(props: {
   };
   return (
     <Show
-      when={props.links[props.to]?.()}
+      when={links()?.[props.to]?.()}
       fallback={
-        <span class="view-missing">
+        <span class="view-missing" data-label={props.label}>
           {props.label}
           <span class="sr-only"> (not available)</span>
         </span>
@@ -64,8 +64,11 @@ function ViewItem(props: {
       {(href) => (
         <a
           class="view-link"
+          data-label={props.label}
           href={withBase(base(), href())}
           aria-current={current() ? "page" : undefined}
+          aria-keyshortcuts={current() ? undefined : hint().shortcuts}
+          data-tip={current() ? undefined : hint().tip}
           on:click={onClick}
         >
           {props.label}

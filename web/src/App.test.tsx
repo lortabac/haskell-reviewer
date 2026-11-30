@@ -68,7 +68,8 @@ describe("App routing under the token", () => {
   );
 
   it("the sidebar is in the Project nav", async () => {
-    const nav = mountAppAt("/tok").querySelector("nav");
+    const nav = mountAppAt("/tok").querySelector("#frame-sidebar");
+    expect(nav?.tagName).toBe("NAV");
     expect(nav?.getAttribute("aria-label")).toBe("Project");
     await vi.waitFor(() => {
       expect(nav?.querySelector(".file-tree button")?.textContent).toBe("app");
@@ -231,34 +232,23 @@ const go = (path: string) => {
   window.dispatchEvent(new PopStateEvent("popstate"));
 };
 
-describe("revisions in the header (D-335)", () => {
-  const current = (root: HTMLElement) =>
-    root.querySelector("header .rev-current")?.textContent;
-
-  it("diff mode: the side on side pages only", () => {
-    stubFetch({});
-    let root = mountAppAt(
-      "/tok/src/base/a.hs",
-      undefined,
-      undefined,
-      null,
-      diff,
+describe("revisions and sides in the header (D-363)", () => {
+  const items = (root: HTMLElement) =>
+    [...root.querySelectorAll("header .side-group .side-item")].map((e) =>
+      [e.tagName, e.textContent, e.getAttribute("aria-disabled")].join(" "),
     );
+
+  it("diff mode: revisions, and base / head both off on Home", () => {
+    stubFetch({});
+    const root = mountAppAt("/tok/", undefined, undefined, null, diff);
     expect(root.querySelector("header .revisions")).not.toBeNull();
-    expect(current(root)).toBe("Viewing: base");
-    unmountApp();
-    root = mountAppAt("/tok/", undefined, undefined, null, diff);
-    expect(root.querySelector("header .revisions")).not.toBeNull();
-    expect(current(root)).toBeUndefined();
-    unmountApp();
-    // A wrong side: not found, no side.
-    root = mountAppAt("/tok/src/tree/a.hs", undefined, undefined, null, diff);
-    expect(current(root)).toBeUndefined();
+    expect(items(root)).toEqual(["BUTTON base true", "BUTTON head true"]);
   });
 
   it("browse mode: nothing", () => {
     const root = mountAppAt("/tok/src/tree/a.hs");
     expect(root.querySelector("header .revisions")).toBeNull();
+    expect(root.querySelector("header .side-group")).toBeNull();
   });
 });
 

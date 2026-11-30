@@ -392,6 +392,27 @@ test("nothing to copy: home page, and focus in the sidebar", async ({
   expect(await written(page)).toEqual([]);
 });
 
+test("Copy location on Home: there but off, says why (D-363)", async ({
+  page,
+  startServer,
+  docsProject,
+}) => {
+  const server = await startServer({ root: docsProject.root });
+  await page.goto(server.base);
+  await expect(
+    page.getByRole("heading", { name: "Home", level: 1 }),
+  ).toBeVisible();
+  const b = page.getByRole("button", { name: "Copy location", exact: true });
+  await expect(b).toHaveAttribute("aria-disabled", "true");
+  await expect(b).toHaveAttribute("data-tip", "No location here.");
+  await expect(b).toHaveAccessibleDescription("No location here.");
+  // Playwright won't click an aria-disabled button: the keyboard.
+  await b.focus();
+  await page.keyboard.press("Enter");
+  await expect(status(page)).toHaveText("No location here.");
+  await axe(page, "Home, Copy location off");
+});
+
 test("docs: y on an instance", async ({ page, startServer, docsProject }) => {
   await docs(page, startServer, docsProject.root);
   await page

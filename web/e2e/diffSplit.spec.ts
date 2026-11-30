@@ -335,6 +335,39 @@ test("too narrow: unified with a note, back to split when wide", async ({
   await focusIn(half(g, "removed line 10"));
 });
 
+test("the sidebar hidden: side by side fits at 1280 px, kept over a reload (D-363)", async ({
+  page,
+  startServer,
+  diffviewProject,
+}) => {
+  const server = await start(startServer, diffviewProject.root);
+  const g = await open(page, server, "src/Pairs.hs?layout=split", 1280);
+  const status = page.locator("main .file-note", { hasText: note });
+  await expect(status).toBeVisible();
+  // t with focus in the sidebar: focus goes to main.
+  await page
+    .getByRole("navigation", { name: "Project" })
+    .getByRole("button", { name: "Files", exact: true })
+    .focus();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith("/api/prefs") && r.request().method() === "POST",
+  );
+  await page.keyboard.press("t");
+  await saved;
+  await expect(page.locator("#frame-sidebar")).toBeHidden();
+  await expect(page.locator("#main")).toBeFocused();
+  await expect(g.locator(".diff-half").first()).toBeVisible();
+  await expect(status).toHaveCount(0);
+  // Saved: still hidden after a reload.
+  await page.reload();
+  await expect(g.locator(".diff-half").first()).toBeVisible();
+  const button = page.getByRole("button", { name: "Sidebar" });
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
+  await expect(page.locator("#frame-sidebar")).toBeVisible();
+  await expect(status).toBeVisible();
+});
+
 test("200% text at 1400 px: unified", async ({
   page,
   startServer,

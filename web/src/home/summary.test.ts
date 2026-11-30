@@ -9,7 +9,7 @@ import {
   modulesLine,
   outsideCount,
   outsideLine,
-  outsideTip,
+  outsidePaths,
 } from "./summary";
 
 const file = (path: string, status: FileStatus): ChangedFile => ({
@@ -153,15 +153,16 @@ describe("outside ROOT", () => {
     );
   });
 
-  it("the tip: the first 10 paths, then the rest", () => {
+  it("the popover's list: the first 10 paths, then the rest", () => {
     const paths = Array.from({ length: 12 }, (_, i) => `o/${i}`);
     expect(
-      outsideTip({ total: 3, paths: paths.slice(0, 3), truncated: false }),
-    ).toBe("o/0\no/1\no/2");
-    expect(outsideTip({ total: 12, paths, truncated: false })).toBe(
-      [...paths.slice(0, 10), "and 2 more, listed on Home"].join("\n"),
-    );
-    expect(outsideTip({ total: 12, paths, truncated: true })).toContain(
+      outsidePaths({ total: 3, paths: paths.slice(0, 3), truncated: false }),
+    ).toEqual(["o/0", "o/1", "o/2"]);
+    expect(outsidePaths({ total: 12, paths, truncated: false })).toEqual([
+      ...paths.slice(0, 10),
+      "and 2 more, listed on Home",
+    ]);
+    expect(outsidePaths({ total: 12, paths, truncated: true })).toContain(
       "and 2+ more, listed on Home",
     );
   });

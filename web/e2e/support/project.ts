@@ -550,3 +550,50 @@ export async function makeReloadProject(): Promise<Project> {
     remove: () => rm(root, { recursive: true, force: true }),
   };
 }
+
+// For the header test (D-363): a cabal package with A (changed), B,
+// README.md (changed) and data.bin (binary, changed). Two commits,
+// then A.hs edited in the working tree. So `--diff HEAD~1..HEAD` is a
+// commit range and `--diff HEAD` has the working tree as head. A
+// branch with a long name points at HEAD (a long --diff text).
+export const headerLongBranch =
+  "feature/a-rather-long-branch-name-for-the-header";
+
+const headerAHs = (n: number) =>
+  `module A where\n\nimport B\n\n-- | The answer.\na :: Int\na = b + ${n}\n`;
+
+export async function makeHeaderProject(): Promise<Project> {
+  const root = await mkdtemp(join(tmpdir(), "hr-e2e-header-"));
+  git(root, "init", "-q");
+  await put(
+    root,
+    "hdr.cabal",
+    [
+      "cabal-version: 2.0",
+      "name: hdr",
+      "version: 0",
+      "build-type: Simple",
+      "library",
+      "  exposed-modules: A B",
+      "  build-depends: base",
+      "  default-language: Haskell2010",
+      "",
+    ].join("\n"),
+  );
+  await put(root, "A.hs", headerAHs(1));
+  await put(root, "B.hs", "module B where\n\nb :: Int\nb = 1\n");
+  await put(root, "README.md", "# Header\n\nOne.\n");
+  await put(root, "data.bin", Buffer.from([0x00, 0x01, 0x02]));
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  await put(root, "A.hs", headerAHs(2));
+  await put(root, "README.md", "# Header\n\nTwo.\n");
+  await put(root, "data.bin", Buffer.from([0x00, 0x01, 0x03]));
+  git(root, "commit", "-q", "-a", "-m", "two");
+  git(root, "branch", headerLongBranch);
+  await put(root, "A.hs", headerAHs(3));
+  return {
+    root,
+    remove: () => rm(root, { recursive: true, force: true }),
+  };
+}

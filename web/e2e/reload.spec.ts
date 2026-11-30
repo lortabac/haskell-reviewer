@@ -127,13 +127,11 @@ test("shortcuts off: r does nothing, the button still works", async ({
     if (r.method() === "POST" && r.url().endsWith("/api/reload")) posts++;
   });
   await openDocs(page, server.base, "R");
-  await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
-  const toggle = page
-    .getByRole("dialog")
-    .getByRole("checkbox", { name: "Single-key shortcuts" });
-  await toggle.uncheck();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
+    .click();
+  await expect(button(page)).not.toHaveAttribute("data-tip");
   await expect(button(page)).toHaveText("Reload");
   await page.locator("main h1").focus();
   await page.keyboard.press("r");

@@ -4,4 +4,5 @@ sidebar: files
 single-key-shortcuts: false
 changed-only: true
 diff-layout: split
+sidebar-hidden: true
 == warnings

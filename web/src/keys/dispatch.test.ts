@@ -249,3 +249,23 @@ describe("isEditable", () => {
     expect(isEditable(s)).toBe(true);
   });
 });
+
+describe("menus and popups (D-364)", () => {
+  it("no single key while focus is in a menu or an open popup", () => {
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    const item = document.createElement("div");
+    menu.append(item);
+    const popup = document.createElement("div");
+    popup.setAttribute("data-popup-open", "");
+    const button = document.createElement("button");
+    popup.append(button);
+    document.body.append(menu, popup);
+    press("j", {}, item);
+    press("j", {}, button);
+    expect(ran).toEqual([]);
+    popup.removeAttribute("data-popup-open");
+    press("j", {}, button);
+    expect(ran).toEqual(["next"]);
+  });
+});

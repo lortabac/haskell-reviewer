@@ -1,4 +1,4 @@
-// View on base / head and b (D-349). fixtures/repos/marks.sh and
+// base / head in the header and b (D-349, D-363). fixtures/repos/marks.sh and
 // sides.sh with --diff HEAD~1..HEAD. src/Marks.hs, head → base: 9 → 8
 // (d = 4), 4 → 5 and 5 → 6 (inserted), 7 → 7 and 8 → 7 (replaced).
 import type { Locator, Page } from "@playwright/test";
@@ -24,7 +24,9 @@ const status = (page: Page) => page.locator(".keys-status");
 // Focus on line n: its cell, or a link in it.
 const lineFocus = (page: Page, n: number): Locator =>
   view(page).locator(`.code-row[data-line="${n}"]`).locator(":focus");
-const item = (page: Page) => page.locator(".frame-header .side-switch");
+// The header's item for the other side (not the page's own).
+const item = (page: Page) =>
+  page.locator(".frame-header .side-item:not([aria-current])");
 
 // A source page, settled: the marks are in (mark: a line's name) and
 // the header item is a link. Never press keys before.
@@ -90,7 +92,7 @@ test("source: the header item; a rename goes to the other path", async ({
 }) => {
   const server = await start(startServer, marksProject.root);
   await openSource(page, server, "head/ren/New.hs#L5", "3, modified");
-  await expect(item(page)).toHaveText("View on base");
+  await expect(item(page)).toHaveText("base");
   await expect(item(page)).toHaveAttribute(
     "href",
     /\/src\/base\/ren\/Old\.hs$/,
@@ -111,7 +113,7 @@ test("source: only on head is disabled, with the reason", async ({
   await expect(view(page)).toBeVisible();
   await expect(item(page)).toHaveAttribute("data-tip", "Only on head.");
   await expect(item(page)).toHaveAttribute("aria-disabled", "true");
-  await expect(item(page)).toHaveAccessibleName("View on base");
+  await expect(item(page)).toHaveAccessibleName("base");
   await expect(item(page)).toHaveAccessibleDescription("Only on head.");
   await item(page).focus();
   await expect(item(page)).toBeFocused();
@@ -123,7 +125,7 @@ test("source: only on head is disabled, with the reason", async ({
   await expect(page).toHaveURL(/\/src\/head\/added\.txt$/);
 });
 
-test("source: a head-only file opened on base offers View on head", async ({
+test("source: a head-only file opened on base offers head", async ({
   page,
   startServer,
   marksProject,
@@ -136,7 +138,7 @@ test("source: a head-only file opened on base offers View on head", async ({
   const server = await start(startServer, marksProject.root);
   await page.goto(server.base + "src/base/added.txt");
   await expect(page.locator("main h1")).toHaveText(/not found/i);
-  await expect(item(page)).toHaveText("View on head");
+  await expect(item(page)).toHaveText("head");
   await expect(item(page)).toHaveAttribute("href", /\/src\/head\/added\.txt$/);
   await item(page).click();
   await expect(page).toHaveURL(/\/src\/head\/added\.txt$/);
@@ -250,7 +252,12 @@ test("diff, side by side: b crosses the columns, the hash follows", async ({
   // Wide enough for side by side.
   await page.setViewportSize({ width: 1400, height: 800 });
   await openDiff(page, server, "src/Marks.hs?layout=split#head-L9");
-  await expect(item(page)).toHaveCount(0);
+  // Both sides here: both items off, b works.
+  await expect(item(page)).toHaveCount(2);
+  await expect(item(page).first()).toHaveAttribute(
+    "data-tip",
+    "This page shows both sides: use Other side. Key: b",
+  );
   await page.keyboard.press("b");
   await expect(page).toHaveURL(/\?layout=split#base-L8$/);
   await expect.poll(() => focusedCell(page)).toMatch(/^base /);

@@ -151,6 +151,8 @@ export function SearchBox(props: {
   // "header": a popup, closed until there's text; opens the result
   // and keeps the text. "page": the list is always shown.
   placement: "header" | "page";
+  // aria-keyshortcuts (the header's box: / while the keys are on).
+  shortcuts?: string;
 }): JSX.Element {
   const base = useResolvedPath(() => "/");
   const navigate = useNavigate();
@@ -592,6 +594,7 @@ export function SearchBox(props: {
         aria-controls={showList() ? listboxId : undefined}
         aria-activedescendant={activeId()}
         aria-describedby={hintId}
+        aria-keyshortcuts={props.shortcuts}
         value={query()}
         onInput={onInput}
         onFocus={onFocus}

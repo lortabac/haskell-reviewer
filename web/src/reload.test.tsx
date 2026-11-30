@@ -117,10 +117,12 @@ describe("the Reload button (D-354)", () => {
     expect(button() !== null).toBe(shown);
   });
 
-  it("is first in the header controls, with the key hint", () => {
+  it("is first in the header controls, the key in its tip", () => {
     mountAppAt("/tok/");
     const b = button();
-    expect(b?.textContent).toBe("Reload (r)");
+    expect(b?.textContent).toBe("Reload");
+    expect(b?.getAttribute("data-tip")).toBe("Key: r");
+    expect(b?.getAttribute("aria-keyshortcuts")).toBe("r");
     expect(b?.parentElement?.querySelector("button")).toBe(b);
   });
 

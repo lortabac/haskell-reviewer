@@ -77,9 +77,9 @@ export interface SideGo {
   words?: string;
 }
 
-// View on base / head and b (D-349). go: top is the other page's top
-// (the header link); at, only on use: the exact place (else top).
-// off: why not. here: the page does it (the diff view).
+// base / head in the header and b (D-349, D-363). go: top is the
+// other page's top (the header link); at, only on use: the exact place
+// (else top). off: why not. here: the page does it (the diff view).
 export type SideTarget =
   | {
       kind: "go";
@@ -92,6 +92,11 @@ export type SideTarget =
   | { kind: "here"; run: (fromKey: boolean) => Done };
 
 export const noOtherSide = "No other side for this page.";
+
+// The diff page's base / head items (D-363).
+export const bothSidesText = "This page shows both sides: use Other side.";
+
+export const noLocation = "No location here.";
 
 export interface KeysApi {
   links: Accessor<ViewLinks | undefined>;
@@ -424,7 +429,7 @@ export function KeysProvider(props: ParentProps): JSX.Element {
 
   const copyLocation = (): void => {
     const t = locationFn()?.();
-    if (t === undefined) say("No location here.");
+    if (t === undefined) say(noLocation);
     else if (typeof t === "string") void copyText(t, say);
     else say(t.say);
   };

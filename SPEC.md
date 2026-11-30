@@ -284,30 +284,51 @@ The UI has a fixed **frame** and one **main view** at a time.
 
 ### 4.1 Frame
 
-- **Header**: project name, mode and revisions, tiers, a global search
-  box, a switch between views (Docs / Source; a view the page has none
-  of is shown muted, D-298), "Copy location" (§5.7) and a Shortcuts
-  button (§5.3).
-  - Revisions, diff mode only (D-335): the `--diff` text
-    (`main..feature`), then each side's label and short hash (7 hex),
-    with a copy button for the full hash (§5.7). For `...` base is
-    "merge base", with "(1 of N)" when there are several. A working
-    tree head is "head: working tree", with no hash. Side pages also
-    show the current side ("Viewing: head"). Browse mode shows none of
-    this. Long labels are cut, the full text in a tip.
-  - Changed files outside ROOT, diff mode only (D-338): "3 outside
-    ROOT" ("100+" when the count was cut), a link to Home, with the
-    first 10 paths in a tip. Hidden when there are none or the count
-    isn't known (working tree).
-  - "View on base" / "View on head", diff mode only, after the view
-    switch (§5.1, D-349). On every docs, source, Markdown, refs and
-    text search page, a view's own not-found page too (the URL may be
-    on the other side); not on the diff page (its toolbar has "Other
-    side"), Home or the top-level not-found page. A link to the other
-    side's page; a plain
-    click (or `b`) goes to the same place there. When the location is
-    only on this side it is disabled but still focusable, with the
-    reason in a tip and said when used ("Only on head.").
+- **Header** (D-363): fixed slots, so a control sits at the same place
+  on every page (for a given session mode and window width). A control
+  that doesn't apply on a page is off (muted, still focusable, the
+  reason in a tip and said on use), never removed. The view switch
+  keeps D-298's muted items instead. Left to right:
+  - The sidebar button: hides or shows the sidebar (`t`). Saved as a
+    preference (`sidebarHidden`). With the sidebar hidden, main takes
+    the whole width.
+  - The project name (hidden below 80rem).
+  - The view switch, Docs / Source, and Diff in diff mode (D-298). On
+    every page; a view the page doesn't have is muted and read as
+    "(not available)".
+  - Revisions, diff mode only (D-335): a button with the `--diff` text
+    as typed (`main..feature`; with the working tree as head
+    `HEAD..worktree`), cut when long. It opens a popover with the
+    full text, each side's label and full hash with a copy button
+    (§5.7; for `...` base is "merge base of a and b", with "(1 of N)"
+    when there are several; a working tree head has no hash) and the
+    changed files outside ROOT (D-338): "3 files changed outside
+    ROOT." ("100+" when the count was cut), a link to Home, then the
+    first 10 paths. When there are some, a dot on the button says so
+    (also the button's description). Esc, a press outside, the button,
+    a new window width or the outside link close it.
+  - The base / head group, diff mode only (§5.1, D-349): the page's side is
+    marked current; the other one goes to the same place on that side
+    (like `b`), or is off with the reason when the location is only on
+    this side ("Only on head."). Home and the top-level not-found page:
+    both off ("No other side for this page."). The diff page: both off
+    ("This page shows both sides: use Other side.").
+  - The global search box.
+  - Status lines (indexing, preference saves, key messages): one line,
+    cut, taking the room left (at least 6rem).
+  - At the right: Reload (browse mode and `--diff REV`, §5.2), "Copy
+    location" (§5.7; "Copy" below 80rem; off where there is no
+    location: "No location here.") and a ⋯ menu named Settings (D-364): the theme (§5.5), the
+    single-key shortcuts switch and "Keyboard shortcuts" (the `?`
+    overlay, §5.3).
+
+  One row from 64rem up, two rows from 48 to 64rem (status lines and
+  the right group on the second), more rows below. Keys are not in
+  labels: a control's tip says "Key: r" ("Keys: g then r" for a
+  sequence), with `aria-keyshortcuts` for one-key bindings, only while
+  single-key shortcuts are on (D-365). The connection notices
+  (reconnecting, session ended, one stream per tab) are at the top of
+  the main view, in full, not in the header.
 - **Sidebar**: the module tree, grouped by package and component. In diff
   mode every module carries a change marker (added / removed / modified /
   renamed, and "settings changed" for its parse settings or role; from
@@ -522,7 +543,7 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
   Next change buttons. The gutter has room for the sign from the start.
   Too slow or not text: no markers, with a note. The button stays
   enabled on an unchanged file and says "No changes in this file."
-- In diff mode `b` (and the header's "View on base / head") opens the
+- In diff mode `b` (and the header's base / head group) opens the
   same code on the other side, the line mapped through the diff (§5.1,
   D-349).
 
@@ -748,7 +769,8 @@ In diff mode every location belongs to a side. Following a link never
 switches sides silently. The header shows the current side, and a "view
 on other side" action is available wherever the location exists on both.
 
-The action is the header's "View on base / head" item and `b` (D-349).
+The action is the header's base / head group (the other side's item)
+and `b` (D-349, D-363).
 Back returns to where it was used. Per view:
 - **Source**: the same file (a renamed one: its other path), at the
   same code. An unchanged file keeps the line, with no diff fetch.
@@ -783,7 +805,7 @@ side there is no file watching. Instead:
 - After a reload, the current location is preserved by *(module,
   declaration)* when possible. If it no longer exists, the user lands at the
   nearest enclosing module with a notice (no module left: Home).
-- Client (D-354): the Reload button is first in the header controls, only
+- Client (D-354): the Reload button is first in the header's right group, only
   in browse mode and with `--diff REV` (`r`, §5.3). While it waits it is
   aria-disabled and says "Reloading…"; errors: "Couldn't list the files.
   See the terminal." (500), "The server can't reload now. See the
@@ -815,13 +837,13 @@ Every action is reachable by keyboard; a `?` overlay lists the bindings.
 The style is single-key and GitHub/Gmail-like (D-21). Bindings are fixed in
 v1 and work only when no text input has focus. For WCAG 2.1 SC 2.1.4, one
 setting, **"single-key shortcuts: on/off"** (default on, toggle in the `?`
-overlay and the user config), turns them all off (D-45). Every action
+overlay, the header's ⋯ menu and the user config), turns them all off (D-45). Every action
 also has a UI control, so nothing is lost with shortcuts off. Keys match
 the character typed (`event.key`), so Shift is fine where a layout needs
 it for `?`, `/`, `1`, `2`, `3`; with Ctrl, Alt or Meta held no shortcut fires.
-`g d` and `g r` are sequences: the second key within 1 second. A
-"Shortcuts" button in the header opens the overlay, also when shortcuts
-are off (D-297, D-298).
+`g d` and `g r` are sequences: the second key within 1 second. The
+header's ⋯ menu has "Keyboard shortcuts", which opens the overlay, also
+when shortcuts are off, and the on/off switch (D-297, D-364).
 
 | Key | Action |
 |-----|--------|
@@ -838,10 +860,11 @@ are off (D-297, D-298).
 | `u` | Toggle unified / side-by-side (diff view). Saves the preference; when the window is too narrow it flips the preference and says so (D-345) |
 | `b` | View on the other side (base/head), at the same place (§5.1, D-349). Diff mode only |
 | `r` | Reload (§5.2, D-354): the Reload button in the header. Browse mode and `--diff REV` |
+| `t` | Hide or show the sidebar: the sidebar button in the header (D-363) |
 | `a` | Ask the LLM about the focus/selection |
 | `y` | Copy the focused item's primary identifier (§5.7) |
 | `Esc` | Close the hover card if one shows; else close the overlay/panel; clear the selection |
-| `?` | Show the keyboard help |
+| `?` | Show the keyboard help (also "Keyboard shortcuts" in the header's ⋯ menu) |
 
 In the source view, ←/→ move between the links of the line and ↑/↓
 keep the column (D-284).
@@ -900,8 +923,8 @@ link in the grid, `1`/`2` (D-342).
   instances) in the tool's own clean style. It is not a copy of Haddock's
   CSS (D-22).
 - **Light and dark** themes, following the OS by default, with a manual
-  override: a System/Light/Dark control in the header, remembered across
-  sessions (D-203). No custom theming. Tokens use CSS `light-dark()`:
+  override: System / Light / Dark in the header's ⋯ menu, remembered
+  across sessions (D-203, D-364). No custom theming. Tokens use CSS `light-dark()`:
   Chromium 123, Firefox 140 or Safari 17.5 at minimum (Firefox 140 for
   the CSS Custom Highlight API, D-288).
 - Docs declarations: short actions at the bottom of each item, `+`/`−`
@@ -1009,7 +1032,8 @@ link in the grid, `1`/`2` (D-342).
   - LLM messages, both questions and answers (copied as raw Markdown);
   - each code block inside an LLM answer.
 - **Copy current location**, in the header, copies `path:line` (or
-  `path:12-15` for a selection) on the current side (D-299).
+  `path:12-15` for a selection) on the current side (D-299). Always
+  there; off on pages with no location (D-363).
 - The `y` key copies the focused item's primary identifier.
 - Every copy gives brief visual feedback ("Copied" and the copied text,
   cut in the middle when long, D-301), and the same message is announced
@@ -1274,7 +1298,8 @@ as not configured (§8), with the reason.
   the same XDG path, defaulting to `~/.config`). It holds the LLM provider,
   endpoint, model, key source, the deny-list and UI defaults (`[ui]`:
   `theme`, `exported-only`, `sidebar`, `single-key-shortcuts`,
-  `changed-only`, `diff-layout`; D-199, D-297, D-336, D-345). A bad file is never fatal:
+  `changed-only`, `diff-layout`, `sidebar-hidden`; D-199, D-297, D-336,
+  D-345, D-363). A bad file is never fatal:
   each problem is a warning on stderr with line and column.
 - Highlighting rules for other languages are next to it, in
   `highlight/*.toml` (§5.6, D-330). They are read once at start, in name
@@ -1284,9 +1309,9 @@ as not configured (§8), with the reason.
   same extension, the first one keeps it. Other files in the dir are not
   read. The tool never writes there.
 - UI choices made in the page and "remembered across sessions" (theme
-  override, diff layout, "exported only", single-key shortcuts, "changed
-  only") are stored
-  by the tool in `$XDG_STATE_HOME/haskell-reviewer/ui.json` (D-68, D-200;
+  override, diff layout, "exported only", single-key shortcuts,
+  "changed only", sidebar hidden) are stored by the tool in
+  `$XDG_STATE_HOME/haskell-reviewer/ui.json` (D-68, D-200;
   default `~/.local/state`), written atomically. They take precedence over
   the config's UI defaults. The tool never rewrites `config.toml`. With no
   usable `HOME` (D-201), they last only for the run. The tool works without

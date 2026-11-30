@@ -63,6 +63,7 @@ has one table:
   single-key-shortcuts = true
   changed-only = false    # diff mode: only changed entries in the sidebar
   diff-layout = "unified" # unified or split (side by side)
+  sidebar-hidden = false  # hide the sidebar
 
 These are defaults: what the user picks in the page (ui.json) wins.
 
@@ -114,7 +115,9 @@ data UiDefaults = UiDefaults
     -- | Diff mode: the sidebar shows only changed entries. D-336.
     changedOnly :: !Bool,
     -- | Diff view layout. D-345.
-    diffLayout :: !DiffLayout
+    diffLayout :: !DiffLayout,
+    -- | The sidebar is hidden. D-363.
+    sidebarHidden :: !Bool
   }
   deriving (Eq, Show)
 
@@ -143,7 +146,8 @@ builtinDefaults =
       sidebar = SidebarAuto,
       singleKeyShortcuts = True,
       changedOnly = False,
-      diffLayout = LayoutUnified
+      diffLayout = LayoutUnified,
+      sidebarHidden = False
     }
 
 -- | The defaults from a config file, and its problems. See Note
@@ -257,6 +261,7 @@ uiKey acc@(d, ws) key (keyPos, value) = case key of
   "changed-only" -> bool (\b -> d {changedOnly = b})
   "diff-layout" ->
     enum diffLayoutFromName "unified or split" (\l -> d {diffLayout = l})
+  "sidebar-hidden" -> bool (\b -> d {sidebarHidden = b})
   _ -> case value of
     Table' _ _ -> warn acc keyPos ("unknown table [ui." <> key <> "]")
     _ -> warn acc keyPos ("unknown key " <> quoted ("ui." <> key))

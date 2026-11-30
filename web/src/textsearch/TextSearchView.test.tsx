@@ -53,9 +53,9 @@ describe("TextSearchView", () => {
     expect(a.getAttribute("href")).toBe("/tok/src/tree/app/Main.hs#L1");
     expect(a.textContent).toBe("Line 1 module Main (main) where");
     expect(a.querySelector("mark")?.textContent).toBe("main");
-    expect(main.querySelector("[role=status]")?.textContent).toBe(
-      "7 matching lines in 5 files.",
-    );
+    expect(
+      main.querySelector("[role=status]:not(.connection-notices)")?.textContent,
+    ).toBe("7 matching lines in 5 files.");
   });
 
   it("capped and stopped", async () => {
@@ -72,7 +72,9 @@ describe("TextSearchView", () => {
     expect(main.textContent).toContain(
       "Search stopped after 1 s: results are incomplete.",
     );
-    expect(main.querySelector("[role=status]")?.textContent).toBe(
+    expect(
+      main.querySelector("[role=status]:not(.connection-notices)")?.textContent,
+    ).toBe(
       "Showing the first 7 of 4,145 matching lines. " +
         "Search stopped after 1 s: results are incomplete.",
     );
@@ -83,9 +85,9 @@ describe("TextSearchView", () => {
     await vi.waitFor(() =>
       expect(main.textContent).toContain("Couldn't search."),
     );
-    expect(main.querySelector("[role=status]")?.textContent).toBe(
-      "Couldn't search.",
-    );
+    expect(
+      main.querySelector("[role=status]:not(.connection-notices)")?.textContent,
+    ).toBe("Couldn't search.");
   });
 
   it("no q: not found", async () => {
@@ -201,9 +203,9 @@ describe("TextSearchView, real navigation", () => {
         "Text too long: at most 128 characters.",
       ),
     );
-    expect(main.querySelector("[role=status]")?.textContent).toBe(
-      "Text too long: at most 128 characters.",
-    );
+    expect(
+      main.querySelector("[role=status]:not(.connection-notices)")?.textContent,
+    ).toBe("Text too long: at most 128 characters.");
     expect(
       fetchMock.mock.calls.filter(
         (c) => typeof c[0] === "string" && c[0].includes("text-search"),
