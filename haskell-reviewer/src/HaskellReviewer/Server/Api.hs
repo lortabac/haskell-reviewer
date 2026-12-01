@@ -80,7 +80,7 @@ import HaskellReviewer.Core.SourceLinks (LinksInput, linksInput, pageLinks, sour
 import HaskellReviewer.Effects.FileSystem (ListError, ReadError (..), missingReason)
 import HaskellReviewer.Effects.Log (Logger, logInfo)
 import HaskellReviewer.Effects.Parser (markdownGuarded)
-import HaskellReviewer.Effects.Source (EntrySource, sharedBlob)
+import HaskellReviewer.Effects.Source (EntrySource (..), sharedBlob)
 import HaskellReviewer.Server.Security (methodNotAllowed, notFound)
 import HaskellReviewer.Server.Wire
   ( encodeFileList,
@@ -358,7 +358,8 @@ moduleApp api side segs req respond
           Just (i, m) -> case m.source of
             HaskellSource f -> do
               awaitImports snap.resolver importWait i
-              fromIndex snap i f.path
+              whenThere api snap f.path (respond (missing snap)) respond $
+                fromIndex snap i f.path
             GeneratedSource f -> answer snap i (Just f.path) (GeneratedModule f.tool)
             PreprocessedSource f ->
               answer snap i (Just f.path) (PreprocessedModule f.tool)
@@ -456,7 +457,8 @@ sourceApp api side segs req respond
       Just i -> case (.source) <$> findModule snap.modules i of
         Just (HaskellSource _) -> do
           awaitImports snap.resolver importWait i
-          fromIndex snap path i
+          whenThere api snap path (respond (missing snap)) respond $
+            fromIndex snap path i
         _ -> view snap (plain snap path (Just i))
     fromIndex snap path i =
       awaitModule snap.index i >>= \case
@@ -515,6 +517,23 @@ withMarkdown api snap path gone respond k =
     GotNotLocal -> k MarkdownNotLocal
   where
     env = MarkdownEnv {path = path, exists = (`Map.member` snap.files.entries)}
+
+-- | Run the last action if the file is still there. The index keeps a
+-- module's parse, so without this a file deleted after indexing still
+-- gets a 200 (B-2). We read it again, as api/file does, so both routes
+-- agree. Gone: the first action. A read error: its 500. A commit can't
+-- change, so it isn't read.
+whenThere ::
+  FilesApi ->
+  Snapshot ->
+  RelPath ->
+  IO ResponseReceived ->
+  (Response -> IO ResponseReceived) ->
+  IO ResponseReceived ->
+  IO ResponseReceived
+whenThere api snap path gone respond k = case snap.source of
+  CommitEntries _ -> k
+  _ -> withText api snap path gone respond (const k)
 
 -- | What 'withText' read.
 data TextRead = GotText Text | GotNotText | GotNotLocal

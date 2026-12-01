@@ -140,6 +140,11 @@ the re-check note).
 - why it matters: the source view takes its text from `api/file` and its
   runs from `api/source` (§11.6.2). Here it gets runs and a 404 for the
   text: a source page that cannot render, instead of a "not found" notice.
+- Fixed: the index keeps the parse, so both routes served it. Now they
+  read the file again before answering from the index (`whenThere` in
+  `Server/Api.hs`), as `api/file` does. Gone: the 404 JSON. Unreadable
+  (`chmod 000`): 500 `cannot read file`, as D-265 says. Commit sides
+  aren't read again: a commit can't change.
 
 ## B-3. Code inside Haddock comments is not highlighted
 

@@ -268,6 +268,11 @@ routeTests =
       let link = Link LinkInfo {target = "x.hs", resolved = Nothing}
       became <- getApi sourceApi {readEntry = \_ _ _ -> pure (Right link)} path
       became.status @?= 404,
+    testCase "a file gone after indexing: 404 JSON, not the old parse (B-2)" $ do
+      -- Indexed with the file there; the route reads it gone.
+      let api = (indexed sourceApi) {readEntry = \_ _ _ -> pure (Left ReadGone)}
+      r <- getApi api ["api", "source", "tree", "s", "src", "B.hs"]
+      (r.status, r.body) @?= (404, fileNotFound),
     testCase "a blob not in the local repo: 200 not-local (D-343)" $ do
       let with = sourceApi {readEntry = \_ _ _ -> pure (Left missingBlob)}
       -- A module (through its slot) and Markdown.
