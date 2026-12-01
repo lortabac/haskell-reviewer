@@ -106,7 +106,7 @@ a declaration id ('renderDeclId').
 - an unknown ref;
 - no source to parse (generated, no source);
 - the parse gave no module (text only, not text, too large);
-- the module's file is gone.
+- the module's file is gone (read again before the wait, B-2).
 
 The same with "decl": a name the module doesn't declare (instances
 have none).
