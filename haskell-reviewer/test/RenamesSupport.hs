@@ -85,7 +85,7 @@ caseEntries c = Pair {head = side c.head, base = side c.base}
       IFile x b -> File x (blob b)
       ISymlink b -> Symlink (blob b)
       ISubmodule h -> Submodule (ObjectId h)
-    blob b = Blob {oid = Just (blobId Sha1 b), size = Just (BS.length b)}
+    blob b = Blob {oid = Just (blobId Sha1 b), size = Just (BS.length b), statDirty = False}
 
 -- | Every file's span table.
 caseContents :: Case -> Pair (Map RelPath Spans)
@@ -414,7 +414,7 @@ repoSides dir prefix baseRev headRev = do
           path <- either (Left . show) Right (parseRelPath p)
           let oid = ObjectId (Text.Encoding.decodeLatin1 o)
               size = fst <$> Char8.readInt s
-              blob = Blob {oid = Just oid, size = size}
+              blob = Blob {oid = Just oid, size = size, statDirty = False}
           entry <- case m of
             "100644" -> Right (File NotExecutable blob)
             "100755" -> Right (File Executable blob)

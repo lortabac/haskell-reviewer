@@ -480,7 +480,7 @@ mainRepo t dir = do
     readP "new.hs" >>= (@?= Right (TextContent "module New where\n"))
     -- For pairing: kinds, exec bits from disk, blobs from work.
     let entry p = Map.lookup (rel p) wt.diffEntries
-    entry "mode.sh" @?= Just (File Executable (pairingBlob wt "mode.sh"))
+    entry "mode.sh" @?= Just (File Executable (sizeDirtyBlob wt "mode.sh"))
     entry "plain.hs" @?= Just (File NotExecutable (pairingBlob wt "plain.hs"))
     entry "new.hs" @?= Just (File NotExecutable (pairingBlob wt "new.hs"))
     entry "link" @?= Just (Symlink (pairingBlob wt "link"))
@@ -514,7 +514,14 @@ mainRepo t dir = do
 
 -- | A path's blob in the work map, as pairing sees it.
 pairingBlob :: WorkTreeFiles -> String -> Blob
-pairingBlob wt p = Blob {oid = oid, size = Nothing}
+pairingBlob wt p = Blob {oid = workOid wt p, size = Nothing, statDirty = False}
+
+-- | The same, for a file dirty by stat.
+sizeDirtyBlob :: WorkTreeFiles -> String -> Blob
+sizeDirtyBlob wt p = (pairingBlob wt p) {statDirty = True}
+
+workOid :: WorkTreeFiles -> String -> Maybe ObjectId
+workOid wt p = oid
   where
     oid = case Map.lookup (rel p) wt.work of
       Just (FromIndex o) -> Just o
@@ -565,8 +572,23 @@ litRepo t dir =
     states wt [("plain.hs", "clean"), ("sz.e", "dirty")]
     forM_ ["set.txt", "u.dat", "i.c", "f.u", "x.fu"] $ \p ->
       fmap blobOf (Map.lookup (rel p) wt.work) @?= Just Nothing
+    -- sz.e hashes to the index blob, but its size changed: pairing
+    -- against the index must still say modified (D-318).
+    szBlob <- filter (/= '\n') <$> gitOut (dir </> "lit") ["rev-parse", ":sz.e"]
+    fmap blobOf (Map.lookup (rel "sz.e") wt.work)
+      @?= Just (Just (ObjectId (Text.pack szBlob)))
+    -- The index side: .gitattributes is untracked.
+    let index = Map.map notDirty (Map.delete (rel ".gitattributes") wt.diffEntries)
+        sides = Pair {head = wt.diffEntries, base = index}
+        pairing = Renames.pairFiles Renames.defaultSettings sides (Pair Map.empty Map.empty)
+    [m.path | Renames.Modified m <- pairing.changes]
+      @?= map rel ["f.u", "i.c", "set.txt", "sz.e", "u.dat", "x.fu"]
     crossCheck (dir </> "lit") "" wt []
   where
+    notDirty = \case
+      File x b -> File x b {statDirty = False}
+      Symlink b -> Symlink b {statDirty = False}
+      other -> other
     blobOf = \case
       FromDisk d -> d.blob
       FromIndex o -> Just o
@@ -586,8 +608,10 @@ fmRepo t dir =
   listed (t </> "home") (dir </> "fm") $ \wt _ -> do
     states wt [("x.sh", "clean"), ("y.sh", "dirty")]
     -- The index's exec bit, clean or not.
-    forM_ ["x.sh", "y.sh"] $ \p ->
-      Map.lookup (rel p) wt.diffEntries @?= Just (File NotExecutable (pairingBlob wt p))
+    Map.lookup (rel "x.sh") wt.diffEntries
+      @?= Just (File NotExecutable (pairingBlob wt "x.sh"))
+    Map.lookup (rel "y.sh") wt.diffEntries
+      @?= Just (File NotExecutable (sizeDirtyBlob wt "y.sh"))
     crossCheck (dir </> "fm") "" wt []
 
 -- | si/: a split index. Only b.hs is hashed: the others are clean by

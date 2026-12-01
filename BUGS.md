@@ -99,6 +99,10 @@ the re-check note).
   git here gives a listed file whose diff is all equal lines, which is what
   B-4 complains about. So B-1 and B-4 are one decision: list what
   `git status` lists, or list what differs in content.
+- Fixed: we follow git, as §11.4.1 and D-318 say. A working-tree blob
+  dirty by stat carries `statDirty`, and `samePathChange` says modified
+  for it even with the same id. The repro now lists `p.hs` as modified.
+  B-4 is still open.
 
 ## B-2. A file that disappears between listing and read: 404 on one route, 200 on two
 

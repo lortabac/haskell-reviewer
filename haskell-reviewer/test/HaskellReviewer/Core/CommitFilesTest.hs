@@ -106,7 +106,7 @@ tests =
                   blob "gone" SizeMissing,
                   blob "later" SizeNotListed
                 ]
-            sized o n = Blob {oid = Just (oid o), size = n}
+            sized o n = Blob {oid = Just (oid o), size = n, statDirty = False}
         cf.entries
           @?= Map.fromList
             [ (rel "a.hs", File NotExecutable (sized 'a' (Just 10))),

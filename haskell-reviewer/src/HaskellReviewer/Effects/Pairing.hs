@@ -114,13 +114,13 @@ pairListed settings sides = case traverse (entriesOf . (.source)) sides of
           Nothing -> pure (es, used)
           Just bytes -> do
             let n = BS.length bytes
-                blob = Blob {oid = Just (blobId w.format bytes), size = Just n}
+                blob b = b {oid = Just (blobId w.format bytes), size = Just n}
             e' <- evaluate (withBlob blob e)
             pure (Map.insert p e' es, used + n)
       _ -> pure (es, used)
-    withBlob blob = \case
-      File x _ -> File x blob
-      Symlink _ -> Symlink blob
+    withBlob f = \case
+      File x b -> File x (f b)
+      Symlink b -> Symlink (f b)
       Submodule c -> Submodule c
     spansOf :: EntrySource -> Map RelPath DiffEntry -> [RelPath] -> IO (Map RelPath Spans)
     spansOf source entries paths =

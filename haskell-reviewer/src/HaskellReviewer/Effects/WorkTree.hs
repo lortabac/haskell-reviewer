@@ -457,11 +457,15 @@ finish cfg c attrs hashed outside =
   where
     list = c.list {entries = Map.union diskKinds c.list.entries}
     diffEntry p wf =
-      let blob = Blob {oid = workBlob wf, size = Nothing}
+      let blob = Blob {oid = workBlob wf, size = Nothing, statDirty = dirtyByStat p}
        in case Map.lookup p list.entries of
             Just EntrySymlink -> Just (Symlink blob)
             Just EntryFile -> Just (File (execAt p wf) blob)
             _ -> Nothing
+    -- A size change is dirty even with the index's id (D-318).
+    dirtyByStat p = case Map.lookup p c.tracked of
+      Just ch -> ch.verdict == Modified
+      Nothing -> False
     workBlob = \case
       FromIndex o -> Just o
       FromDisk d -> d.blob
