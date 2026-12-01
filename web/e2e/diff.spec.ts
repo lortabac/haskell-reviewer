@@ -248,30 +248,28 @@ test("320 px: no sideways scroll, gap buttons fit", async ({
 });
 
 // Files whose sides have text (or a symlink's target): the texts must
-// fit the runs (the guard fails on the warning otherwise).
-for (const [path, rows] of [
-  ["crlf.txt", "1"],
-  ["bom.txt", "1"],
-  ["link", "2"],
-  ["kind.txt", "2"],
-  ["added.txt", "1"],
-  ["removed.txt", "1"],
-  ["ws.txt", "2"],
-  ["src/Util.hs", "1"],
-] as const) {
-  test(`texts fit the runs: ${path}`, async ({
-    page,
-    startServer,
-    diffviewProject,
-  }) => {
-    const server = await start(startServer, diffviewProject.root);
+// fit the runs (the guard fails on the warning otherwise). One test per
+// group: a server and its index cost more than the pages (D-374).
+test("texts fit the runs", async ({ page, startServer, diffviewProject }) => {
+  test.setTimeout(120_000);
+  const server = await start(startServer, diffviewProject.root);
+  for (const [path, rows] of [
+    ["crlf.txt", "1"],
+    ["bom.txt", "1"],
+    ["link", "2"],
+    ["kind.txt", "2"],
+    ["added.txt", "1"],
+    ["removed.txt", "1"],
+    ["ws.txt", "2"],
+    ["src/Util.hs", "1"],
+  ] as const) {
     const g = await open(page, server, path);
-    await expect(g).toHaveAttribute("aria-rowcount", rows);
-    await expect(page.locator("main")).not.toContainText(
+    await expect(g, path).toHaveAttribute("aria-rowcount", rows);
+    await expect(page.locator("main"), path).not.toContainText(
       "Couldn't show this diff.",
     );
-  });
-}
+  }
+});
 
 test("browse mode: not in diff mode", async ({ page, server }) => {
   await page.goto(server.base + "diff/src/Main.hs");
@@ -280,26 +278,27 @@ test("browse mode: not in diff mode", async ({ page, server }) => {
 
 // The notes (D-342). Pages with no lines have no grid: wait for the
 // note itself.
-for (const [path, note] of [
-  ["data.bin", "Binary file changed (3 bytes → 4 bytes)."],
-  [
-    "huge.txt",
-    "Too large to diff (head: 1,200,000 bytes; the limit is 1 MiB).",
-  ],
-  ["sub", "Subproject commit 1111111 → 2222222."],
-  ["link", "Symbolic link: the lines are its target."],
-  ["kind.txt", "Changed from a file to a symbolic link."],
-  ["crlf.txt", "Line endings changed on 2 lines; not shown as changes."],
-  ["bom.txt", "Byte order mark added."],
-  ["src/Util.hs", "No changes in this file."],
-  ["ws.txt?ws=ignore", "No changes when whitespace is ignored."],
-] as const) {
-  test(`note: ${path}`, async ({ page, startServer, diffviewProject }) => {
-    const server = await start(startServer, diffviewProject.root);
+test("the notes", async ({ page, startServer, diffviewProject }) => {
+  test.setTimeout(120_000);
+  const server = await start(startServer, diffviewProject.root);
+  for (const [path, note] of [
+    ["data.bin", "Binary file changed (3 bytes → 4 bytes)."],
+    [
+      "huge.txt",
+      "Too large to diff (head: 1,200,000 bytes; the limit is 1 MiB).",
+    ],
+    ["sub", "Subproject commit 1111111 → 2222222."],
+    ["link", "Symbolic link: the lines are its target."],
+    ["kind.txt", "Changed from a file to a symbolic link."],
+    ["crlf.txt", "Line endings changed on 2 lines; not shown as changes."],
+    ["bom.txt", "Byte order mark added."],
+    ["src/Util.hs", "No changes in this file."],
+    ["ws.txt?ws=ignore", "No changes when whitespace is ignored."],
+  ] as const) {
     await page.goto(server.base + "diff/" + path);
-    await expect(page.locator("main .file-note")).toHaveText([note]);
-  });
-}
+    await expect(page.locator("main .file-note"), path).toHaveText([note]);
+  }
+});
 
 test("edits.sh --diff HEAD: the filtered note", async ({
   page,

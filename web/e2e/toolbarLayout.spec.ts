@@ -32,13 +32,15 @@ async function open(
   rest: string,
   width: number,
   wide: boolean,
-): Promise<void> {
+): Promise<number> {
   await page.setViewportSize({ width, height: 900 });
   await page.goto(server.base + rest);
   await expect(page.locator("main h1")).toBeVisible();
   await settle(page);
   await page.evaluate(() => document.fonts.ready);
-  if (wide) await widen(page, "body");
+  // The letter-spacing widen() had to add: 0 when the page's font is
+  // already that wide.
+  return wide ? await widen(page, "body") : 0;
 }
 
 // One row: every button's top within 2 px of the first's.
@@ -92,7 +94,10 @@ for (const wide of [false, true]) {
     for (const width of widths) {
       for (const [rest, name, n] of pages) {
         const what = `${name} ${width}px${font}`;
-        await open(page, server, rest, width, wide);
+        const ls = await open(page, server, rest, width, wide);
+        // The CI runners' font is already that wide, so this run would
+        // repeat the one without it. Skips the whole test.
+        test.skip(wide && ls < 0.05, "the page's font is already that wide");
         const row = rowOne(page);
         await expect(row).toHaveCount(n);
         const bs = await boxes(row);
@@ -132,7 +137,8 @@ for (const wide of [false, true]) {
         "src/head/data.bin",
         "diff/data.bin",
       ]) {
-        await open(page, server, rest, width, wide);
+        const ls = await open(page, server, rest, width, wide);
+        test.skip(wide && ls < 0.05, "the page's font is already that wide");
         await stepsBeside(page, `${rest} ${width}px${font}`);
         await noSideways(page);
       }

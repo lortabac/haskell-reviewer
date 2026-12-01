@@ -97,22 +97,25 @@ function squeeze(page: Page, px: number): Promise<void> {
 }
 
 // sidebar: false when hidden (nothing to settle then). wide: the wide
-// font above.
+// font above. Returns the letter-spacing widen() had to add: 0 when the
+// page's font is already that wide.
 async function open(
   page: Page,
   server: Server,
   rest: string,
   sidebar = true,
   wide = false,
-): Promise<void> {
+): Promise<number> {
   await page.goto(server.base + rest);
   await expect(page.locator("#main h1").first()).toBeVisible();
+  let ls = 0;
   if (wide) {
     await page.evaluate(() => document.fonts.ready);
-    const ls = await widen(page);
+    ls = await widen(page);
     if (process.env.HEADER_DUMP) console.log(`letter-spacing ${ls}px`);
   }
   if (sidebar) await settle(page);
+  return ls;
 }
 
 // long: a diff session with a long --diff text.
@@ -171,7 +174,11 @@ async function checkMode(page: Page, server: Server, mode: Mode, wide = false) {
     open(page, server, rest, sidebar, wide);
   for (const width of wide ? [1024, 768] : widths) {
     await page.setViewportSize({ width, height: 900 });
-    await go("");
+    const ls = await go("");
+    // The CI runners' font is already that wide (support/wideFont.ts
+    // adds nothing), so this run would repeat the one without it. It
+    // skips the whole test, not this iteration.
+    test.skip(wide && ls < 0.05, "the page's font is already that wide");
     const home = await layout(page);
     const where = (p: string) =>
       `${mode}${wide ? " wide" : ""} ${width}px ${p}`;

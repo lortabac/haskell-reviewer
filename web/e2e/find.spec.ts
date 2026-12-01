@@ -152,11 +152,13 @@ test("the current hit has an outline box on it, none on the others", async ({
   await expect(boxes).toHaveCount(0);
 });
 
-for (const height of [600, 800]) {
-  test(`1280x${height}: opening the bar doesn't make the page taller`, async ({
-    page,
-    server,
-  }) => {
+// Both heights in one test: a second server would cost more than the
+// second page (D-374).
+test("1280x600 and 1280x800: opening the bar doesn't make the page taller", async ({
+  page,
+  server,
+}) => {
+  for (const height of [600, 800]) {
     // Fonts differ between machines, so the page may already scroll a
     // bit: compare closed and open, not the page with the window.
     await page.setViewportSize({ width: 1280, height });
@@ -168,13 +170,13 @@ for (const height of [600, 800]) {
     const before = (await toolbar.boundingBox())?.height ?? 0;
     await find(page, "l");
     await expect(live(page)).toHaveText("Match 1 of 20000, line 1");
-    expect(await pageHeight()).toBeLessThanOrEqual(closed);
+    expect(await pageHeight(), `1280x${height}`).toBeLessThanOrEqual(closed);
     // The bar is a row of its own (D-366); the code box gives up the
     // room.
     const after = (await toolbar.boundingBox())?.height ?? 0;
-    expect(after).toBeGreaterThan(before + 10);
-  });
-}
+    expect(after, `1280x${height}`).toBeGreaterThan(before + 10);
+  }
+});
 
 test("CRLF and a lone CR; a hit far right is brought in view", async ({
   page,

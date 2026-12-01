@@ -5,10 +5,68 @@ on:
     branches: [master]
   pull_request:
 
+# A new push to the same PR cancels the runs it makes obsolete: fewer
+# jobs queued, so the scarce macOS runners are less often the ones
+# that get dropped.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Which jobs a change needs (D-374). A PR that only touches docs runs
+  # none of them, and a skipped job counts as a pass for the required
+  # checks. Pushes to master run everything.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      haskell: ${{ steps.diff.outputs.haskell }}
+      web: ${{ steps.diff.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The base commit, to diff against.
+          fetch-depth: 0
+
+      - name: Which files changed
+        id: diff
+        shell: bash
+        run: |
+          # Empty on a push: everything runs.
+          base='${{ github.event.pull_request.base.sha }}'
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}"; then
+            echo "no pull request to narrow down: everything runs"
+            echo "haskell=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # --no-renames: the old path is listed too, so a file moved out
+          # of haskell-reviewer/ still sets haskell.
+          files=$(git diff --name-only --no-renames "$base" HEAD)
+          echo "$files"
+
+          # web/dist is compiled into the binary (Note [Embedded
+          # bundle]), so the Haskell jobs need it too.
+          if grep -qE '^(haskell-reviewer|bench|fixtures|dev|highlight)/|^cabal\.project|^Makefile$|^\.gitattributes$|^web/dist/|^\.github/workflows/' <<< "$files"; then
+            echo "haskell=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "haskell=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^web/|^Makefile$|^\.gitattributes$|^\.github/workflows/' <<< "$files"; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
+
   haskell:
     name: ${{ matrix.os }} / GHC ${{ matrix.ghc }}
+    needs: changes
+    # Runs everything when the changes job itself failed: a broken
+    # `changes` must not leave the real jobs skipped and green.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.haskell == 'true') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -16,6 +74,10 @@ jobs:
         # files). Go back to macos-latest once the image is fixed.
         os: [ubuntu-latest, macos-15]
         ghc: ['9.10', '9.12', '9.14']
+        # macOS runners are scarce and slow, and most GHC-portability
+        # bugs show on Linux first: on PRs one macOS GHC is enough.
+        # Pushes to master run all six (D-374).
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-15","ghc":"9.10"},{"os":"macos-15","ghc":"9.12"}]') || fromJSON('[]') }}
 
     env:
       # A missing API fixture fails the golden tests instead of being
@@ -93,7 +155,10 @@ jobs:
 
   web:
     name: ${{ matrix.os }} / web
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web == 'true') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -149,12 +214,12 @@ jobs:
   # slow and scarce.
   e2e:
     name: ubuntu-latest / e2e
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.haskell == 'true' || needs.changes.outputs.web == 'true') }}
     runs-on: ubuntu-latest
     # No `needs: haskell`, so this job can't rely on that job's store
-    # cache being ready yet. When cabal.project.freeze changes (e.g.
-    # M1/T03a added ghc-lib-parser, alex, happy), this job may have to
-    # build those few packages cold too (~5-10 min). 30 min was already
-    # tight, so give it more room.
+    # cache being ready: when the haskell job is skipped (a web-only PR)
+    # nobody saves it, and a freeze change builds those packages cold.
     timeout-minutes: 45
 
     steps:
@@ -172,6 +237,8 @@ jobs:
         run: |
           printf 'package haskell-reviewer\n  ghc-options: -Werror\n' > cabal.project.local
 
+      # `all`, not `exe`: the key has to be the haskell job's, or the
+      # store cache misses. Only the exe is built below.
       - name: Plan
         run: cabal build all --dry-run
 
@@ -183,11 +250,13 @@ jobs:
           key: ubuntu-latest-ghc-${{ steps.setup.outputs.ghc-version }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
           restore-keys: ubuntu-latest-ghc-${{ steps.setup.outputs.ghc-version }}-
 
+      # The exe only (D-374): these tests never touch the test suite or
+      # the benchmark, and building them was a third of the job.
       - name: Build dependencies
-        run: cabal build all --only-dependencies
+        run: cabal build exe:haskell-reviewer --only-dependencies
 
       - name: Build
-        run: make build
+        run: make exe
 
       - name: Git version
         run: git --version
@@ -198,11 +267,26 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # Three browsers are ~300 MB of downloads on every run.
+      - name: Restore Playwright browsers
+        uses: actions/cache/restore@v6
+        id: playwright
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+
       - name: Install
         working-directory: web
         run: |
           npm ci
           npx playwright install --with-deps chromium firefox webkit
+
+      - name: Save Playwright browsers
+        if: steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
 
       - name: End-to-end tests
         run: make e2e

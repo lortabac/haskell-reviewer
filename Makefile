@@ -17,10 +17,15 @@ BENCH_RTS ?=
 # Any other bench flags, e.g. BENCH_ARGS="--steady-runs 1 --nav-idle 10".
 BENCH_ARGS ?=
 
-.PHONY: build test install freeze web e2e bench bench-smoke cpp-check resolve-check linediff-check cbor-json
+.PHONY: build exe test install freeze web e2e bench bench-smoke cpp-check resolve-check linediff-check cbor-json
 
 build:
 	$(CABAL) build all
+
+# The binary and the library it uses, nothing else. What `install` and
+# `e2e` need: the test suite and the benchmark are their own targets.
+exe:
+	$(CABAL) build exe:haskell-reviewer
 
 test:
 	$(CABAL) test all --test-show-details=direct
@@ -112,9 +117,10 @@ web:
 # Browser end-to-end tests (Playwright) against the built binary.
 # First time: `cd web && npm ci && npx playwright install chromium firefox
 # webkit`. They test web/dist as committed: run `make web` first if
-# web/src changed. Pass Playwright flags in E2E_ARGS, e.g.
+# web/src changed. Only the exe is built: the tests don't use the test
+# suite. Pass Playwright flags in E2E_ARGS, e.g.
 # make e2e E2E_ARGS='--project=chromium --grep-invert @slow'
-e2e: build
+e2e: exe
 	cd web && HASKELL_REVIEWER_EXE="$$($(CABAL) list-bin exe:haskell-reviewer)" \
 	    npx playwright test $(E2E_ARGS)
 
@@ -125,7 +131,7 @@ e2e: build
 # the user config. A file that is already there and differs is kept as
 # <name>.toml.bak first (.bak2, .bak3, ... if that one exists: no backup
 # is ever overwritten).
-install: build
+install: exe
 	install -d "$(BINDIR)"
 	install -m 0755 "$$($(CABAL) list-bin exe:haskell-reviewer)" "$(BINDIR)/haskell-reviewer"
 	install -d "$(CONFDIR)/highlight"
