@@ -57,6 +57,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import Data.Vector qualified as Vector
 import Data.Vector.Unboxed qualified as Unboxed
+import HaskellReviewer.Core.CodeColour (snippetPieces)
 import HaskellReviewer.Core.Highlight (Run (..))
 import HaskellReviewer.Core.Parser (lexSnippet)
 import HaskellReviewer.Core.RelPath
@@ -83,7 +84,7 @@ import HaskellReviewer.Core.RichText
     TaskItem (..),
     safeUrl,
   )
-import HaskellReviewer.Core.SourceText (sliceSpan, sourceLines, stripBom)
+import HaskellReviewer.Core.SourceText (stripBom)
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import HaskellReviewer.Core.Tokens (DisplayClass (..), Token (..), displayClass, tokenList)
 import Text.Parsec.Pos
@@ -612,27 +613,11 @@ listing info t =
         [] -> Nothing,
       pieces =
         if isHaskell info
-          then maybe plainPieces lexed (lexSnippet t)
+          then fromMaybe plainPieces (snippetPieces t)
           else plainPieces
     }
   where
     plainPieces = [Piece Nothing t]
-    src = sourceLines t
-    nLines = length (Text.splitOn "\n" t)
-    slice a b = sliceSpan src (Span (fst a) (snd a) (fst b) (snd b))
-    lexed ts =
-      let coloured = [(tk, d) | tk <- tokenList ts, Just d <- [displayClass tk.kind]]
-          go cur = \case
-            [] -> [Piece Nothing (slice cur (Line (fromIntegral nLines), Col maxBound))]
-            (tk, d) : rest ->
-              let s = (tk.span.startLine, tk.span.startCol)
-                  e = (tk.span.endLine, tk.span.endCol)
-               in Piece Nothing (slice cur s) : Piece (Just d) (slice s e) : go e rest
-       in merge (filter (\p -> not (Text.null p.text)) (go (Line 1, Col 1) coloured))
-    merge = \case
-      Piece Nothing a : Piece Nothing b : rest -> merge (Piece Nothing (a <> b) : rest)
-      p : rest -> p : merge rest
-      [] -> []
 
 inlines :: MarkdownEnv -> Ils -> [Inline]
 inlines env (Ils xs) = joinStrs (concatMap one (toList xs))
@@ -799,3 +784,4 @@ plainText = foldMap $ \case
   Strike is -> plainText is
   FileLink l -> maybe "" plainText l.label
   AnchorLink l -> maybe "" plainText l.label
+  Coloured _ t -> t

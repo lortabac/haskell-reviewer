@@ -429,6 +429,7 @@ kindsOfInlines = concatMap $ \case
   Strike _ -> []
   FileLink _ -> []
   AnchorLink _ -> []
+  Coloured _ _ -> []
 
 -- | Every name 'kinds' gives.
 allKinds :: [Text]

@@ -252,3 +252,4 @@ inlineRefs = concatMap $ \case
   Strike is -> inlineRefs is
   FileLink l -> foldMap inlineRefs l.label
   AnchorLink l -> foldMap inlineRefs l.label
+  Coloured _ _ -> []

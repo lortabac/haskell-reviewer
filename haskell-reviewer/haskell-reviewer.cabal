@@ -49,6 +49,7 @@ library
     HaskellReviewer.Core.CabalFile
     HaskellReviewer.Core.Changed
     HaskellReviewer.Core.Code
+    HaskellReviewer.Core.CodeColour
     HaskellReviewer.Core.CommitFiles
     HaskellReviewer.Core.Config
     HaskellReviewer.Core.Cpp
@@ -309,6 +310,7 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Core.LineDiffGoldenTest
     HaskellReviewer.Core.LineDiffOracleTest
     HaskellReviewer.Core.LineDiffTest
+    HaskellReviewer.Core.CodeColourTest
     HaskellReviewer.Core.MarkdownTest
     HaskellReviewer.Core.MarkdownUnlitTest
     HaskellReviewer.Core.MarkersTest

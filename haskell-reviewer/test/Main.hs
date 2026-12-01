@@ -49,6 +49,7 @@ import HaskellReviewer.Core.LineDiff (warmUpLineDiff)
 import HaskellReviewer.Core.LineDiffGoldenTest qualified
 import HaskellReviewer.Core.LineDiffOracleTest qualified
 import HaskellReviewer.Core.LineDiffTest qualified
+import HaskellReviewer.Core.CodeColourTest qualified
 import HaskellReviewer.Core.MarkdownTest qualified
 import HaskellReviewer.Core.MarkdownUnlitTest qualified
 import HaskellReviewer.Core.MarkersTest qualified
@@ -245,6 +246,7 @@ main = do
               after AllFinish "/LineDiff all/ && !/LineDiff timing/" $
                 HaskellReviewer.Core.LineDiffTest.timingTests
             ],
+        HaskellReviewer.Core.CodeColourTest.tests,
         HaskellReviewer.Core.MarkdownTest.tests,
         HaskellReviewer.Core.MarkersTest.tests,
         HaskellReviewer.Core.ModulesGoldenTest.tests,

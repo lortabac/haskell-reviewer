@@ -352,6 +352,34 @@ describe.each([false, true])("live: %s", (live) => {
   });
 });
 
+describe("Haddock code (B-3)", () => {
+  it("coloured tokens in a code block and in inline code", () => {
+    const root = show(
+      doc([
+        {
+          kind: "code",
+          inlines: [
+            { kind: "token", class: 2, text: "x" },
+            t(" = "),
+            { kind: "token", class: 1, text: "Circle" },
+          ],
+        },
+        para(t("a "), {
+          kind: "code",
+          inlines: [{ kind: "token", class: 1, text: "Int" }],
+        }),
+      ]),
+    );
+    const block = root.querySelector("pre code");
+    expect(block?.textContent).toBe("x = Circle");
+    expect([...(block?.children ?? [])].map((e) => e.className)).toEqual([
+      "hl-variable",
+      "hl-typeCon",
+    ]);
+    expect(root.querySelector("p code span")?.className).toBe("hl-typeCon");
+  });
+});
+
 describe("Markdown nodes", () => {
   beforeEach(() => {
     liveMode = false;

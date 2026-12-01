@@ -183,6 +183,10 @@ data Inline
     FileLink FileRef
   | -- | @#anchor@: a heading of the same page.
     AnchorLink AnchorRef
+  | -- | A piece of code in a colour. Made when the page is encoded, inside
+    -- 'Code' and 'CodeBlock' only (Note [Code in comments] in
+    -- "HaskellReviewer.Core.CodeColour").
+    Coloured DisplayClass Text
   deriving (Eq, Show)
 
 -- | A relative link in a Markdown file, resolved: the file exists.
@@ -312,6 +316,7 @@ forceInlines = each inline
       Strike is -> forceInlines is
       FileLink l -> maybe () (`seq` ()) l.fragment `seq` maybe () forceInlines l.label
       AnchorLink l -> maybe () forceInlines l.label
+      Coloured _ _ -> ()
 
 each :: (a -> ()) -> [a] -> ()
 each f = foldr (\x r -> f x `seq` r) ()
