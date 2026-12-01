@@ -2,7 +2,8 @@
 module HaskellReviewer.Core.CodeColourTest (tests) where
 
 import HaskellReviewer.Core.CodeColour (colourCode)
-import HaskellReviewer.Core.RichText (Inline (..), NameRef (..), RefNamespace (..))
+import HaskellReviewer.Core.Project (ModuleName (..))
+import HaskellReviewer.Core.RichText (Inline (..), ModLink (..), NameRef (..), RefNamespace (..))
 import HaskellReviewer.Core.Tokens (DisplayClass (..))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -49,9 +50,21 @@ tests =
               ],
       testCase "code that doesn't lex stays plain" $
         colourCode [Str "\"open"] @?= [Str "\"open"],
+      testCase "a link and a module link count with their text" $
+        colourCode [ModuleLink (modLink "Data.Map"), Str ".empty"]
+          @?= [ModuleLink (modLink "Data.Map"), Coloured VariableClass ".empty"],
+      testCase "code in code" $
+        colourCode [Str "f ", Code [Str "x"]]
+          @?= [Coloured VariableClass "f", Str " ", Code [Coloured VariableClass "x"]],
+      testCase "nothing" $ do
+        colourCode [] @?= []
+        colourCode [Str ""] @?= [],
+      testCase "a CR: the pieces are short, so it stays plain" $
+        colourCode [Str "x\r\ny"] @?= [Str "x\r\ny"],
       testCase "a comment" $
         colourCode [Str "x -- note"]
           @?= [Coloured VariableClass "x", Str " ", Coloured CommentClass "-- note"]
     ]
   where
+    modLink m = ModLink {name = ModuleName m, anchor = Nothing, label = Nothing}
     ref o = NameRef {namespace = AnyNs, qualifier = Nothing, occ = o, written = o}

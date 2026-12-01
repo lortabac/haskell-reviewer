@@ -287,6 +287,7 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Core.BlobIdTest
     HaskellReviewer.Core.CabalFileTest
     HaskellReviewer.Core.ChangedTest
+    HaskellReviewer.Core.CodeColourTest
     HaskellReviewer.Core.CodeTest
     HaskellReviewer.Core.CommitFilesTest
     HaskellReviewer.Core.DiffTargetTest
@@ -310,7 +311,6 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Core.LineDiffGoldenTest
     HaskellReviewer.Core.LineDiffOracleTest
     HaskellReviewer.Core.LineDiffTest
-    HaskellReviewer.Core.CodeColourTest
     HaskellReviewer.Core.MarkdownTest
     HaskellReviewer.Core.MarkdownUnlitTest
     HaskellReviewer.Core.MarkersTest
