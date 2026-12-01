@@ -19,9 +19,10 @@ implementation, except where a finding says so.
   Every finding below was reproduced at least twice.
 
 - Re-check, 2026-12-01, on master `1928e25`: every finding run again by
-  hand. All four bugs reproduce. I-1, I-2 and N-5 were withdrawn (moved to
-  the end, ids kept, so the numbering has gaps); B-1, B-4, I-7 and I-8 got a
-  "Re-check" note. N-6 was only re-run on identical sides.
+  hand, and the source read for the causes. All four bugs reproduce. I-1,
+  I-2 and N-5 were withdrawn (moved to the end, ids kept, so the numbering
+  has gaps); B-1, B-4, I-7 and I-8 got a "Re-check" note. N-6 was only
+  re-run on identical sides.
 
 Totals: **4 bugs, 6 spec inconsistencies, 6 nits.**
 
@@ -48,8 +49,9 @@ status` is the oracle for the working tree, `git diff --histogram` and
 
 ## B-1. A size-only change is reported clean; `git status` says modified
 
-**Harm: a changed file is missing from the changed list.** The worst of the
-three, because it hides work from the reviewer silently.
+**Harm: a file `git status` lists as modified is missing from the changed
+list.** Its clean bytes equal the index blob, so no content is hidden (see
+the re-check note).
 
 - spec: §11.4.1 "We compare each index entry's stat data with `lstat`: file
   type and exec bit (a change there is dirty), **size (a change is dirty,
@@ -90,12 +92,10 @@ three, because it hides work from the reviewer silently.
   argues the other way for these very bytes. But that sentence is about the
   blob-vs-disk bytes; the size sentence is unconditional, and D-318 states
   it with git as the reference and calls the mismatch a test failure. Pick
-  one and make the code agree; today the code hashes the candidate first
-  and accepts a match.
+  one and make the code agree.
 - Re-check: reproduces. `checkEntry` does say `Modified` for the size
   change; the file is lost later, in `samePathChange` (`Core/Renames.hs`),
-  which drops a pair whose blob ids are equal. The harm line above is too
-  strong: the clean bytes are the same, so no content is hidden. Following
+  which drops a pair whose blob ids are equal. Following
   git here gives a listed file whose diff is all equal lines, which is what
   B-4 complains about. So B-1 and B-4 are one decision: list what
   `git status` lists, or list what differs in content.
@@ -269,11 +269,13 @@ repeats it. But §5.1 puts "Markdown: the same file, the hash kept" in the
 per-view table of the side switch, and §5.3 lets `3` open the diff from a
 Markdown page. Observed: `api/markdown/head|base` render both commit sides
 correctly (200/404 per side), so the feature exists and the "browse mode
-only" sentence is stale. Re-check: confirmed for the spec text. The "leftover" first reported here
+only" sentence is stale.
+
+Re-check: confirmed for the spec text. The "leftover" first reported here
 (in diff mode the shell serves `/md/tree/…` and `/md/nosuchside/…` as a
 page) is not about Markdown: the shell serves every client route for any
 side (`/src/nosuchside/…`, `/docs/tree/…` too) and the page then shows
-not-found. Coverage lists that as intended.
+not-found. That is the gate of D-332.
 
 ## I-8. A dotted lookup on the module's own field carries no `record-dot` reason
 
@@ -281,7 +283,9 @@ not-found. Coverage lists that as intended.
 Template Haskell, CPP, **record dot**, …". Observed: in the module that
 declares `val`, `r.val` is a `decl` target labelled `["this-module"]` and
 not exact; §4.4 puts "why it's a guess" in the hover card, and
-`this-module` says nothing about dotted syntax. Re-check: the same `r.val` in a module that imports the field's module
+`this-module` says nothing about dotted syntax.
+
+Re-check: the same `r.val` in a module that imports the field's module
 does get `["record-dot"]` (`Rec.hs` declares `data R = R { val :: Int }`,
 `RecUse.hs` imports it: `g r = r.val`). So the reason is reachable; only
 the same-module case loses it to `this-module`.
@@ -353,7 +357,8 @@ list in §2.1 does not mention them; add them.
   Withdrawn on re-check, both are easy to get. `data-kinds`: `x :: P Red`
   with `DataKinds`, `Red` a constructor imported from another module.
   `via-splice`: `y = $(litE (integerL (fromIntegral helper)))` with
-  `helper` declared in the same module. The "silent guess" on `C {..}`
+  `helper` declared in the same module (GHC rejects it, stage restriction,
+  but the tool only parses). The "silent guess" on `C {..}`
   did not reproduce for a pattern: in `s C {..} = ca + cb` the uses link
   as locals bound at the `..`, not as `field:C.ca`.
 - **Pattern synonyms exported by their bare name show `exported:false`.**
