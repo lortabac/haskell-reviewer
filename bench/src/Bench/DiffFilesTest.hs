@@ -48,7 +48,7 @@ tests =
       testCase "diff-files: worktree, outside null" $ do
         a <- fixture "api/diff-files-worktree.json"
         a.outsideTotal @?= Nothing
-        length a.files @?= 2,
+        length a.files @?= 3,
       testCase "diff-files: the renames fixture repo" $ do
         a <- fixture "repos/renames.diff-files.json"
         assertBool "has renames" ((statusCounts a.files).renamed > 0)

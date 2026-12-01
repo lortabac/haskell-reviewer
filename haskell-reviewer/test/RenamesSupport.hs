@@ -237,6 +237,7 @@ pairingRows entries p = sort (map row p.changes)
         let s = case m.note of
               Just TypeChanged -> 'T'
               Just ModeChanged -> if execDiffers m.path m.path then 'M' else '!'
+              Just LineEndings -> 'M'
               Nothing -> if execDiffers m.path m.path then '!' else 'M'
          in Row (baseMode m.path) (headMode m.path) s Nothing Nothing (relPathText m.path)
       Renamed r ->

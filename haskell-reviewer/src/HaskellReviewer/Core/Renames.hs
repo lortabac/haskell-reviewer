@@ -110,10 +110,10 @@ order, and every step walks in it, so the result is deterministic.
 1. Same path on both sides: unchanged if kind, object and exec bit are
    the same, else modified, with 'TypeChanged' (file, symlink,
    submodule) or 'ModeChanged' (the exec bit; the contents may change
-   too). An unknown blob counts as modified, and so does a size change
-   with the index's clean bytes ('statDirty'), even with the same id
-   (D-318). Never a rename
-   (git: T or M).
+   too). An unknown blob counts as modified. A size change with the
+   index's clean bytes ('statDirty') is modified too, even with the
+   same id, with 'LineEndings' (D-318, D-372). Never a rename (git: T
+   or M).
 2. Sources: paths on base only. Destinations: paths on head only.
    Empty files take part (git's rename_empty).
 3. Exact: for each destination in order, the unused sources with the
@@ -242,6 +242,9 @@ data ChangeNote
     TypeChanged
   | -- | The exec bit changed (the contents may too).
     ModeChanged
+  | -- | Same clean bytes, but a new size on disk: git says modified.
+    -- In practice only the line endings changed.
+    LineEndings
   deriving (Eq, Show)
 
 -- | Whether a renamed file's exec bit changed. Only regular files can
@@ -429,10 +432,11 @@ samePathChange :: RelPath -> (DiffEntry, DiffEntry) -> Maybe Change
 samePathChange p (b, h)
   | kindTag b /= kindTag h = modified (Just TypeChanged)
   | execOf b /= execOf h = modified (Just ModeChanged)
-  | statDirtyOf b || statDirtyOf h = modified Nothing
-  | isJust (objectKey b) && objectKey b == objectKey h = Nothing
+  | sameObject, statDirtyOf b || statDirtyOf h = modified (Just LineEndings)
+  | sameObject = Nothing
   | otherwise = modified Nothing
   where
+    sameObject = isJust (objectKey b) && objectKey b == objectKey h
     modified n = Just (Modified ModifiedFile {path = p, note = n})
 
 statDirtyOf :: DiffEntry -> Bool

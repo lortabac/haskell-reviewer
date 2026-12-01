@@ -411,6 +411,7 @@ viewOf api snaps ws target got d =
     noteOf = \case
       TypeChanged -> NoteTypeChanged
       ModeChanged -> NoteModeChanged
+      LineEndings -> NoteLineEndings
     execNote = \case
       ExecChanged -> Just NoteModeChanged
       SameExec -> Nothing

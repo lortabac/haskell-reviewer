@@ -764,7 +764,8 @@ sizeOnly = withCanonicalTemp $ \tmp -> do
         commit = Map.fromList [(rel p, File NotExecutable blob) | p <- ["back.hs", "crlf.hs"]]
         sides = Pair {head = wt.diffEntries, base = commit}
         pairing = Renames.pairFiles Renames.defaultSettings sides (Pair Map.empty Map.empty)
-    [m.path | Renames.Modified m <- pairing.changes] @?= [rel "crlf.hs"]
+    [(m.path, m.note) | Renames.Modified m <- pairing.changes]
+      @?= [(rel "crlf.hs", Just Renames.LineEndings)]
 
 -- | A repo with ROOT at a/b. Against the first commit: the edit,
 -- deletion, chmod, untracked, intent-to-add and unmerged paths outside

@@ -131,6 +131,7 @@ const decoders: Record<string, (value: unknown) => unknown> = {
   "diff-too-slow": decodeDiffView,
   "diff-not-local": decodeDiffView,
   "diff-filtered": decodeDiffView,
+  "diff-line-endings": decodeDiffView,
   "module-parsed": decodeModulePage,
   "module-parse-error": decodeModulePage,
   "module-pragma-error": decodeModulePage,

@@ -13,6 +13,7 @@ import HaskellReviewer.Core.RelPath (RelPath, relPathName)
 import HaskellReviewer.Core.Renames
   ( Blob (..),
     Change (..),
+    ChangeNote (..),
     DiffEntry (..),
     Limit (..),
     ModifiedFile (..),
@@ -126,12 +127,12 @@ tests =
             sides = Pair {head = one, base = one}
         (pairFiles defaultSettings sides (Pair Map.empty Map.empty)).changes
           @?= [Modified ModifiedFile {path = rel "f", note = Nothing}],
-      testCase "dirty by stat: modified with the same blob" $ do
+      testCase "dirty by stat: modified with the same blob, line endings" $ do
         let b = Blob {oid = Just (ObjectId "aa"), size = Nothing, statDirty = False}
             side d = Map.fromList [(rel "f", File NotExecutable d)]
             sides = Pair {head = side b {statDirty = True}, base = side b}
         (pairFiles defaultSettings sides (Pair Map.empty Map.empty)).changes
-          @?= [Modified ModifiedFile {path = rel "f", note = Nothing}],
+          @?= [Modified ModifiedFile {path = rel "f", note = Just LineEndings}],
       testCase "warm-up runs" warmUpRenames
     ]
 

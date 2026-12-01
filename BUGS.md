@@ -103,7 +103,8 @@ the re-check note).
   with a new size but the index's clean bytes carries `statDirty`, and
   `samePathChange` says modified for it even with the same id. A file
   staged then put back is still compared by content, as `git diff REV`.
-  The repro now lists `p.hs` as modified. B-4 is still open.
+  The repro now lists `p.hs` as modified, with a "line endings" note
+  (D-372). B-4 is still open.
 
 ## B-2. A file that disappears between listing and read: 404 on one route, 200 on two
 

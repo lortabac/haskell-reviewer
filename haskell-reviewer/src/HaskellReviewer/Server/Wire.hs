@@ -438,7 +438,8 @@ diffEnd e =
 -- >  "files":[{"path":"b.hs","oldPath":"a.hs"|null,
 -- >            "status":"added"|"removed"|"modified"|"renamed",
 -- >            "similarity":60|null,
--- >            "note":null|"type-changed"|"mode-changed"|"filtered"}],
+-- >            "note":null|"type-changed"|"mode-changed"|"line-endings"
+-- >                   |"filtered"}],
 -- >  "outside":{"total":3,"paths":["docs/x.md"],"truncated":false}|null,
 -- >  "renameLimitHit":false,"truncated":false}
 --
@@ -488,6 +489,7 @@ encodeDiffFiles (Generation g) d =
     changeNote = \case
       TypeChanged -> "type-changed"
       ModeChanged -> "mode-changed"
+      LineEndings -> "line-endings"
     outside o =
       Aeson.pairs $
         ("total" .= o.total) <> ("paths" .= o.paths) <> ("truncated" .= o.truncated)

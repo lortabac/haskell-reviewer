@@ -171,7 +171,8 @@ cases =
     -- Diff mode: every marker value, on every kind of module.
     json "modules-diff" modulesDiff,
     -- Commits: every status and note, outside ROOT. The working tree:
-    -- no head commit, filtered, outside unknown. Over the limit.
+    -- no head commit, filtered, line endings, outside unknown. Over the
+    -- limit.
     json "diff-files" (diffFiles commitsDiff),
     json "diff-files-worktree" (diffFiles workTreeDiff),
     json "diff-files-limit" (diffFiles limitDiff),
@@ -194,6 +195,7 @@ cases =
       okDiff diffFixtureApi {lineDiff = \_ _ -> pure DiffTimedOut} "src/A.hs" "",
     cbor "diff-not-local" (okDiff diffFixtureApi "remote.bin" ""),
     cbor "diff-filtered" (okDiff diffFixtureApi "data.bin" ""),
+    cbor "diff-line-endings" (okDiff diffFixtureApi "crlf.txt" ""),
     -- One per reason a module is text only, a parsed one and one after
     -- CPP.
     cbor "module-parsed" (okCbor projectApi (modulePath "Foo")),
@@ -369,7 +371,8 @@ commitsDiff =
       truncated = False
     }
 
--- | The working tree: no head commit, filtered, outside not known.
+-- | The working tree: no head commit, filtered, line endings, outside
+-- not known.
 workTreeDiff :: DiffFiles
 workTreeDiff =
   DiffFiles
@@ -378,7 +381,8 @@ workTreeDiff =
       pairing =
         Pairing
           { changes =
-              [ Modified ModifiedFile {path = relPath "data.bin", note = Nothing},
+              [ modified "crlf.txt" (Just LineEndings),
+                Modified ModifiedFile {path = relPath "data.bin", note = Nothing},
                 Renamed (renamed "wt/a.txt" "wt/b.txt" maxScore ExactStep SameExec)
               ],
             limit = WithinLimits
@@ -445,7 +449,8 @@ diffFixtureApi =
         text "eol.txt" "\xFEFF\&a\nb\nc\n",
         text "ws.hs" "x = 1\n",
         file "remote.bin" EntryFile (Left (ReadMissing (hex 'e'))),
-        text "data.bin" "big data\n"
+        text "data.bin" "big data\n",
+        text "crlf.txt" "a\nb\n"
       ]
     baseFiles =
       [ text "src/A.hs" "module A where\n\na = 1\n",
@@ -460,11 +465,13 @@ diffFixtureApi =
         text "eol.txt" "a\r\nb\r\n",
         text "ws.hs" "\xFEFFx  =  1\n",
         text "remote.bin" "r\n",
-        text "data.bin" "version https://git-lfs.github.com/spec/v1\n"
+        text "data.bin" "version https://git-lfs.github.com/spec/v1\n",
+        text "crlf.txt" "a\nb\n"
       ]
     changes =
       [ Added (relPath "added.txt"),
         modified "big.csv" Nothing,
+        modified "crlf.txt" (Just LineEndings),
         modified "data.bin" Nothing,
         modified "eol.txt" Nothing,
         modified "link" Nothing,

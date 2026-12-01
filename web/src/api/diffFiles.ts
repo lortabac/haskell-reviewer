@@ -18,6 +18,7 @@ export type FileStatus = (typeof statuses)[number];
 export const changeNotes = [
   "type-changed",
   "mode-changed",
+  "line-endings",
   "filtered",
 ] as const;
 
