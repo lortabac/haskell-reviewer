@@ -80,9 +80,10 @@ safe. Almost no features.
 - Builds with GHC 9.10, 9.12 and 9.14 (D-64). `make install` from source,
   with `web/dist/` committed, needs only GHC and `cabal`; `make web`
   rebuilds the bundle with pinned Node (D-65, §11.8).
-- CI on GitHub Actions (§11.9, D-72): Linux and macOS × 3 GHCs; web job
-  (type check, lint, Vitest, bundle reproducibility, no-eval check);
-  end-to-end job; `make bench` smoke run (D-76).
+- CI on GitHub Actions (§11.9, D-72, D-374): 3 GHCs on Linux and 9.14 on
+  macOS (all three on `master`); web job (type check, lint, Vitest,
+  bundle reproducibility, no-eval check); end-to-end job; `make bench`
+  smoke run (D-76). A job runs only when the change reaches its files.
 - Frontend (D-48, §11.7): TypeScript strict, SolidJS, Vite; plain CSS with
   custom properties; system fonts. Embedded with `file-embed`. Lint rule
   against `innerHTML`. Check early that it all works under the strict CSP

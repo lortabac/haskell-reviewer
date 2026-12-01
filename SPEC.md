@@ -2241,7 +2241,7 @@ a framework would cost more than it saves.
 
 ### 11.9 Quality
 
-(D-71, D-72)
+(D-71, D-72, D-374)
 - **Unit and property tests** (`tasty`, `hedgehog`) on the pure core: CPP
   evaluator, line diff, similarity, classification, path containment,
   rich-text sanitising.
@@ -2259,10 +2259,12 @@ a framework would cost more than it saves.
 - **Browser end-to-end tests** (Playwright) with axe-core checks in both
   themes: keyboard flows, URL routing, the SharedWorker connection, find in
   file.
-- **CI** (GitHub Actions): Linux and macOS × GHC 9.10/9.12/9.14 for the
-  Haskell packages; one web job (type check, lint, Vitest, bundle
-  reproducibility, no-eval check); one end-to-end job, on Linux only
-  (Chromium, Firefox, WebKit).
+- **CI** (GitHub Actions): GHC 9.10/9.12/9.14 on Linux and 9.14 on macOS
+  for the Haskell packages (all three on `master`); one web job (type
+  check, lint, Vitest, bundle reproducibility, no-eval check); one
+  end-to-end job, on Linux only: every spec on Chromium, the
+  engine-specific ones also on Firefox and WebKit (D-374). A job runs
+  only when the change reaches its files (D-374).
 - **Benchmarks** (`make bench`) run on three pinned reference projects: a
   small one, a typical one and a 2,000-module one, in browse mode and in
   diff mode against a pinned base commit (D-357). They measure the §10
