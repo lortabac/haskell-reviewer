@@ -104,7 +104,7 @@ the re-check note).
   `samePathChange` says modified for it even with the same id. A file
   staged then put back is still compared by content, as `git diff REV`.
   The repro now lists `p.hs` as modified, with a "line endings" note
-  (D-372). B-4 is still open.
+  (D-372). B-4 is fixed too (D-375).
 
 ## B-2. A file that disappears between listing and read: 404 on one route, 200 on two
 
