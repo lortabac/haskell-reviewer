@@ -236,6 +236,11 @@ the re-check note).
   one form, the `autocrlf` (auto) reading has two (it depends on CRLF in
   the index blob), so they never compare equal, even when the blob settles
   it.
+- Fixed (D-375): when only the index blob can settle the readings, we
+  read it and compare again. No CRLF in the blob: both readings convert,
+  so the file is clean. The repro now gives `files: []` and `status:
+  "unchanged"`. With CRLF in the blob the readings still differ: dirty,
+  as `git status` says.
 
 ---
 
