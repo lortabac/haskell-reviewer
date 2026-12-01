@@ -20,7 +20,7 @@ const expected: Record<string, string[]> = {
     "Byte order mark added.",
   ],
   "diff-line-endings": [
-    "Only the line endings differ on disk; git status lists it as modified.",
+    "The line endings changed on disk; git status lists it as modified.",
   ],
   "diff-filtered": [
     "Shown as on disk: a git filter applies; the stored content may differ.",

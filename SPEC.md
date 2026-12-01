@@ -631,9 +631,9 @@ Available in diff mode only. It shows the textual diff file by file.
   §11.4.7) with a "Try again" button and links to each side's source;
   no retry on its own. Next to the lines: line endings changed, BOM
   added or removed, type changed ("Changed from a file to a symbolic
-  link"), mode changed, only line endings on disk (D-372), a git
-  filter, a symbolic link, a rename, "No changes in this file." and,
-  with `-w`, "No changes when whitespace is ignored.".
+  link"), mode changed, line endings changed on disk, a git filter, a
+  symbolic link, a rename, "No changes in this file." and, with `-w`,
+  "No changes when whitespace is ignored.".
 - Keys: `j`/`k` go to the next or previous hunk (as git's, with 3
   context lines, whatever is open), `n`/`p` to the next or previous
   change block; "No more changes." at the ends. "Previous change" and

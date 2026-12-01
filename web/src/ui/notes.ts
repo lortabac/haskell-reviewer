@@ -5,7 +5,7 @@ export const noteTexts = {
     "Shown as on disk: a git filter applies; the stored content may differ.",
   modeChanged: "File mode changed.",
   lineEndings:
-    "Only the line endings differ on disk; git status lists it as modified.",
+    "The line endings changed on disk; git status lists it as modified.",
   symlink: "Symbolic link: the lines are its target.",
   unchanged: "No changes in this file.",
   noTextChange: "No changes in the text.",
