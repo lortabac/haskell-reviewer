@@ -142,9 +142,11 @@ the re-check note).
   text: a source page that cannot render, instead of a "not found" notice.
 - Fixed: the index keeps the parse, so both routes served it. Now they
   read the file again before answering from the index (`whenThere` in
-  `Server/Api.hs`), as `api/file` does. Gone: the 404 JSON. Unreadable
-  (`chmod 000`): 500 `cannot read file`, as D-265 says. Commit sides
-  aren't read again: a commit can't change.
+  `Server/Api.hs`), as `api/file` does. Gone, or now a symlink: the 404
+  JSON. Unreadable (`chmod 000`): 500 `cannot read file`, as D-265 says.
+  A file read from a blob (commit sides, clean working-tree files) isn't
+  read again: it can't change. Not fixed here: `api/refs` has the same
+  gap for a home module deleted after indexing (D-294 says 404).
 
 ## B-3. Code inside Haddock comments is not highlighted
 

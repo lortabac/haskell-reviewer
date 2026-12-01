@@ -80,7 +80,7 @@ import HaskellReviewer.Core.SourceLinks (LinksInput, linksInput, pageLinks, sour
 import HaskellReviewer.Effects.FileSystem (ListError, ReadError (..), missingReason)
 import HaskellReviewer.Effects.Log (Logger, logInfo)
 import HaskellReviewer.Effects.Parser (markdownGuarded)
-import HaskellReviewer.Effects.Source (EntrySource (..), sharedBlob)
+import HaskellReviewer.Effects.Source (EntrySource, sharedBlob)
 import HaskellReviewer.Server.Security (methodNotAllowed, notFound)
 import HaskellReviewer.Server.Wire
   ( encodeFileList,
@@ -356,9 +356,9 @@ moduleApp api side segs req respond
         Right snap -> case found snap of
           Nothing -> respond (missing snap)
           Just (i, m) -> case m.source of
-            HaskellSource f -> do
-              awaitImports snap.resolver importWait i
-              whenThere api snap f.path (respond (missing snap)) respond $
+            HaskellSource f ->
+              whenThere api snap f.path (respond (missing snap)) respond $ do
+                awaitImports snap.resolver importWait i
                 fromIndex snap i f.path
             GeneratedSource f -> answer snap i (Just f.path) (GeneratedModule f.tool)
             PreprocessedSource f ->
@@ -455,9 +455,9 @@ sourceApp api side segs req respond
                in view snap (viewOf snap path Nothing False body)
         | otherwise -> view snap (plain snap path Nothing)
       Just i -> case (.source) <$> findModule snap.modules i of
-        Just (HaskellSource _) -> do
-          awaitImports snap.resolver importWait i
-          whenThere api snap path (respond (missing snap)) respond $
+        Just (HaskellSource _) ->
+          whenThere api snap path (respond (missing snap)) respond $ do
+            awaitImports snap.resolver importWait i
             fromIndex snap path i
         _ -> view snap (plain snap path (Just i))
     fromIndex snap path i =
@@ -518,11 +518,13 @@ withMarkdown api snap path gone respond k =
   where
     env = MarkdownEnv {path = path, exists = (`Map.member` snap.files.entries)}
 
--- | Run the last action if the file is still there. The index keeps a
--- module's parse, so without this a file deleted after indexing still
--- gets a 200 (B-2). We read it again, as api/file does, so both routes
--- agree. Gone: the first action. A read error: its 500. A commit can't
--- change, so it isn't read.
+-- | Run the last action if the module's file is still there. The index
+-- keeps the parse, so without this a file deleted after indexing still
+-- gets a 200 (B-2). We read it again, so we agree with api/file. Gone,
+-- or not a file any more (a link): the first action, as the index
+-- worker says. A read error: its 500. A file read from a blob can't
+-- change, so it isn't read. Costs a full read per request, as
+-- api/file; a stat would do if that ever matters.
 whenThere ::
   FilesApi ->
   Snapshot ->
@@ -531,9 +533,20 @@ whenThere ::
   (Response -> IO ResponseReceived) ->
   IO ResponseReceived ->
   IO ResponseReceived
-whenThere api snap path gone respond k = case snap.source of
-  CommitEntries _ -> k
-  _ -> withText api snap path gone respond (const k)
+whenThere api snap path gone respond k
+  | Just _ <- sharedBlob snap.source path = k
+  | otherwise = case Map.lookup path snap.files.entries of
+      Nothing -> gone
+      Just kind ->
+        api.readEntry snap path kind >>= \case
+          Left ReadGone -> gone
+          Left (ReadFailed why) -> respond =<< readFailed api snap path why
+          -- The slot answers not-local; the worker logged it.
+          Left (ReadMissing _) -> k
+          Right (TextContent _) -> k
+          Right (Binary _) -> k
+          Right (TooLarge _) -> k
+          Right _ -> gone
 
 -- | What 'withText' read.
 data TextRead = GotText Text | GotNotText | GotNotLocal
