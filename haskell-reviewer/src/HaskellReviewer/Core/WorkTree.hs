@@ -28,6 +28,7 @@ module HaskellReviewer.Core.WorkTree
     CheckSettings (..),
     Verdict (..),
     checkEntry,
+    sizeChanged,
 
     -- * What a side reads
     WorkFile (..),
@@ -327,7 +328,7 @@ checkEntry s e look
         | isRemoved e -> Modified
         | not (typeOk st) -> Modified
         | modeChanged st -> Modified
-        | e.stat.size /= 0 && e.stat.size /= cut st.size -> Modified
+        | sizeChanged e st -> Modified
         | e.stat.size == 0 && e.oid /= s.emptyBlob -> Candidate
         | statDiffers st -> Candidate
         | racy -> Candidate
@@ -356,6 +357,11 @@ checkEntry s e look
       IndexTimeUnknown -> True
     cut :: (Integral a) => a -> Word32
     cut = fromIntegral
+
+-- | The recorded size is not 0 and the disk's differs: dirty, as git
+-- (it doesn't look at the content then).
+sizeChanged :: IndexEntry -> FullStat -> Bool
+sizeChanged e st = e.stat.size /= 0 && e.stat.size /= fromIntegral st.size
 
 -- | How the working-tree side reads one file or symlink.
 data WorkFile

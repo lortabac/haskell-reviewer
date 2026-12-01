@@ -211,6 +211,7 @@ tests =
         top "a/b/" "/r/a/c" @?= Nothing
         top "" "/r" @?= Just "/r"
         stripPrefixLevels "a/b/" (root "/r/a/b") @?= Just (root "/r"),
+      testCase "a size change: modified only with the index's clean bytes" sizeOnly,
       testCase "outside ROOT: what counts, with a two-level prefix" outsideCounts,
       testCase "outside ROOT: a FIFO .gitignore there: not known, the listing goes on" $
         withCanonicalTemp $ \tmp -> do
@@ -480,7 +481,7 @@ mainRepo t dir = do
     readP "new.hs" >>= (@?= Right (TextContent "module New where\n"))
     -- For pairing: kinds, exec bits from disk, blobs from work.
     let entry p = Map.lookup (rel p) wt.diffEntries
-    entry "mode.sh" @?= Just (File Executable (sizeDirtyBlob wt "mode.sh"))
+    entry "mode.sh" @?= Just (File Executable (pairingBlob wt "mode.sh"))
     entry "plain.hs" @?= Just (File NotExecutable (pairingBlob wt "plain.hs"))
     entry "new.hs" @?= Just (File NotExecutable (pairingBlob wt "new.hs"))
     entry "link" @?= Just (Symlink (pairingBlob wt "link"))
@@ -515,10 +516,6 @@ mainRepo t dir = do
 -- | A path's blob in the work map, as pairing sees it.
 pairingBlob :: WorkTreeFiles -> String -> Blob
 pairingBlob wt p = Blob {oid = workOid wt p, size = Nothing, statDirty = False}
-
--- | The same, for a file dirty by stat.
-sizeDirtyBlob :: WorkTreeFiles -> String -> Blob
-sizeDirtyBlob wt p = (pairingBlob wt p) {statDirty = True}
 
 workOid :: WorkTreeFiles -> String -> Maybe ObjectId
 workOid wt p = oid
@@ -608,10 +605,8 @@ fmRepo t dir =
   listed (t </> "home") (dir </> "fm") $ \wt _ -> do
     states wt [("x.sh", "clean"), ("y.sh", "dirty")]
     -- The index's exec bit, clean or not.
-    Map.lookup (rel "x.sh") wt.diffEntries
-      @?= Just (File NotExecutable (pairingBlob wt "x.sh"))
-    Map.lookup (rel "y.sh") wt.diffEntries
-      @?= Just (File NotExecutable (sizeDirtyBlob wt "y.sh"))
+    forM_ ["x.sh", "y.sh"] $ \p ->
+      Map.lookup (rel p) wt.diffEntries @?= Just (File NotExecutable (pairingBlob wt p))
     crossCheck (dir </> "fm") "" wt []
 
 -- | si/: a split index. Only b.hs is hashed: the others are clean by
@@ -740,6 +735,36 @@ rel p = either (error . show) id (parseRelPath (Text.Encoding.encodeUtf8 (Text.p
 
 quiet :: Logger
 quiet = newLogger LevelInfo (\_ -> pure ())
+
+-- | D-318: a new size with the index's clean bytes is modified, as in
+-- git status, even against a base with the same blob. A file staged
+-- then put back has its own id: compared with the base as usual.
+sizeOnly :: Assertion
+sizeOnly = withCanonicalTemp $ \tmp -> do
+  let repo = tmp </> "r"
+      at p = repo </> p
+  git tmp ["init", "-q", "r"]
+  git repo ["config", "core.autocrlf", "true"]
+  forM_ ["back.hs", "crlf.hs"] $ \f -> writeFile (at f) "a\n"
+  git repo ["add", "-A"]
+  git repo ["commit", "-q", "-m", "base"]
+  writeFile (at "back.hs") "abc\n"
+  git repo ["add", "-A"]
+  writeFile (at "back.hs") "a\n"
+  BS.writeFile (at "crlf.hs") "a\r\n"
+  Dir.createDirectory (tmp </> "home")
+  base <- filter (/= '\n') <$> gitOut repo ["rev-parse", "HEAD:crlf.hs"]
+  listed (tmp </> "home") repo $ \wt _ -> do
+    let dirty p = case Map.lookup (rel p) wt.diffEntries of
+          Just (File _ b) -> Just b.statDirty
+          _ -> Nothing
+    dirty "crlf.hs" @?= Just True
+    dirty "back.hs" @?= Just False
+    let blob = Blob {oid = Just (ObjectId (Text.pack base)), size = Nothing, statDirty = False}
+        commit = Map.fromList [(rel p, File NotExecutable blob) | p <- ["back.hs", "crlf.hs"]]
+        sides = Pair {head = wt.diffEntries, base = commit}
+        pairing = Renames.pairFiles Renames.defaultSettings sides (Pair Map.empty Map.empty)
+    [m.path | Renames.Modified m <- pairing.changes] @?= [rel "crlf.hs"]
 
 -- | A repo with ROOT at a/b. Against the first commit: the edit,
 -- deletion, chmod, untracked, intent-to-add and unmerged paths outside

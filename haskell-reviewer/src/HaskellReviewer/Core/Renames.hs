@@ -110,8 +110,9 @@ order, and every step walks in it, so the result is deterministic.
 1. Same path on both sides: unchanged if kind, object and exec bit are
    the same, else modified, with 'TypeChanged' (file, symlink,
    submodule) or 'ModeChanged' (the exec bit; the contents may change
-   too). An unknown blob counts as modified, and so does a file dirty
-   by stat ('statDirty'), even with the same id (D-318). Never a rename
+   too). An unknown blob counts as modified, and so does a size change
+   with the index's clean bytes ('statDirty'), even with the same id
+   (D-318). Never a rename
    (git: T or M).
 2. Sources: paths on base only. Destinations: paths on head only.
    Empty files take part (git's rename_empty).
@@ -164,8 +165,9 @@ data Blob = Blob
     oid :: Maybe ObjectId,
     -- | Bytes, for the size test. 'Nothing': not known; see 'Needed'.
     size :: Maybe Int,
-    -- | Dirty by stat (a size change, as git): modified at the same
-    -- path even with the same id. Only the working tree sets it.
+    -- | A new size on disk, but the index's clean bytes: git says
+    -- modified, so the same path is modified even with the same id.
+    -- Only the working tree sets it.
     statDirty :: Bool
   }
   deriving (Eq, Show)
