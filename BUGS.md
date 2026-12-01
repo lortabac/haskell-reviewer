@@ -18,7 +18,12 @@ implementation, except where a finding says so.
   refute every finding: one was withdrawn, one was promoted to a bug and several were reworded.
   Every finding below was reproduced at least twice.
 
-Totals: **4 bugs, 8 spec inconsistencies, 7 nits.**
+- Re-check, 2026-12-01, on master `1928e25`: every finding run again by
+  hand. All four bugs reproduce. I-1, I-2 and N-5 were withdrawn (moved to
+  the end, ids kept, so the numbering has gaps); B-1, B-4, I-7 and I-8 got a
+  "Re-check" note. N-6 was only re-run on identical sides.
+
+Totals: **4 bugs, 6 spec inconsistencies, 6 nits.**
 
 ## How to reproduce
 
@@ -87,6 +92,13 @@ three, because it hides work from the reviewer silently.
   it with git as the reference and calls the mismatch a test failure. Pick
   one and make the code agree; today the code hashes the candidate first
   and accepts a match.
+- Re-check: reproduces. `checkEntry` does say `Modified` for the size
+  change; the file is lost later, in `samePathChange` (`Core/Renames.hs`),
+  which drops a pair whose blob ids are equal. The harm line above is too
+  strong: the clean bytes are the same, so no content is hidden. Following
+  git here gives a listed file whose diff is all equal lines, which is what
+  B-4 complains about. So B-1 and B-4 are one decision: list what
+  `git status` lists, or list what differs in content.
 
 ## B-2. A file that disappears between listing and read: 404 on one route, 200 on two
 
@@ -198,6 +210,13 @@ three, because it hides work from the reviewer silently.
 - expected: clean. With `autocrlf=false` the same bytes are legitimately
   dirty ("the two readings differ"), so only the `autocrlf`-on cells are
   wrong.
+- Re-check: reproduces. But D-318 already lists "a touched CRLF file under
+  plain `text`" under known differences from git, with no `autocrlf`
+  condition, so this is half documented. Cause: `eolSure` (`Core/Eol.hs`)
+  compares the possible clean forms of each reading. The `text` reading has
+  one form, the `autocrlf` (auto) reading has two (it depends on CRLF in
+  the index blob), so they never compare equal, even when the blob settles
+  it.
 
 ---
 
@@ -205,31 +224,6 @@ three, because it hides work from the reviewer silently.
 
 Behaviour picks one side of two spec statements. These need a decision, not
 a patch. Listed worst first.
-
-## I-1. `api/search`, `api/refs`, `api/text-search`: which sides?
-
-§4.7 and D-332: "In diff mode, search, find references and text search use
-the page's side, and head on pages with no side". D-207 and D-294 say "side
-`tree` only (else plain 404)". Observed under `--diff`: `head` 200, `base`
-200, `tree` 404 on all three routes. The behaviour follows §4.7; the two
-decision entries are wrong as written and will mislead the next
-implementer. (Browse mode is unaffected.)
-
-## I-2. `filtered` is false in browse mode, which §11.4.1 does not say
-
-§11.4.1 says a filtered file is "shown as its on-disk text with a "filtered
-file" note (`filtered: true` on `api/file`, `api/source` and
-`api/markdown`, D-319, D-343…)", with no mode qualification; D-319 says
-"a required `filtered: bool` on `api/file` … and `api/source` … true only
-for a working-tree file read from disk that git would filter (`Filtered`);
-**false in browse mode** and on commit sides". Observed: browse mode
-`filtered:false` on `api/file`, `api/source` and `api/markdown` for a
-`filter=lfs` file that is not clean by stat (checked with `check-attr`), on
-five repos and the project's own `worktree.sh` fixture; the same file under
-`--diff HEAD` reports `filtered:true` and `note:"filtered"`. Behaviour
-follows D-319. Either §11.4.1 says so, or browse mode reports it (in browse
-mode the tool reads the bytes on disk, so a user can be looking at an LFS
-pointer with no note).
 
 ## I-3. Error bodies: D-165 says plain text, §11.6.2 and D-166 say JSON
 
@@ -275,10 +269,11 @@ repeats it. But §5.1 puts "Markdown: the same file, the hash kept" in the
 per-view table of the side switch, and §5.3 lets `3` open the diff from a
 Markdown page. Observed: `api/markdown/head|base` render both commit sides
 correctly (200/404 per side), so the feature exists and the "browse mode
-only" sentence is stale. One leftover from the split: in diff mode the
-shell serves `/md/tree/…` and `/md/nosuchside/…` as a page (200 text/html)
-although no such side exists, while `/garbage/whatever` is a 404, so those
-URLs are reachable pages whose API call 404s.
+only" sentence is stale. Re-check: confirmed for the spec text. The "leftover" first reported here
+(in diff mode the shell serves `/md/tree/…` and `/md/nosuchside/…` as a
+page) is not about Markdown: the shell serves every client route for any
+side (`/src/nosuchside/…`, `/docs/tree/…` too) and the page then shows
+not-found. Coverage lists that as intended.
 
 ## I-8. A dotted lookup on the module's own field carries no `record-dot` reason
 
@@ -286,10 +281,10 @@ URLs are reachable pages whose API call 404s.
 Template Haskell, CPP, **record dot**, …". Observed: in the module that
 declares `val`, `r.val` is a `decl` target labelled `["this-module"]` and
 not exact; §4.4 puts "why it's a guess" in the hover card, and
-`this-module` says nothing about dotted syntax. (One tester saw
-`["record-dot"]` for the same syntax on a field from another module; the
-reviewer could not reproduce that in four fixtures, so treat the reason as
-unreachable rather than merely misplaced.)
+`this-module` says nothing about dotted syntax. Re-check: the same `r.val` in a module that imports the field's module
+does get `["record-dot"]` (`Rec.hs` declares `data R = R { val :: Int }`,
+`RecUse.hs` imports it: `g r = r.val`). So the reason is reachable; only
+the same-module case loses it to `this-module`.
 
 ---
 
@@ -319,18 +314,6 @@ With `PATH` pointing at a `git` that prints nothing (`/bin/false`):
 `cannot read the version of git at /tmp/fakebin/git: ` — trailing detail
 empty. Exit code 2 is right (D-81); just say what happened.
 
-## N-5. `via-splice` and `data-kinds` may be dead reason codes
-
-Neither could be produced by any fixture, by the area tester or by the
-reviewer, although both are built by branches in `Core/Resolve.hs`. Not
-proven dead — a statement about the fixtures, not the code. Either emit
-them or drop them from the tables. Everything else in the reason set was
-produced: `ambiguous`, `not-ready`, `not-parsed`, `made-by-splice`,
-`made-by-splice-here`, `cpp-import`, `wildcard`, `unlisted-module`,
-`loose-import`, `ambiguous-module`, `listed-not-found`, `this-module`. One
-silent guess: `C {..}` on a constructor of the same module links
-`ca`/`cb` as exact `field:C.ca` while GHC binds them as wildcard locals.
-
 ## N-6. The base side's progress sits at 0 until head is done
 
 On wire-server in diff mode `api/indexing/base` stayed `0/1972` while
@@ -352,6 +335,27 @@ list in §2.1 does not mention them; add them.
 
 # Withdrawn, or not confirmed
 
+- **I-1. `api/search`, `api/refs`, `api/text-search`: which sides?**
+  Reported as D-207/D-294 ("side `tree` only") against §4.7 and D-332 (the
+  page's side). Withdrawn on re-check: D-207, D-294 and D-307 are each
+  marked "Amended by D-313", and D-313 says these routes take the
+  session's sides. The log keeps old entries and marks them. Behaviour
+  checked under `--diff`: `head` 200, `base` 200, `tree` 404.
+- **I-2. `filtered` is false in browse mode.** Reported as missing from
+  §11.4.1. Withdrawn on re-check: the `filtered` sentence is in the
+  "Working-tree side" bullet, and §11.4.1 defines that side as `--diff
+  REV`; for browse mode it says "files are read from disk as they are",
+  and D-318/D-319 say the same. Behaviour checked: `filtered:false` in
+  browse mode, `true` under `--diff REV` for a dirty `filter=lfs` file.
+  What is left is a product question, not a conflict: in browse mode a
+  user can look at an LFS pointer with no note.
+- **N-5. `via-splice` and `data-kinds` may be dead reason codes.**
+  Withdrawn on re-check, both are easy to get. `data-kinds`: `x :: P Red`
+  with `DataKinds`, `Red` a constructor imported from another module.
+  `via-splice`: `y = $(litE (integerL (fromIntegral helper)))` with
+  `helper` declared in the same module. The "silent guess" on `C {..}`
+  did not reproduce for a pattern: in `s C {..} = ca + cb` the uses link
+  as locals bound at the `..`, not as `field:C.ca`.
 - **Pattern synonyms exported by their bare name show `exported:false`.**
   Reported as a bug, withdrawn after checking GHC: `module M (P1)` for a
   pattern synonym is rejected on 9.6/9.10/9.12/9.14 (`GHC-76037 Not in
