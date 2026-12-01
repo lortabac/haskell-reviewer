@@ -19,6 +19,9 @@ const expected: Record<string, string[]> = {
     "Line endings changed on 2 lines; not shown as changes.",
     "Byte order mark added.",
   ],
+  "diff-line-endings": [
+    "The line endings changed on disk; git status lists it as modified.",
+  ],
   "diff-filtered": [
     "Shown as on disk: a git filter applies; the stored content may differ.",
   ],
@@ -124,6 +127,7 @@ describe("typeChangedNote and the Home words", () => {
   it("words", () => {
     expect(changeNoteWords("type-changed")).toBe("type changed");
     expect(changeNoteWords("mode-changed")).toBe("mode changed");
+    expect(changeNoteWords("line-endings")).toBe("line endings");
     expect(changeNoteWords("filtered")).toBe("git filter");
   });
 });

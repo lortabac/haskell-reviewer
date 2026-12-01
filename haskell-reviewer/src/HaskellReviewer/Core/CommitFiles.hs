@@ -180,7 +180,8 @@ mkCommitFiles prefix entries =
         { oid = Just b.oid,
           size = case b.size of
             BlobSize (FileSize n) -> Just n
-            _ -> Nothing
+            _ -> Nothing,
+          statDirty = False
         }
 
 -- * Outside ROOT

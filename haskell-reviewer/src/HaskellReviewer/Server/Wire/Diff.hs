@@ -38,7 +38,7 @@ GET api/diff/<path…>[?ws=ignore], as CBOR. In JSON terms:
 > {"generation":1,"path":"b.hs","oldPath":"a.hs"|null,
 >  "status":"added"|"removed"|"modified"|"renamed"|"unchanged",
 >  "similarity":60|null,
->  "note":null|"type-changed"|"mode-changed"|"filtered",
+>  "note":null|"type-changed"|"mode-changed"|"line-endings"|"filtered",
 >  "ignoreWhitespace":false,
 >  "base":<side>,"head":<side>,"diff":<diff>}
 
@@ -97,7 +97,7 @@ data RenameInfo = RenameInfo
   deriving (Eq, Show)
 
 -- | As in api\/diff-files.
-data DiffNote = NoteTypeChanged | NoteModeChanged | NoteFiltered
+data DiffNote = NoteTypeChanged | NoteModeChanged | NoteLineEndings | NoteFiltered
   deriving (Eq, Show, Enum, Bounded)
 
 -- | What one side has at its path.
@@ -182,6 +182,7 @@ noteName :: DiffNote -> Text
 noteName = \case
   NoteTypeChanged -> "type-changed"
   NoteModeChanged -> "mode-changed"
+  NoteLineEndings -> "line-endings"
   NoteFiltered -> "filtered"
 
 opName :: Op -> Text

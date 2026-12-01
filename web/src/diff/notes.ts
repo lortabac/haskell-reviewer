@@ -1,5 +1,6 @@
 // The notes of a diff page (D-342): why there are no lines, and what
 // the lines don't show (line endings, BOM, type and mode). Pure.
+// A "line-endings" note (D-372) also stops "No changes in the text".
 import type { ChangeNote } from "../api/diffFiles";
 import type { DiffSide, DiffView } from "../api/diff";
 import { shortHash } from "../header/revText";
@@ -13,6 +14,8 @@ export function changeNoteWords(n: ChangeNote): string {
       return "type changed";
     case "mode-changed":
       return "mode changed";
+    case "line-endings":
+      return "line endings";
     case "filtered":
       return "git filter";
   }
@@ -143,6 +146,7 @@ export function diffNotes(v: DiffView): string[] {
   if (v.note === "type-changed") out.push(typeChangedNote(v.base, v.head));
   else if (d.kind === "lines" && symlink) out.push(noteTexts.symlink);
   if (v.note === "mode-changed") out.push(noteTexts.modeChanged);
+  if (v.note === "line-endings") out.push(noteTexts.lineEndings);
   if (v.note === "filtered") out.push(noteTexts.filtered);
   if (d.kind === "lines") {
     if (d.crlfLines > 0) {

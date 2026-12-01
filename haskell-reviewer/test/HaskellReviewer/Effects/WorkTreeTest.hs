@@ -211,6 +211,7 @@ tests =
         top "a/b/" "/r/a/c" @?= Nothing
         top "" "/r" @?= Just "/r"
         stripPrefixLevels "a/b/" (root "/r/a/b") @?= Just (root "/r"),
+      testCase "a size change: modified only with the index's clean bytes" sizeOnly,
       testCase "outside ROOT: what counts, with a two-level prefix" outsideCounts,
       testCase "outside ROOT: a FIFO .gitignore there: not known, the listing goes on" $
         withCanonicalTemp $ \tmp -> do
@@ -514,7 +515,10 @@ mainRepo t dir = do
 
 -- | A path's blob in the work map, as pairing sees it.
 pairingBlob :: WorkTreeFiles -> String -> Blob
-pairingBlob wt p = Blob {oid = oid, size = Nothing}
+pairingBlob wt p = Blob {oid = workOid wt p, size = Nothing, statDirty = False}
+
+workOid :: WorkTreeFiles -> String -> Maybe ObjectId
+workOid wt p = oid
   where
     oid = case Map.lookup (rel p) wt.work of
       Just (FromIndex o) -> Just o
@@ -565,8 +569,23 @@ litRepo t dir =
     states wt [("plain.hs", "clean"), ("sz.e", "dirty")]
     forM_ ["set.txt", "u.dat", "i.c", "f.u", "x.fu"] $ \p ->
       fmap blobOf (Map.lookup (rel p) wt.work) @?= Just Nothing
+    -- sz.e hashes to the index blob, but its size changed: pairing
+    -- against the index must still say modified (D-318).
+    szBlob <- filter (/= '\n') <$> gitOut (dir </> "lit") ["rev-parse", ":sz.e"]
+    fmap blobOf (Map.lookup (rel "sz.e") wt.work)
+      @?= Just (Just (ObjectId (Text.pack szBlob)))
+    -- The index side: .gitattributes is untracked.
+    let index = Map.map notDirty (Map.delete (rel ".gitattributes") wt.diffEntries)
+        sides = Pair {head = wt.diffEntries, base = index}
+        pairing = Renames.pairFiles Renames.defaultSettings sides (Pair Map.empty Map.empty)
+    [m.path | Renames.Modified m <- pairing.changes]
+      @?= map rel ["f.u", "i.c", "set.txt", "sz.e", "u.dat", "x.fu"]
     crossCheck (dir </> "lit") "" wt []
   where
+    notDirty = \case
+      File x b -> File x b {statDirty = False}
+      Symlink b -> Symlink b {statDirty = False}
+      other -> other
     blobOf = \case
       FromDisk d -> d.blob
       FromIndex o -> Just o
@@ -716,6 +735,37 @@ rel p = either (error . show) id (parseRelPath (Text.Encoding.encodeUtf8 (Text.p
 
 quiet :: Logger
 quiet = newLogger LevelInfo (\_ -> pure ())
+
+-- | D-318: a new size with the index's clean bytes is modified, as in
+-- git status, even against a base with the same blob. A file staged
+-- then put back has its own id: compared with the base as usual.
+sizeOnly :: Assertion
+sizeOnly = withCanonicalTemp $ \tmp -> do
+  let repo = tmp </> "r"
+      at p = repo </> p
+  git tmp ["init", "-q", "r"]
+  git repo ["config", "core.autocrlf", "true"]
+  forM_ ["back.hs", "crlf.hs"] $ \f -> writeFile (at f) "a\n"
+  git repo ["add", "-A"]
+  git repo ["commit", "-q", "-m", "base"]
+  writeFile (at "back.hs") "abc\n"
+  git repo ["add", "-A"]
+  writeFile (at "back.hs") "a\n"
+  BS.writeFile (at "crlf.hs") "a\r\n"
+  Dir.createDirectory (tmp </> "home")
+  base <- filter (/= '\n') <$> gitOut repo ["rev-parse", "HEAD:crlf.hs"]
+  listed (tmp </> "home") repo $ \wt _ -> do
+    let dirty p = case Map.lookup (rel p) wt.diffEntries of
+          Just (File _ b) -> Just b.statDirty
+          _ -> Nothing
+    dirty "crlf.hs" @?= Just True
+    dirty "back.hs" @?= Just False
+    let blob = Blob {oid = Just (ObjectId (Text.pack base)), size = Nothing, statDirty = False}
+        commit = Map.fromList [(rel p, File NotExecutable blob) | p <- ["back.hs", "crlf.hs"]]
+        sides = Pair {head = wt.diffEntries, base = commit}
+        pairing = Renames.pairFiles Renames.defaultSettings sides (Pair Map.empty Map.empty)
+    [(m.path, m.note) | Renames.Modified m <- pairing.changes]
+      @?= [(rel "crlf.hs", Just Renames.LineEndings)]
 
 -- | A repo with ROOT at a/b. Against the first commit: the edit,
 -- deletion, chmod, untracked, intent-to-add and unmerged paths outside

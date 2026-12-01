@@ -99,6 +99,12 @@ the re-check note).
   git here gives a listed file whose diff is all equal lines, which is what
   B-4 complains about. So B-1 and B-4 are one decision: list what
   `git status` lists, or list what differs in content.
+- Fixed: we follow git, as §11.4.1 and D-318 say. A working-tree file
+  with a new size but the index's clean bytes carries `statDirty`, and
+  `samePathChange` says modified for it even with the same id. A file
+  staged then put back is still compared by content, as `git diff REV`.
+  The repro now lists `p.hs` as modified, with a "line endings" note
+  (D-372). B-4 is still open.
 
 ## B-2. A file that disappears between listing and read: 404 on one route, 200 on two
 

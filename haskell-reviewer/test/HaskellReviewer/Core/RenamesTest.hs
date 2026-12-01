@@ -8,10 +8,12 @@ import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import HaskellReviewer.Core.Git (ObjectId (..))
 import HaskellReviewer.Core.RelPath (RelPath, relPathName)
 import HaskellReviewer.Core.Renames
   ( Blob (..),
     Change (..),
+    ChangeNote (..),
     DiffEntry (..),
     Limit (..),
     ModifiedFile (..),
@@ -111,7 +113,7 @@ tests =
             p = pairingOf defaultSettings {sizeCap = 9} c
         [() | Renamed _ <- p.changes] @?= [],
       testCase "unknown blobs that matter" $ do
-        let e = File NotExecutable Blob {oid = Nothing, size = Just 1}
+        let e = File NotExecutable Blob {oid = Nothing, size = Just 1, statDirty = False}
             entries =
               Pair
                 { head = Map.fromList [(rel "both", e), (rel "new", e)],
@@ -120,11 +122,17 @@ tests =
         -- No source, so "new" can't pair.
         unknownBlobs entries @?= Pair {head = [rel "both"], base = [rel "both"]},
       testCase "unknown blobs: same path is modified" $ do
-        let e = File NotExecutable Blob {oid = Nothing, size = Just 1}
+        let e = File NotExecutable Blob {oid = Nothing, size = Just 1, statDirty = False}
             one = Map.fromList [(rel "f", e)]
             sides = Pair {head = one, base = one}
         (pairFiles defaultSettings sides (Pair Map.empty Map.empty)).changes
           @?= [Modified ModifiedFile {path = rel "f", note = Nothing}],
+      testCase "dirty by stat: modified with the same blob, line endings" $ do
+        let b = Blob {oid = Just (ObjectId "aa"), size = Nothing, statDirty = False}
+            side d = Map.fromList [(rel "f", File NotExecutable d)]
+            sides = Pair {head = side b {statDirty = True}, base = side b}
+        (pairFiles defaultSettings sides (Pair Map.empty Map.empty)).changes
+          @?= [Modified ModifiedFile {path = rel "f", note = Just LineEndings}],
       testCase "warm-up runs" warmUpRenames
     ]
 

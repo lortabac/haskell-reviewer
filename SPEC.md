@@ -353,9 +353,10 @@ The UI has a fixed **frame** and one **main view** at a time.
   changed files and modules counted by status, the rename-limit and
   truncated notes, the changed files (sign, path, "from <old> (n%)" for
   renames, then the file's note in brackets: type changed, mode
-  changed, git filter; the first 1000, then "Show all"), and the changed
-  files outside ROOT. Module counts match the sidebar's markers and
-  ghosts. Each file links to its diff (`/diff/<path>`). Browse mode:
+  changed, line endings, git filter; the first 1000, then "Show
+  all"), and the changed files outside ROOT. Module counts match the
+  sidebar's markers and ghosts. Each file links to its diff
+  (`/diff/<path>`). Browse mode:
   just the hint.
 - **LLM panel** (§6): a collapsible right-hand panel.
 
@@ -630,9 +631,9 @@ Available in diff mode only. It shows the textual diff file by file.
   §11.4.7) with a "Try again" button and links to each side's source;
   no retry on its own. Next to the lines: line endings changed, BOM
   added or removed, type changed ("Changed from a file to a symbolic
-  link"), mode changed, a git filter, a symbolic link, a rename, "No
-  changes in this file." and, with `-w`, "No changes when whitespace is
-  ignored.".
+  link"), mode changed, line endings changed on disk, a git filter, a
+  symbolic link, a rename, "No changes in this file." and, with `-w`,
+  "No changes when whitespace is ignored.".
 - Keys: `j`/`k` go to the next or previous hunk (as git's, with 3
   context lines, whatever is open), `n`/`p` to the next or previous
   change block; "No more changes." at the ends. "Previous change" and
@@ -1726,7 +1727,9 @@ calls, all with the hardening below:
   - We compare each index entry's stat data with `lstat`: file type and
     exec bit (a change there is dirty), size (a change is dirty, as in
     git; with a recorded size of 0 it makes a candidate), mtime, ctime,
-    inode and owner.
+    inode and owner. A size change whose clean bytes are the index
+    blob's is listed as modified, with a line-endings note, even
+    against a base with that blob (D-372).
   - An entry that differs, has a recorded size of 0 (not the empty blob),
     or whose mtime seconds are not older than the index file's (racy) is
     a candidate. We hash candidates in process, after the EOL rules of
@@ -2081,9 +2084,9 @@ a framework would cost more than it saves.
   diff mode, `GET api/diff-files` (JSON, D-325) lists the changed
   files: path, old path and similarity for a rename, status (added,
   removed, modified, renamed), a note (type-changed, mode-changed,
-  filtered), the two sides' labels and commits, the changes outside
-  ROOT (count, first 100 paths; null when not known), whether the
-  rename limit was hit and whether a side's list was cut at the cap; a plain 404 in browse mode.
+  line-endings, filtered), the two sides' labels and commits, the
+  changes outside ROOT (count, first 100 paths; null when not known),
+  whether the rename limit was hit and whether a side's list was cut at the cap; a plain 404 in browse mode.
   `GET api/diff/<path…>[?ws=ignore]` (CBOR, D-331) gives one file's
   line diff, base against head; the path may be the head or the base
   path (the base path for a removed file or a rename's source). It has

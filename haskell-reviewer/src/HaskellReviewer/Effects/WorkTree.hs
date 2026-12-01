@@ -109,6 +109,7 @@ import HaskellReviewer.Core.WorkTree
     execOfMode,
     isIntentToAdd,
     parseDebugEntries,
+    sizeChanged,
     statKind,
   )
 import HaskellReviewer.Effects.FileSystem
@@ -457,11 +458,19 @@ finish cfg c attrs hashed outside =
   where
     list = c.list {entries = Map.union diskKinds c.list.entries}
     diffEntry p wf =
-      let blob = Blob {oid = workBlob wf, size = Nothing}
+      let blob = Blob {oid = workBlob wf, size = Nothing, statDirty = sizeOnly p wf}
        in case Map.lookup p list.entries of
             Just EntrySymlink -> Just (Symlink blob)
             Just EntryFile -> Just (File (execAt p wf) blob)
             _ -> Nothing
+    -- A new size but the index's clean bytes: git says modified, so we
+    -- do too (D-318). Any other dirty file has its own id to compare.
+    sizeOnly p wf = case (Map.lookup p c.tracked, wf) of
+      (Just ch, FromDisk d)
+        | ch.verdict == Modified,
+          LookFound st <- ch.look ->
+            sizeChanged ch.entry st && d.blob == Just ch.entry.oid
+      _ -> False
     workBlob = \case
       FromIndex o -> Just o
       FromDisk d -> d.blob
