@@ -1,9 +1,10 @@
-// The diff layout pref (D-345): toolbar group, `u`, ?layout= override,
-// config default, restart. fixtures/repos/diffview.sh, --diff HEAD~1..HEAD.
+// The diff layout pref (D-345): the View menu's Layout items (D-366),
+// `u`, ?layout= override, config default, restart. fixtures/repos/diffview.sh, --diff HEAD~1..HEAD.
 import type { Locator, Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./support/fixtures";
+import { pickView, viewButton, viewItem, viewMenu } from "./support/menu";
 import type { Server } from "./support/server";
 import { settle } from "./support/settle";
 
@@ -20,9 +21,7 @@ async function start(
 
 const grid = (page: Page) => page.getByRole("grid", { name: /^Diff of / });
 const split = (page: Page) => grid(page).locator(".diff-half").first();
-const layoutGroup = (page: Page) => page.getByRole("group", { name: "Layout" });
-const choice = (page: Page, name: string) =>
-  layoutGroup(page).getByRole("button", { name, exact: true });
+const choice = (page: Page, name: string) => viewItem(page, name);
 
 // Open a diff and wait for its rows (never press keys before).
 async function open(
@@ -59,29 +58,29 @@ async function writeConfig(configHome: string, toml: string): Promise<void> {
 
 const status = (page: Page) => page.locator(".keys-status");
 
-test("the toggle saves, is aria-pressed, and split survives a restart", async ({
+test("the menu saves, is aria-checked, and split survives a restart", async ({
   page,
   startServer,
   diffviewProject,
 }) => {
   const a = await start(startServer, diffviewProject.root);
   await open(page, a, "src/Pairs.hs");
-  await expect(choice(page, "Unified")).toHaveAttribute("aria-pressed", "true");
+  await expect(choice(page, "Unified")).toHaveAttribute("aria-checked", "true");
   await expect(choice(page, "Side by side")).toHaveAttribute(
-    "aria-pressed",
+    "aria-checked",
     "false",
   );
   await expect(split(page)).toHaveCount(0);
   const saved = prefsPostSaved(page);
-  await choice(page, "Side by side").click();
+  await pickView(page, "Side by side");
   await saved;
   await expect(split(page)).toBeVisible();
   await expect(choice(page, "Side by side")).toHaveAttribute(
-    "aria-pressed",
+    "aria-checked",
     "true",
   );
   await expect(choice(page, "Unified")).toHaveAttribute(
-    "aria-pressed",
+    "aria-checked",
     "false",
   );
   await settle(page);
@@ -92,7 +91,7 @@ test("the toggle saves, is aria-pressed, and split survives a restart", async ({
   await open(page, b, "src/Pairs.hs");
   await expect(split(page)).toBeVisible();
   await expect(choice(page, "Side by side")).toHaveAttribute(
-    "aria-pressed",
+    "aria-checked",
     "true",
   );
 });
@@ -106,7 +105,7 @@ test("u toggles and saves", async ({ page, startServer, diffviewProject }) => {
   await expect(split(page)).toBeVisible();
   await expect(status(page)).toHaveText(/^Side by side\.\s*$/);
   await expect(choice(page, "Side by side")).toHaveAttribute(
-    "aria-pressed",
+    "aria-checked",
     "true",
   );
   expect(await savedLayout(page, server)).toBe("split");
@@ -118,27 +117,67 @@ test("u toggles and saves", async ({ page, startServer, diffviewProject }) => {
   expect(await savedLayout(page, server)).toBe("unified");
 });
 
-test("u too narrow: the pref flips, the status says why", async ({
+test("u too narrow: says why, changes nothing (D-366)", async ({
   page,
   startServer,
   diffviewProject,
 }) => {
   const server = await start(startServer, diffviewProject.root);
   await open(page, server, "src/Pairs.hs", 900);
-  const saved = prefsPostSaved(page);
   await page.keyboard.press("u");
-  await saved;
-  await expect(status(page)).toHaveText(/^Side by side\.\s*$/);
-  // The note says why; the key status doesn't repeat it.
-  await expect(page.locator(".diff-text .file-note")).toHaveText(
-    "Side by side needs a wider window: showing unified.",
+  await expect(status(page)).toHaveText(
+    /^Side by side needs a wider window\.\s*$/,
   );
   await expect(split(page)).toHaveCount(0);
+  await expect(choice(page, "Unified")).toHaveAttribute("aria-checked", "true");
   await expect(choice(page, "Side by side")).toHaveAttribute(
-    "aria-pressed",
+    "aria-disabled",
     "true",
   );
+  // The menu item says the same, saves nothing, and stays open (an
+  // off item, D-364). Playwright won't click an aria-disabled item.
+  await viewButton(page).click();
+  await expect(viewMenu(page)).toBeVisible();
+  await choice(page, "Side by side").dispatchEvent("click");
+  await expect(status(page)).toHaveText(/^Needs a wider window\.\s*$/);
+  await expect(viewMenu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(split(page)).toHaveCount(0);
+  expect(await savedLayout(page, server)).toBe("unified");
+});
+
+test("the pref split, too narrow: unified checked, the pref kept", async ({
+  page,
+  startServer,
+  diffviewProject,
+}) => {
+  const server = await start(startServer, diffviewProject.root);
+  await open(page, server, "src/Pairs.hs");
+  const saved = prefsPostSaved(page);
+  await pickView(page, "Side by side");
+  await saved;
+  await expect(split(page)).toBeVisible();
+  await open(page, server, "src/Pairs.hs", 900);
+  await expect(page.locator(".diff-text .file-note")).toHaveText(
+    "Side by side needs a wider window: showing unified. Hiding the sidebar may help.",
+  );
+  await expect(choice(page, "Unified")).toHaveAttribute("aria-checked", "true");
+  await expect(choice(page, "Side by side")).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
   expect(await savedLayout(page, server)).toBe("split");
+  // The checked Unified does nothing: the saved split stays.
+  await pickView(page, "Unified");
+  await expect(choice(page, "Unified")).toHaveAttribute("aria-checked", "true");
+  expect(await savedLayout(page, server)).toBe("split");
+  // Wide again: split comes back.
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await expect(split(page)).toBeVisible();
+  await expect(choice(page, "Side by side")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
 });
 
 test("?layout=unified over the pref split: unified, the pref stays split", async ({
@@ -149,12 +188,12 @@ test("?layout=unified over the pref split: unified, the pref stays split", async
   const server = await start(startServer, diffviewProject.root);
   await open(page, server, "src/Pairs.hs");
   const saved = prefsPostSaved(page);
-  await choice(page, "Side by side").click();
+  await pickView(page, "Side by side");
   await saved;
   await expect(split(page)).toBeVisible();
   await open(page, server, "src/Pairs.hs?layout=unified");
   await expect(split(page)).toHaveCount(0);
-  await expect(choice(page, "Unified")).toHaveAttribute("aria-pressed", "true");
+  await expect(choice(page, "Unified")).toHaveAttribute("aria-checked", "true");
   expect(await savedLayout(page, server)).toBe("split");
 });
 
@@ -171,7 +210,7 @@ test("a click on a ?layout= page drops the param, no new history entry", async (
   await expect(split(page)).toBeVisible();
   const before = await page.evaluate(() => history.length);
   const saved = prefsPostSaved(page);
-  await choice(page, "Unified").click();
+  await pickView(page, "Unified");
   await expect(split(page)).toHaveCount(0);
   await expect.poll(() => page.url()).not.toContain("layout=");
   expect(await page.evaluate(() => history.length)).toBe(before);
@@ -212,7 +251,7 @@ test("config diff-layout = split is the default; a click wins over it", async ({
   await expect(split(page)).toBeVisible();
   expect(await savedLayout(page, a)).toBe("split");
   const saved = prefsPostSaved(page);
-  await choice(page, "Unified").click();
+  await pickView(page, "Unified");
   await saved;
   await expect(split(page)).toHaveCount(0);
   await settle(page);
@@ -221,7 +260,7 @@ test("config diff-layout = split is the default; a click wins over it", async ({
   const b = await start(startServer, diffviewProject.root);
   await open(page, b, "src/Pairs.hs");
   await expect(split(page)).toHaveCount(0);
-  await expect(choice(page, "Unified")).toHaveAttribute("aria-pressed", "true");
+  await expect(choice(page, "Unified")).toHaveAttribute("aria-checked", "true");
 });
 
 test("the ? overlay lists u", async ({
@@ -239,5 +278,5 @@ test("the ? overlay lists u", async ({
   });
   await expect(row).toHaveCount(1);
   await expect(row.locator("kbd")).toHaveText("u");
-  await expect(row).toContainText("Unified / Side by side buttons");
+  await expect(row).toContainText("View menu: Unified / Side by side (diff)");
 });

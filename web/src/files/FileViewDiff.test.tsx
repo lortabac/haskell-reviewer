@@ -1,4 +1,5 @@
-// The source view in diff mode (D-348): signs, n / p, Show diff here.
+// The source view in diff mode (D-348): signs, n / p, 3 (Show diff
+// here is gone, D-366).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cbor, stubFetch } from "../../test/fixtures";
 import { fakeLayout } from "../../test/layout";
@@ -224,7 +225,7 @@ describe("source view signs", () => {
     );
     expect(labels(main)).toEqual(["1", "2", "3"]);
     expect(urls(fetch).some((u) => u.startsWith("/tok/api/diff/"))).toBe(false);
-    button(main, "Show diff here")!.click();
+    press("3", "Digit3");
     expect(status()).toBe("No changes in this file.");
     expect(button(main, "Next change")).toBeUndefined();
     press("n");
@@ -359,14 +360,22 @@ describe("n / p and the buttons", () => {
   });
 });
 
-describe("Show diff here", () => {
+describe("3, the diff here", () => {
   const where = () => `${location.pathname}${location.hash}`;
 
-  it("the button and 3 go to the diff at the cursor's line", async () => {
+  it("3 goes to the diff at the cursor's line; no Show diff here", async () => {
     const { main } = open("/tok/src/head/src/A.hs#L4");
     await ready(main);
     await vi.waitFor(() => expect(labels(main)[3]).toBe("4, modified"));
-    button(main, "Show diff here")!.click();
+    expect(button(main, "Show diff here")).toBeUndefined();
+    // D-366's order; References last.
+    expect(
+      [...main.querySelectorAll(".code-toolbar > button")].map(
+        (b) => b.textContent,
+      ),
+    ).toEqual(["Find", "Previous change", "Next change", "References"]);
+    expect(button(main, "Next change")?.dataset.tip).toBe("Key: n");
+    press("3", "Digit3");
     await vi.waitFor(() => expect(where()).toBe("/tok/diff/src/A.hs#head-L4"));
   });
 

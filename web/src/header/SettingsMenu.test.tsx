@@ -54,14 +54,18 @@ describe("SettingsMenu", () => {
     expect(item("System")?.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("single-key shortcuts: a checkbox item, saved", () => {
-    const fetch = mount();
+  it("the items: Theme, then Keyboard shortcuts; no shortcuts switch", () => {
+    mount();
     button()?.click();
-    const c = item("Single-key shortcuts");
-    expect(c?.getAttribute("role")).toBe("menuitemcheckbox");
-    expect(c?.getAttribute("aria-checked")).toBe("true");
-    c?.click();
-    expect(posts(fetch)).toEqual([{ singleKeyShortcuts: false }]);
+    // The switch is in the ? overlay only (D-371).
+    expect(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[role="menu"] [role^="menuitem"]',
+        ),
+      ].map((i) => i.textContent),
+    ).toEqual(["System", "Light", "Dark", "Keyboard shortcuts"]);
+    expect(item("Single-key shortcuts")).toBeUndefined();
   });
 
   it("Keyboard shortcuts: the key in its tip, opens the overlay", () => {

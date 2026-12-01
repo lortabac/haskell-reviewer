@@ -103,7 +103,8 @@ export interface CodeApi {
   // Move the cursor, no focus change and no scroll.
   setCursor: (line: number, col?: number) => void;
   cursor: () => Cursor;
-  // The lines on screen in the view (no layout: undefined).
+  // The line mostly shown at the top, and the last line that fits whole
+  // under it when that one is at the top (no layout: undefined).
   onScreen: () => { from: number; to: number } | undefined;
   // Focus is somewhere in the view.
   hasFocus: () => boolean;
@@ -356,14 +357,24 @@ export function CodeView(props: CodeViewProps): JSX.Element {
       clearTimeout(upTimer);
       const line = clamp(n);
       goal = col;
+      // A focus waiting for another line must not pull the cursor back
+      // (a reload landing moved by the outline, review r3).
+      if (pendingFocus.get()?.line !== line) pendingFocus.clear();
       setCursor({ line, col: Math.min(col, lineLength(line)), link: false });
     },
     cursor,
+    // The line mostly shown at the top, and the last line that fits
+    // whole under it once it is at the top. By the box (every row is
+    // one line high), not the virtualiser's range: that counts lines
+    // cut at either edge (review r3).
     onScreen: () => {
-      const r = v.range;
-      return r === null || count() === 0
-        ? undefined
-        : { from: clamp(r.startIndex + 1), to: clamp(r.endIndex + 1) };
+      const h = rowHeight.height();
+      if (count() === 0 || h <= 0 || box.clientHeight <= 0) return undefined;
+      const from = clamp(Math.round(box.scrollTop / h) + 1);
+      return {
+        from,
+        to: clamp(from + Math.max(0, Math.floor(box.clientHeight / h) - 1)),
+      };
     },
     hasFocus: () => box.contains(document.activeElement),
     pin: (ls) => setExtraPins([...ls]),

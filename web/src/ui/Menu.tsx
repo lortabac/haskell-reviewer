@@ -180,7 +180,7 @@ export function Menu(props: {
         on:click={() => use(p.item, p.run, false)}
         on:keydown={(e) => itemKey(e, p.item, p.run, p.checked !== undefined)}
       >
-        {p.item.label}
+        <span class="menu-label">{p.item.label}</span>
         <Reason id={whyId} why={why()} />
       </div>
     );

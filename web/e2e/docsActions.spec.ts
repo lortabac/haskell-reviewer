@@ -68,6 +68,25 @@ test("actions: short labels, full names", async ({
     .toEqual(["+", "source", "refs"]);
   const sub = page.locator(".subdecl-refs").first();
   await expect(sub).toHaveAccessibleName(/^Find references \(refs\) of /);
+  // The keys in the tips (D-366), one-key ones in aria-keyshortcuts.
+  const tips = await row
+    .locator(":scope > *")
+    .evaluateAll((els) =>
+      els.map((e) => [
+        e.getAttribute("data-tip"),
+        e.getAttribute("aria-keyshortcuts"),
+      ]),
+    );
+  expect(tips).toEqual([
+    ["Show source\nKey: s", "s"],
+    ["Go to source\nKey: 2", "2"],
+    ["Find references\nKeys: g then r", null],
+    ["Key: y", "y"],
+  ]);
+  await expect(sub).toHaveAttribute(
+    "data-tip",
+    "Find references\nKeys: g then r",
+  );
 });
 
 test("tip: hover and focus show it, Esc hides it", async ({
@@ -172,7 +191,8 @@ test("320 px: every tip is inside the window, no sideways scroll", async ({
     await c.scrollIntoViewIfNeeded();
     await c.focus();
     await expect.poll(() => tipShown(c)).toBe(true);
-    await expect.poll(() => tipInside(c), `tip ${i}`).toBe(true);
+    const what = await c.getAttribute("data-tip");
+    await expect.poll(() => tipInside(c), `tip ${i}: ${what}`).toBe(true);
     await noSideways(page);
   }
 });

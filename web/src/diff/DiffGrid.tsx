@@ -177,6 +177,14 @@ export interface DiffApi {
   goal: () => number;
   // The mounted element of a unified row, if any.
   rowEl: (row: number) => HTMLElement | undefined;
+  // The first unified row on screen (a gap: its first): the item
+  // mostly shown at the top. items: how many more items fit whole under
+  // it once it is at the top (display lines; a gap is one). Undefined
+  // before layout.
+  onScreen: () => { from: number; items: number } | undefined;
+  // The item (display line) a unified row is in now: its own, or the
+  // gap that hides it.
+  itemOf: (row: number) => number;
   // The lines the selection covers, for Copy location (copy.ts
   // selectedRange; select-all: the cursor side's whole file).
   // Undefined: no selection, or none in the grid.
@@ -358,7 +366,20 @@ export function DiffGrid(props: DiffGridProps): JSX.Element {
   const sideOfCell = (cell: Element, fallback: DiffSessionSide) =>
     sideOf(cell) ?? fallback;
   const scrollToIdx = (i: number, align: "auto" | "center" | "start") => {
-    v.scrollToIndex(Math.min(Math.max(0, i), count() - 1), { align });
+    const j = Math.min(Math.max(0, i), count() - 1);
+    // Center by hand: every item is one row high, and a new grid's
+    // virtualiser may not know the box's height yet (a reload landing),
+    // so its center would be the item's top (D-370).
+    if (align === "center" && box.clientHeight > 0) {
+      // Retire any command still running (focusRow's "auto"), so it
+      // can't move the box after this write.
+      v.cancelScroll();
+      const h = rowHeight.height();
+      setVar(rowsEl, "--code-h", `${count() * h}px`);
+      box.scrollTop = Math.max(0, j * h + h / 2 - box.clientHeight / 2);
+      return;
+    }
+    v.scrollToIndex(j, { align });
   };
 
   // Sideways (hscroll.ts): set on mount.
@@ -579,6 +600,18 @@ export function DiffGrid(props: DiffGridProps): JSX.Element {
     scrollToRow: (r, align = "center") =>
       scrollToIdx(indexOfRow(vis(), space.displayOf(r)), align),
     reveal: doReveal,
+    onScreen: () => {
+      // Every item is one row high: by the box, not the virtualiser's
+      // range (it counts rows cut at either edge, review r3).
+      const n = count();
+      const h = rowHeight.height();
+      if (n === 0 || h <= 0 || box.clientHeight <= 0) return undefined;
+      const first = Math.min(Math.round(box.scrollTop / h), n - 1);
+      const from = rowOfKey(keyAt(vis(), first));
+      const items = Math.max(0, Math.floor(box.clientHeight / h) - 1);
+      return { from: space.first(from), items };
+    },
+    itemOf: (row) => indexOfRow(vis(), space.displayOf(row)),
     hasFocus: () => box.contains(document.activeElement),
     cursor: apiCursor,
     setSide: (side, focus) => {

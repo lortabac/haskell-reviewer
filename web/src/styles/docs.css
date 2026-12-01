@@ -160,7 +160,8 @@
   font-weight: normal;
   font-style: normal;
   line-height: 1.5;
-  white-space: nowrap;
+  /* A key tip is two lines: the reason, then the key (D-365). */
+  white-space: pre;
   text-indent: 0;
   text-decoration: none;
   color: var(--color-bg);

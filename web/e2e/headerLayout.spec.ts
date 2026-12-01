@@ -13,6 +13,7 @@ import {
 } from "./support/project";
 import type { Server } from "./support/server";
 import { settle } from "./support/settle";
+import { widen } from "./support/wideFont";
 
 interface Box {
   x: number;
@@ -84,40 +85,6 @@ function diffs(want: Layout, got: Layout): string[] {
   }
   if (got.overflow) out.push("header content wider than the header");
   return out;
-}
-
-// A wide font, the same on every machine: the header's letter-spacing
-// is set so that a probe, "DocsSourceDiff" in bold (the view switch's
-// labels, as wide as their bold copies), is as wide as DejaVu Sans
-// Bold makes it on the Ubuntu CI runners (views slot 187.2 px at 1024
-// minus padding, borders and gaps: 137.2 px). 0 when the page's own
-// font is already that wide. A CSSOM write: the CSP blocks a style
-// attribute or tag.
-const wideProbe = "DocsSourceDiff";
-const wideTarget = 137.2;
-
-// Sets it; gives the letter-spacing in px.
-function widen(page: Page): Promise<number> {
-  return page.evaluate(
-    ([text, target]) => {
-      const header = document.querySelector<HTMLElement>(".frame-header");
-      if (header === null) throw new Error("no header");
-      const probe = document.createElement("span");
-      probe.textContent = text;
-      /* eslint-disable no-restricted-syntax -- test only, see above */
-      probe.style.setProperty("font-weight", "600");
-      probe.style.setProperty("white-space", "nowrap");
-      probe.style.setProperty("letter-spacing", "0");
-      header.append(probe);
-      const w = probe.getBoundingClientRect().width;
-      probe.remove();
-      const ls = Math.max(0, (target - w) / text.length);
-      header.style.setProperty("letter-spacing", `${ls}px`);
-      /* eslint-enable no-restricted-syntax */
-      return ls;
-    },
-    [wideProbe, wideTarget] as const,
-  );
 }
 
 // Extra right padding on the header: less room for the slots.
@@ -321,12 +288,15 @@ test("diff page: find, u, a status line, the menu and the revisions popover move
       await page.mouse.move(width / 2, 880);
       expect(diffs(want, await layout(page)), `${width}px ${what}`).toEqual([]);
     };
-    await page.locator("#main h1").first().click();
+    // The h1's left end: the file steps and the copy button float on
+    // its right (D-367).
+    const h1 = page.locator("#main h1").first();
+    await h1.click({ position: { x: 4, y: 4 } });
     await page.keyboard.press("f");
     await expect(page.locator(".code-find-bar input")).toBeFocused();
     await check("find open");
     await page.keyboard.press("Escape");
-    await page.locator("#main h1").first().click();
+    await h1.click({ position: { x: 4, y: 4 } });
     await page.keyboard.press("u");
     await check("u");
     await page.keyboard.press("u");
@@ -334,22 +304,29 @@ test("diff page: find, u, a status line, the menu and the revisions popover move
     await page.getByRole("button", { name: "Copy location" }).click();
     await expect(page.locator(".keys-status")).not.toBeEmpty();
     await check("status");
-    // The menu: open, shortcuts off, open again, close.
+    // The menu open; then shortcuts off and on again, in the ? overlay
+    // (D-371), reached from the menu.
     const menu = page.getByRole("button", { name: "Settings" });
     await menu.click();
     await expect(page.getByRole("menu")).toBeVisible();
     await check("menu open");
-    await page
-      .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
-      .click();
-    await expect(page.getByRole("menu")).toBeHidden();
+    const flip = async () => {
+      if ((await menu.getAttribute("aria-expanded")) !== "true") {
+        await menu.click();
+      }
+      await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+      const dialog = page.getByRole("dialog");
+      const box = dialog.getByRole("checkbox", {
+        name: "Single-key shortcuts",
+      });
+      await expect(box).toBeFocused();
+      await savePref(page, () => box.click());
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    };
+    await flip();
     await check("shortcuts off");
-    await menu.click();
-    await savePref(page, () =>
-      page
-        .getByRole("menuitemcheckbox", { name: "Single-key shortcuts" })
-        .click(),
-    );
+    await flip();
     await check("shortcuts on");
     // The revisions popover.
     await page.getByRole("button", { name: /^Revisions:/ }).click();

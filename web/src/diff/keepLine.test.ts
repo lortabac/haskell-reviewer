@@ -3,15 +3,67 @@ import { randomRuns, rng } from "../../test/random";
 import type { DiffRun } from "../api/diff";
 import type { DiffSessionSide } from "../sides";
 import {
+  diffKeepFrom,
   diffLineOf,
   diffPlaceFrom,
   diffPlaceOf,
+  diffRowOf,
   keepDiffLine,
+  rowPlace,
 } from "./keepLine";
 import { deleteRow, equalRow, insertRow, type Rows, rowsOf } from "./rows";
 
 const head = (line: number) => ({ side: "head", line });
 const base = (line: number) => ({ side: "base", line });
+
+// N3 (D-370): a page with no hash keeps its top row.
+describe("rows of kept places", () => {
+  // Rows: 0 equal, 1 removed, 2-3 added, 4 equal.
+  const old = rowsOf([
+    ["equal", 1],
+    ["delete", 1],
+    ["insert", 2],
+    ["equal", 1],
+  ]);
+  // Three new lines at the top of head.
+  const now = rowsOf([
+    ["insert", 3],
+    ["equal", 1],
+    ["delete", 1],
+    ["insert", 2],
+    ["equal", 1],
+  ]);
+  it("a row's place is its own side's line", () => {
+    expect(rowPlace(old, 1)).toEqual(base(2));
+    expect(rowPlace(old, 4).side).toBe("head");
+  });
+  it("the same rows come back, moved by the new lines", () => {
+    for (let r = 0; r < old.count; r++) {
+      const p = rowPlace(old, r);
+      expect(diffRowOf(p, now)).toEqual({ row: r + 3, side: p.side });
+    }
+  });
+  it("read back from history state", () => {
+    const k = {
+      ...rowPlace(old, 4),
+      bare: { col: 2, top: { place: rowPlace(old, 1), below: 3 } },
+    };
+    expect(diffKeepFrom(JSON.parse(JSON.stringify(k)))).toEqual(k);
+    expect(diffKeepFrom(base(2))).toEqual(base(2));
+    expect(diffKeepFrom({ ...base(2), bare: { col: 0, gap: true } })).toEqual({
+      ...base(2),
+      bare: { col: 0, gap: true },
+    });
+    // A bad top or column is dropped, the rest kept.
+    expect(
+      diffKeepFrom({
+        ...base(2),
+        bare: { col: "x", top: { place: 1, below: 2 } },
+      }),
+    ).toEqual({ ...base(2), bare: { col: 0 } });
+    expect(diffKeepFrom({ side: "x", line: 1 })).toBeUndefined();
+  });
+});
 
 describe("keepDiffLine", () => {
   // base 1-4, head: two new lines after base 1.

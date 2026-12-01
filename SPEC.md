@@ -318,9 +318,9 @@ The UI has a fixed **frame** and one **main view** at a time.
     cut, taking the room left (at least 6rem).
   - At the right: Reload (browse mode and `--diff REV`, §5.2), "Copy
     location" (§5.7; "Copy" below 80rem; off where there is no
-    location: "No location here.") and a ⋯ menu named Settings (D-364): the theme (§5.5), the
-    single-key shortcuts switch and "Keyboard shortcuts" (the `?`
-    overlay, §5.3).
+    location: "No location here.") and a ⋯ menu named Settings
+    (D-364, D-371): the theme (§5.5) and "Keyboard shortcuts" (the `?`
+    overlay, with the single-key shortcuts switch, §5.3).
 
   One row from 64rem up, two rows from 48 to 64rem (status lines and
   the right group on the second), more rows below. Keys are not in
@@ -457,13 +457,14 @@ Differences from Hackage, made on purpose for reviewers:
   view at that declaration.
 - Each declaration has an **"ask"** action (§6).
 
-**In diff mode** (D-13) the docs view shows the head side by default, with a
-side switch. Each declaration touched by the diff carries the badge of its
-§4.6 primary classification (*signature*, *body*, *docs*, *formatting*,
-*added*), plus its *moved* / *renamed* flags. The badge links to that
-declaration's diff. Declarations removed on head are
-listed in a collapsed "Removed in this change" block at the end of the
-module page. The sidebar's "changed only" filter also applies here.
+**In diff mode** (D-13) the docs view shows the head side by default, with
+a side switch, and Previous file / Next file by the h1 (D-367). Each
+declaration touched by the diff carries the badge of its §4.6 primary
+classification (*signature*, *body*, *docs*, *formatting*, *added*), plus
+its *moved* / *renamed* flags. The badge links to that declaration's diff.
+Declarations removed on head are listed in a collapsed "Removed in this
+change" block at the end of the module page. The sidebar's "changed only"
+filter also applies here.
 
 **Markdown files** (`.md`, `.markdown`; D-328) have a docs view too: the
 file rendered, at `/md/<side>/<path>`, with the same rich text rules as
@@ -473,7 +474,8 @@ links. A relative link to a file of the snapshot opens it in the tool
 kept); `#anchor` links go to a heading of the page (GitHub's anchors);
 http and https links are external; anything else is text. `haskell` and
 `hs` code blocks are coloured as in §5.6. A filtered file (§11.4) has the
-same note as in the source view (D-343). Browse mode only for now.
+same note as in the source view (D-343). Browse mode only for now. The
+h1 has no copy button: Copy location copies the same path (D-369).
 
 ### 4.3 Inline declaration source
 
@@ -523,26 +525,33 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
   searches the whole file, with a match count announced to screen readers.
   Views are virtualised (§11.7), so the browser's own find (Ctrl-F, left
   untouched) sees only the lines on screen. The toolbar says so
-  permanently: "Browser find sees only visible lines — press f to search
-  the whole file" ("use Find" until the `f` key exists). The search is
-  literal and smart case; Enter and Shift+Enter go to the next and
-  previous match (D-288).
-- In diff mode, changed lines carry gutter markers, and a "Show diff
-  here" button (also `3` and the header's Diff item) opens the diff view
-  at the cursor's line on this side, `/diff/<path>#<side>-L<n>`; Back
-  returns to the source line (D-348). The markers come from the plain
-  diff (whitespace not ignored). A change block is a run of changed rows.
-  On head: the added lines of a block with no removed rows are *added*
-  (`+`); the added lines of a block that also removes rows are *modified*
-  (`~`); a block that only removes rows puts *removed below* on the line
-  before it (*removed above* on line 1 at the start of the file). Base is
-  the same the other way: *removed* (`−`), *modified*, *added below* and
-  *above*. An added file marks all its lines added, a removed one all
-  removed. `n`/`p` step between the blocks of this side, with the diff
-  view's words ("No more changes."), and the toolbar has Previous and
-  Next change buttons. The gutter has room for the sign from the start.
-  Too slow or not text: no markers, with a note. The button stays
-  enabled on an unchanged file and says "No changes in this file."
+  permanently: "Browser find sees only visible lines — use Find to
+  search the whole file" (the key is in the Find button's tip, D-365).
+  The search is literal and smart case; Enter and Shift+Enter go to the
+  next and previous match (D-288).
+- **Toolbar** (D-366): Find, Previous change, Next change (diff mode, a
+  file with changes), References. References is last: its text changes
+  with the cursor, so it moves nothing; it is cut at 28ch, the full text
+  in its name (and in its tip when it is cut). The find bar and the
+  local references bar open on a row of their own under the buttons, the
+  hint under them. Keys are in the tips, not the labels. Previous file /
+  Next file sit by the page heading (D-367).
+- In diff mode, changed lines carry gutter markers, and `3` (also the
+  header's Diff item) opens the diff view at the cursor's line on this
+  side, `/diff/<path>#<side>-L<n>`; Back returns to the source line
+  (D-348). The markers come from the plain diff (whitespace not
+  ignored). A change block is a run of changed rows. On head: the added
+  lines of a block with no removed rows are *added* (`+`); the added
+  lines of a block that also removes rows are *modified* (`~`); a block
+  that only removes rows puts *removed below* on the line before it
+  (*removed above* on line 1 at the start of the file). Base is the same
+  the other way: *removed* (`−`), *modified*, *added below* and *above*.
+  An added file marks all its lines added, a removed one all removed.
+  `n`/`p` step between the blocks of this side, with the diff view's
+  words ("No more changes."), and the toolbar has Previous and Next
+  change buttons. The gutter has room for the sign from the start. Too
+  slow or not text: no markers, with a note. On an unchanged file `3`
+  says "No changes in this file." (D-366).
 - In diff mode `b` (and the header's base / head group) opens the
   same code on the other side, the line mapped through the diff (§5.1,
   D-349).
@@ -550,20 +559,25 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
 ### 4.5 Diff view
 
 Available in diff mode only. It shows the textual diff file by file.
-- Layouts: **unified** and **side-by-side**, toggled globally and remembered
-  across sessions (the `diffLayout` preference, default unified; D-345).
-  A toolbar group "Unified / Side by side" and `u` change it: they save
-  the preference and drop `layout=` from the URL (replace, no history
-  entry). `?layout=split` (or `unified`) picks one for the page only and
-  is never saved (D-344). Side by side: one row per pair of lines, base on the left,
-  head on the right; in a change block the i-th removed line pairs with
-  the i-th added one, and the longer side's extra lines face a hatched
-  empty cell. Both sides scroll sideways together (one offset;
-  D-344). The cursor is on one side: ↑/↓ keep it, ←/→
-  cross at the ends of the line's links; `j`/`k`/`n`/`p` land on base
-  when the block starts with a removed line, else head; `#<side>-L<n>`
-  marks that side only. Expansion, "Show whole file" and the cursor
-  are kept when the layout changes.
+- Layouts: **unified** and **side-by-side**, toggled globally and
+  remembered across sessions (the `diffLayout` preference, default
+  unified; D-345). The View menu's Layout items (Unified, Side by side)
+  and `u` change it: they save the preference and drop `layout=` from
+  the URL (replace, no history entry). The checked item is the layout
+  shown; picking it again does nothing. When the page is too narrow for
+  side by side (§5.4), "Side by side" is off ("Needs a wider window.")
+  and `u` says "Side by side needs a wider window." and changes nothing;
+  a saved `split` stays and comes back when the page is wide enough
+  (D-366). `?layout=split` (or `unified`) picks one for the page only
+  and is never saved (D-344). Side by side: one row per pair of lines,
+  base on the left, head on the right; in a change block the i-th
+  removed line pairs with the i-th added one, and the longer side's
+  extra lines face a hatched empty cell. Both sides scroll sideways
+  together (one offset; D-344). The cursor is on one side: ↑/↓ keep it,
+  ←/→ cross at the ends of the line's links; `j`/`k`/`n`/`p` land on
+  base when the block starts with a removed line, else head;
+  `#<side>-L<n>` marks that side only. Expansion, "Show whole file" and
+  the cursor are kept when the layout changes.
 - Context lines can be expanded step by step, or for the whole file.
   Three context lines around each change by default (as git); hidden
   lines are a gap row with buttons: 20 more from either end, or all.
@@ -601,8 +615,14 @@ Available in diff mode only. It shows the textual diff file by file.
   - `y` copies the name at the cursor, else `path:line` on the cursor's
     side (base: the old path of a rename); Copy location gives the same
     `path:line`, or `path:12-15` for a selection.
-- Option to ignore whitespace-only changes (as git's `-w`): an "Ignore
-  whitespace" toolbar button sets `?ws=ignore`, as a new history entry
+- **Toolbar** (D-366): Find, Previous change, Next change, Other side,
+  then "View ▾" (named "View options"), a menu (D-364) with "Show whole
+  file", "Ignore whitespace" and the Layout items. Too slow, or `-w`
+  with no rows: only View, where only Ignore whitespace is on ("No
+  lines here."). No rows at all (binary, notes only): no toolbar. The
+  find bar opens on a row of its own. Keys are in the tips (D-365).
+- Option to ignore whitespace-only changes (as git's `-w`): "Ignore
+  whitespace" in the View menu sets `?ws=ignore`, as a new history entry
   that keeps the hash and the other query params (D-342).
 - **Notes** instead of lines (D-331, D-342): binary (a → b bytes), too
   large, submodule (a → b commits), a blob not in a partial clone, mixed
@@ -621,8 +641,8 @@ Available in diff mode only. It shows the textual diff file by file.
   and line (D-342). `b` and the "Other side" toolbar button switch the
   cursor's side (§5.1, D-349); the button keeps focus and says the
   line.
-  `]`/`[` and the "Next file" / "Previous file" toolbar buttons go to
-  the next or previous changed file (§5.3, D-350).
+  `]`/`[` and the "Next file" / "Previous file" buttons by the page
+  heading go to the next or previous changed file (§5.3, D-350, D-367).
 
 ### 4.6 Expanded (semantic) diff view
 
@@ -805,29 +825,36 @@ side there is no file watching. Instead:
 - After a reload, the current location is preserved by *(module,
   declaration)* when possible. If it no longer exists, the user lands at the
   nearest enclosing module with a notice (no module left: Home).
-- Client (D-354): the Reload button is first in the header's right group, only
-  in browse mode and with `--diff REV` (`r`, §5.3). While it waits it is
-  aria-disabled and says "Reloading…"; errors: "Couldn't list the files.
-  See the terminal." (500), "The server can't reload now. See the
-  terminal." (503), "Reload isn't available in this session." (404), else
-  "Couldn't reload: <message>.". Every new generation is applied at once,
-  whoever started it (another tab too), with one polite "Files reloaded.".
-  The page mounts again at its place, with no new history entry: docs keep
-  the declaration with focus, else the first on screen (a removed one: the
-  module and its "No declaration…" notice; a refs page goes to that docs
-  page); source and diff keep the same code line (D-356); other pages keep
-  the URL. Source: the cursor, the marked lines and the top line on
-  screen, each by its outline declaration plus the offset in it, clamped
-  to it (a line above the first declaration, or one whose declaration is
-  gone: the same line, clamped to the file); no hash stays no hash. Diff:
-  base lines stay (base is a commit); a head line goes through base
+- Client (D-354): the Reload button is first in the header's right
+  group, only in browse mode and with `--diff REV` (`r`, §5.3). While it
+  waits it is aria-disabled and says "Reloading…"; errors: "Couldn't
+  list the files. See the terminal." (500), "The server can't reload
+  now. See the terminal." (503), "Reload isn't available in this
+  session." (404), else "Couldn't reload: <message>.". Every new
+  generation is applied at once, whoever started it (another tab too),
+  with one polite "Files reloaded.". The page mounts again at its place,
+  with no new history entry: docs keep the declaration with focus, else
+  the first on screen (a removed one: the module and its "No
+  declaration…" notice; a refs page goes to that docs page); source and
+  diff keep the same code line (D-356); other pages keep the URL.
+  Source: the cursor, the marked lines and the top line on screen, each
+  by its outline declaration plus the offset in it, clamped to it (a
+  line above the first declaration, or one whose declaration is gone:
+  the same line, clamped to the file); no hash stays no hash. Diff: base
+  lines stay (base is a commit); a head line goes through base
   (`mapLine`) plus its offset, clamped (an added file: the same line,
-  clamped; head gone: that base line). A docs page still at its top stays
-  at the top. Focus moves only if it was in main, and only on that landing
+  clamped; head gone: that base line). A hash on the cursor's row keeps
+  its own side (unified shows head on an equal row, but `#base-L40`
+  stays base). No hash stays no hash: the cursor and the top row on
+  screen are kept, the top row at the top if the cursor fits under it,
+  and a gap the cursor is on stays closed; a later F5 or Back to that
+  entry is a fresh page (D-370). A docs page still at its top stays at
+  the top. Focus moves only if it was in main, and only on that landing
   (not on a later Back). A module or file that is gone has no enclosing
-  module: Home, with "`<what>` is not in the files any more.", also said.
-  The sidebar, the changed files and the header search refetch in place;
-  the find bar, the selection, the hover card and open diff gaps are lost.
+  module: Home, with "`<what>` is not in the files any more.", also
+  said. The sidebar, the changed files and the header search refetch in
+  place; the find bar, the selection, the hover card and open diff gaps
+  are lost.
 - LLM threads carry the snapshot they were asked against. Threads from an
   older snapshot are marked *stale* (§6.6).
 
@@ -836,33 +863,33 @@ side there is no file watching. Instead:
 Every action is reachable by keyboard; a `?` overlay lists the bindings.
 The style is single-key and GitHub/Gmail-like (D-21). Bindings are fixed in
 v1 and work only when no text input has focus. For WCAG 2.1 SC 2.1.4, one
-setting, **"single-key shortcuts: on/off"** (default on, toggle in the `?`
-overlay, the header's ⋯ menu and the user config), turns them all off (D-45). Every action
+setting, **"single-key shortcuts: on/off"** (default on, toggle in the
+`?` overlay and the user config), turns them all off (D-45). Every action
 also has a UI control, so nothing is lost with shortcuts off. Keys match
 the character typed (`event.key`), so Shift is fine where a layout needs
 it for `?`, `/`, `1`, `2`, `3`; with Ctrl, Alt or Meta held no shortcut fires.
 `g d` and `g r` are sequences: the second key within 1 second. The
-header's ⋯ menu has "Keyboard shortcuts", which opens the overlay, also
-when shortcuts are off, and the on/off switch (D-297, D-364).
+header's ⋯ menu has "Keyboard shortcuts", which opens the overlay (and
+its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 
 | Key | Action |
 |-----|--------|
 | `/` | Focus global search (`"text"` in quotes searches file contents) |
 | `j` / `k` | Next / previous declaration (docs, source, expanded diff) or hunk (diff) |
 | `n` / `p` | Next / previous **change** (diff and source views; docs M4) |
-| `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons in the diff and source toolbars (D-350). Diff mode only |
+| `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
 | `s` | Toggle the inline source of the focused declaration |
 | `f` | Find in file (source and diff views) |
-| `1` `2` `3` `4` | Docs · Source · Diff · Expanded diff (`3`/`4` diff mode only). `3` goes to the diff at the cursor's line from the source view, and to the top of the diff from docs, Markdown and refs pages (at the line: M4) |
-| `u` | Toggle unified / side-by-side (diff view). Saves the preference; when the window is too narrow it flips the preference and says so (D-345) |
+| `1` `2` `3` `4` | Docs · Source · Diff · Expanded diff (`3`/`4` diff mode only; the header's view links). `3` goes to the diff at the cursor's line from the source view, and to the top of the diff from docs, Markdown and refs pages (at the line: M4) |
+| `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
 | `b` | View on the other side (base/head), at the same place (§5.1, D-349). Diff mode only |
 | `r` | Reload (§5.2, D-354): the Reload button in the header. Browse mode and `--diff REV` |
 | `t` | Hide or show the sidebar: the sidebar button in the header (D-363) |
 | `a` | Ask the LLM about the focus/selection |
-| `y` | Copy the focused item's primary identifier (§5.7) |
+| `y` | Copy the focused item's primary identifier (§5.7). The name at the cursor in the source and diff views has no button: an accepted D-45 exception (D-368) |
 | `Esc` | Close the hover card if one shows; else close the overlay/panel; clear the selection |
 | `?` | Show the keyboard help (also "Keyboard shortcuts" in the header's ⋯ menu) |
 
@@ -913,7 +940,8 @@ link in the grid, `1`/`2` (D-342).
 - Text scales to 200% without loss of function. Side-by-side diffs fall
   back to unified when the page is under 60rem wide (200% zoom or text
   counts), with the note "Side by side needs a wider window: showing
-  unified."; once fallen back, it needs 62rem to come back (D-344).
+  unified." (plus "Hiding the sidebar may help." while the sidebar
+  shows); once fallen back, it needs 62rem to come back (D-344, D-366).
 - Reflows to one column (header, then sidebar, then main) at 320px wide,
   with no sideways scroll (D-212).
 
@@ -1023,7 +1051,8 @@ link in the grid, `1`/`2` (D-342).
 (D-32) Copying important information must take one action.
 - A **copy button** appears on hover or focus next to (D-299; in the
   sidebar trees it is mouse only, and `y` works there):
-  - file paths (copied relative to ROOT);
+  - file paths (copied relative to ROOT; not by a Markdown page's h1,
+    where Copy location does it, D-369);
   - module names;
   - qualified declaration names (`Data.Foo.bar`; for instances, the
     instance head);

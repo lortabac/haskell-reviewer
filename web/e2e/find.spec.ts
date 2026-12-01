@@ -54,9 +54,22 @@ test("the hint and the button, closed", async ({ page, server }) => {
   await open(page, server.base + big);
   await expect(findButton(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator("main .code-hint")).toHaveText(
-    "Browser find sees only visible lines — use Find (f) to search the whole file",
+    "Browser find sees only visible lines — use Find to search the whole file",
   );
+  await expect(findButton(page)).toHaveAttribute("data-tip", "Key: f");
   await expect(page.locator("main .code-find-bar")).toBeHidden();
+});
+
+test("the bar is on a row of its own (D-366)", async ({ page, server }) => {
+  await open(page, server.base + big);
+  await findButton(page).click();
+  const bar = page.locator("main .code-find-bar");
+  await expect(bar).toBeVisible();
+  const b = await findButton(page).boundingBox();
+  const r = await bar.boundingBox();
+  const tb = await page.locator("main .code-toolbar").boundingBox();
+  expect(r!.y).toBeGreaterThanOrEqual(b!.y + b!.height - 1);
+  expect(Math.abs(r!.x - tb!.x)).toBeLessThan(2);
 });
 
 test("an off-screen match: found, announced, scrolled to; Esc focuses it", async ({
@@ -156,9 +169,10 @@ for (const height of [600, 800]) {
     await find(page, "l");
     await expect(live(page)).toHaveText("Match 1 of 20000, line 1");
     expect(await pageHeight()).toBeLessThanOrEqual(closed);
-    // The bar fits beside the button: no new row.
-    const after = (await toolbar.boundingBox())?.height ?? 999;
-    expect(after).toBeLessThanOrEqual(before + 1);
+    // The bar is a row of its own (D-366); the code box gives up the
+    // room.
+    const after = (await toolbar.boundingBox())?.height ?? 0;
+    expect(after).toBeGreaterThan(before + 10);
   });
 }
 

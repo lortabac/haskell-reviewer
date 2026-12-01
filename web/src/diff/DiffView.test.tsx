@@ -4,6 +4,7 @@ import { fakeLayout } from "../../test/layout";
 import { mountAppAt, unmountApp } from "../../test/mount";
 import { diffSession } from "../../test/sessions";
 import { defaultPrefs, type Prefs } from "../api/prefs";
+import { checked, menuItem, pickView, viewButton } from "../../test/menu";
 import { texts } from "./DiffView";
 import { stepTexts } from "./words";
 
@@ -193,14 +194,11 @@ describe("DiffView", () => {
     expect(
       document.activeElement?.closest(".code-row")?.getAttribute("data-key"),
     ).toBe("0");
-    const whole = [...main.querySelectorAll("button")].find(
-      (b) => b.textContent === "Show whole file",
-    );
-    expect(whole?.getAttribute("aria-pressed")).toBe("false");
-    whole?.click();
+    expect(checked(main, texts.wholeFile)).toBe("false");
+    pickView(main, texts.wholeFile);
     await vi.waitFor(() => expect(g.getAttribute("aria-rowcount")).toBe("22"));
-    expect(whole?.getAttribute("aria-pressed")).toBe("true");
-    whole?.click();
+    expect(checked(main, texts.wholeFile)).toBe("true");
+    pickView(main, texts.wholeFile);
     // Back to what was open.
     await vi.waitFor(() => expect(g.getAttribute("aria-rowcount")).toBe("16"));
   });
@@ -448,7 +446,7 @@ describe("DiffView", () => {
     expect(urls(fetch).some((u) => u.startsWith("/tok/api/file/"))).toBe(false);
   });
 
-  it("too slow, then rows with ws: focus stays on the ws button", async () => {
+  it("too slow, then rows with ws: focus stays on the View button", async () => {
     const { main } = open("/tok/diff/src/A.hs", {
       "/tok/api/diff/src/A.hs": [200, diffBody({ diff: { kind: "too-slow" } })],
       "/tok/api/diff/src/A.hs?ws=ignore": [
@@ -456,18 +454,22 @@ describe("DiffView", () => {
         diffBody({ ignoreWhitespace: true }),
       ],
     });
-    const button = () =>
-      [...main.querySelectorAll("button")].find(
-        (b) => b.textContent === texts.ws,
-      );
+    const button = () => viewButton(main);
     await vi.waitFor(() => expect(button()).toBeDefined());
     const before = button();
     // No rows: no Find button.
     const find = () =>
       main.querySelector<HTMLButtonElement>(".code-find-button");
     expect(find()?.hidden).toBe(true);
+    // No rows: only Ignore whitespace works.
+    expect(menuItem(main, texts.wholeFile)?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    expect(menuItem(main, "Unified")?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     before?.focus();
-    before?.click();
+    pickView(main, texts.ws);
     await ready(main);
     expect(button()).toBe(before);
     expect(document.activeElement).toBe(before);
@@ -488,14 +490,11 @@ describe("DiffView", () => {
       ],
     });
     await ready(main);
-    const button = () =>
-      [...main.querySelectorAll("button")].find(
-        (b) => b.textContent === texts.ws,
-      );
-    expect(button()?.getAttribute("aria-pressed")).toBe("false");
+    const button = () => viewButton(main);
+    expect(checked(main, texts.ws)).toBe("false");
     const n = window.history.length;
     button()?.focus();
-    button()?.click();
+    pickView(main, texts.ws);
     await vi.waitFor(() =>
       expect(urls(fetch)).toContain("/tok/api/diff/src/A.hs?ws=ignore"),
     );
@@ -505,8 +504,8 @@ describe("DiffView", () => {
     );
     expect(window.history.length).toBe(n + 1);
     await ready(main);
-    expect(button()?.getAttribute("aria-pressed")).toBe("true");
-    // The same button: focus stayed on it.
+    expect(checked(main, texts.ws)).toBe("true");
+    // The same button: focus went back to it.
     expect(document.activeElement).toBe(button());
     await vi.waitFor(() =>
       expect(main.querySelector(".code-line-target")).not.toBeNull(),
@@ -746,24 +745,24 @@ describe("DiffView", () => {
     await ready(main);
     press("j");
     expect(focusedKey()).toBe("0");
-    const whole = button(main, texts.wholeFile)!;
-    whole.focus();
-    whole.click();
+    viewButton(main)!.focus();
+    pickView(main, texts.wholeFile);
     press("j");
     expect(focusedKey()).toBe("15");
   });
 
-  it("too slow with -w on: the ws toggle stays, to turn it off", async () => {
+  it("too slow with -w on: the View menu stays, to turn ws off", async () => {
     const { main } = open("/tok/diff/src/A.hs?ws=ignore", {
       "/tok/api/diff/src/A.hs?ws=ignore": [
         200,
         diffBody({ ignoreWhitespace: true, diff: { kind: "too-slow" } }),
       ],
     });
-    await vi.waitFor(() =>
-      expect(button(main, texts.ws)?.getAttribute("aria-pressed")).toBe("true"),
+    await vi.waitFor(() => expect(checked(main, texts.ws)).toBe("true"));
+    expect(menuItem(main, texts.wholeFile)?.getAttribute("aria-disabled")).toBe(
+      "true",
     );
-    expect(button(main, texts.wholeFile)).toBeUndefined();
+    expect(button(main, stepTexts.nextChange)).toBeUndefined();
   });
 
   it("Try again: still too slow is said; then the grid takes focus", async () => {
@@ -1004,9 +1003,15 @@ describe("DiffView", () => {
         expect(main.textContent).toContain(texts.tooNarrow),
       );
       expect(main.querySelector(".diff-text .file-note")?.textContent).toBe(
-        "Side by side needs a wider window: showing unified.",
+        "Side by side needs a wider window: showing unified. Hiding the sidebar may help.",
       );
       expect(main.querySelector(".diff-half")).toBeNull();
+      // The menu: the shown layout checked, side by side off (D-366).
+      expect(checked(main, "Unified")).toBe("true");
+      expect(checked(main, "Side by side")).toBe("false");
+      const sbs = menuItem(main, "Side by side")!;
+      expect(sbs.getAttribute("aria-disabled")).toBe("true");
+      expect(sbs.textContent).toContain(texts.needsWider);
       // Unified row 10 is the removed line.
       await vi.waitFor(() => expect(at()).toEqual({ side: "base", key: "10" }));
       // Not back before 62rem.
@@ -1026,9 +1031,7 @@ describe("DiffView", () => {
       const resize = fakeWidth(1000);
       const { main } = open("/tok/diff/src/A.hs?layout=split");
       await ready(main);
-      const whole = [...main.querySelectorAll("button")].find(
-        (b) => b.textContent === texts.wholeFile,
-      )!;
+      const whole = viewButton(main)!;
       whole.focus();
       resize(900);
       await vi.waitFor(() =>
@@ -1154,16 +1157,15 @@ describe("DiffView", () => {
 
     describe("layout pref (D-345)", () => {
       const splitPrefs: Prefs = { ...defaultPrefs, diffLayout: "split" };
+      // The View menu's Layout group (D-366).
       const group = (main: HTMLElement) =>
-        main.querySelector<HTMLElement>('[role="group"][aria-label="Layout"]')!;
-      const btn = (main: HTMLElement, name: string) =>
-        [...group(main).querySelectorAll("button")].find(
-          (b) => b.textContent === name,
+        main.querySelector<HTMLElement>(
+          '[role="menu"] [role="group"][aria-label="Layout"]',
         )!;
-      const pressed = (main: HTMLElement) =>
-        [...group(main).querySelectorAll("button")].map((b) => [
-          b.textContent,
-          b.getAttribute("aria-pressed"),
+      const checkedLayouts = (main: HTMLElement) =>
+        [...group(main).querySelectorAll('[role="menuitemradio"]')].map((b) => [
+          b.firstChild?.textContent,
+          b.getAttribute("aria-checked"),
         ]);
       const posts = (fetch: ReturnType<typeof stubFetch>) =>
         (fetch.mock.calls as unknown as [string, RequestInit?][])
@@ -1178,7 +1180,7 @@ describe("DiffView", () => {
       it("the group: Unified pressed with the default pref", async () => {
         const { main } = open("/tok/diff/src/A.hs");
         await ready(main);
-        expect(pressed(main)).toEqual([
+        expect(checkedLayouts(main)).toEqual([
           ["Unified", "true"],
           ["Side by side", "false"],
         ]);
@@ -1189,7 +1191,7 @@ describe("DiffView", () => {
         const { main } = open("/tok/diff/src/A.hs", {}, false, splitPrefs);
         await ready(main);
         expect(main.querySelector(".diff-half")).not.toBeNull();
-        expect(pressed(main)).toEqual([
+        expect(checkedLayouts(main)).toEqual([
           ["Unified", "false"],
           ["Side by side", "true"],
         ]);
@@ -1198,13 +1200,13 @@ describe("DiffView", () => {
       it("a click saves the pref and switches", async () => {
         const { main, fetch } = open("/tok/diff/src/A.hs");
         await ready(main);
-        btn(main, "Side by side").click();
+        pickView(main, "Side by side");
         await vi.waitFor(() =>
           expect(main.querySelector(".diff-half")).not.toBeNull(),
         );
         expect(posts(fetch)).toEqual([{ diffLayout: "split" }]);
         expect(location.search).toBe("");
-        btn(main, "Unified").click();
+        pickView(main, "Unified");
         await vi.waitFor(() =>
           expect(main.querySelector(".diff-half")).toBeNull(),
         );
@@ -1228,7 +1230,7 @@ describe("DiffView", () => {
         );
         await ready(main);
         const before = history.length;
-        btn(main, "Unified").click();
+        pickView(main, "Unified");
         await vi.waitFor(() => expect(location.search).toBe("?ws=ignore"));
         expect(history.length).toBe(before);
         expect(posts(fetch)).toEqual([{ diffLayout: "unified" }]);
@@ -1246,7 +1248,7 @@ describe("DiffView", () => {
         );
         await ready(main);
         expect(main.querySelector(".diff-half")).toBeNull();
-        expect(pressed(main)).toEqual([
+        expect(checkedLayouts(main)).toEqual([
           ["Unified", "true"],
           ["Side by side", "false"],
         ]);
@@ -1284,7 +1286,7 @@ describe("DiffView", () => {
         await ready(main);
         await new Promise((r) => setTimeout(r, 100));
         const scrolled = vi.spyOn(window, "scrollTo");
-        btn(main, "Unified").click();
+        pickView(main, "Unified");
         await vi.waitFor(() => expect(location.search).toBe(""));
         expect(location.hash).toBe("#head-L9");
         expect(scrolled).not.toHaveBeenCalled();
@@ -1325,25 +1327,55 @@ describe("DiffView", () => {
         await vi.waitFor(() => expect(said()).toBe("Unified."));
       });
 
-      it("u when too narrow: the pref flips, the status says why", async () => {
+      it("u when too narrow: says why, changes nothing (D-366)", async () => {
         fakeWidth(900);
         const { main, fetch } = open("/tok/diff/src/A.hs");
         await ready(main);
         cellOf(main, 9, "head").focus();
         press("u");
-        await vi.waitFor(() => expect(said()).toBe("Side by side."));
-        // The note says why; the key status doesn't say it twice.
         await vi.waitFor(() =>
-          expect(main.querySelector(".diff-text .file-note")?.textContent).toBe(
-            "Side by side needs a wider window: showing unified.",
-          ),
+          expect(said()).toBe("Side by side needs a wider window."),
         );
-        expect(posts(fetch)).toEqual([{ diffLayout: "split" }]);
-        expect(pressed(main)).toEqual([
-          ["Unified", "false"],
-          ["Side by side", "true"],
+        expect(posts(fetch)).toEqual([]);
+        expect(checkedLayouts(main)).toEqual([
+          ["Unified", "true"],
+          ["Side by side", "false"],
         ]);
+        // The menu item says the same.
+        pickView(main, "Side by side");
+        await vi.waitFor(() => expect(said()).toBe(texts.needsWider));
+        expect(posts(fetch)).toEqual([]);
         expect(main.querySelector(".diff-half")).toBeNull();
+        // No note: side by side isn't wanted.
+        expect(main.querySelector(".diff-text .file-note")).toBeNull();
+      });
+
+      it("the pref split, too narrow: unified checked, the pref kept", async () => {
+        const resize = fakeWidth(900);
+        const { main, fetch } = open(
+          "/tok/diff/src/A.hs",
+          {},
+          false,
+          splitPrefs,
+        );
+        await ready(main);
+        await vi.waitFor(() =>
+          expect(main.querySelector(".diff-text .file-note")).not.toBeNull(),
+        );
+        expect(checkedLayouts(main)).toEqual([
+          ["Unified", "true"],
+          ["Side by side", "false"],
+        ]);
+        expect(posts(fetch)).toEqual([]);
+        // The checked item does nothing: the saved split stays.
+        pickView(main, "Unified");
+        await new Promise((r) => setTimeout(r, 50));
+        expect(posts(fetch)).toEqual([]);
+        expect(main.querySelector(".diff-text .file-note")).not.toBeNull();
+        resize(1000);
+        await vi.waitFor(() =>
+          expect(main.querySelector(".diff-half")).not.toBeNull(),
+        );
       });
     });
   });
@@ -1516,7 +1548,10 @@ describe("b, the other side (D-349)", () => {
     const { main } = open("/tok/diff/src/A.hs?layout=split#base-L11");
     await ready(main);
     const b = otherButton(main)!;
-    expect(b.textContent).toBe("Other side (b)");
+    // The key is in the tip, not the label (D-365).
+    expect(b.textContent).toBe("Other side");
+    expect(b.dataset.tip).toBe("Key: b");
+    expect(b.getAttribute("aria-keyshortcuts")).toBe("b");
     b.focus();
     b.click();
     expect(document.activeElement).toBe(b);

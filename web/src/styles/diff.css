@@ -269,11 +269,6 @@
   -webkit-user-select: none;
 }
 
-/* Toolbar parts shown only with rows (DiffView): no box of their own. */
-.diff-tools {
-  display: contents;
-}
-
 /* The row of the current find hit (code.css): the bar on the sign
    (unified) or on the half's number (split). */
 .code-find-line > .diff-sign,

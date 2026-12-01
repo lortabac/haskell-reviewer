@@ -88,7 +88,7 @@ export const keymap: readonly KeyRow[] = [
     keys: ["]"],
     label: "Next changed file (module in docs)",
     where: "Diff, source, docs (diff mode)",
-    control: "Next file button (diff, source); docs: the sidebar, Changed only",
+    control: "Next file button by the page heading (docs, source, diff)",
   },
   {
     id: "prevFile",
@@ -96,8 +96,7 @@ export const keymap: readonly KeyRow[] = [
     keys: ["["],
     label: "Previous changed file (module in docs)",
     where: "Diff, source, docs (diff mode)",
-    control:
-      "Previous file button (diff, source); docs: the sidebar, Changed only",
+    control: "Previous file button by the page heading (docs, source, diff)",
   },
   {
     id: "layout",
@@ -105,7 +104,7 @@ export const keymap: readonly KeyRow[] = [
     keys: ["u"],
     label: "Unified or side by side",
     where: "Diff",
-    control: "Unified / Side by side buttons",
+    control: "View menu: Unified / Side by side (diff)",
   },
   {
     id: "open",
@@ -153,7 +152,10 @@ export const keymap: readonly KeyRow[] = [
     keys: ["y"],
     label: "Copy the name or path of the focused item",
     where: "Everywhere",
-    control: "Copy buttons, Copy location in the header",
+    // The name at the cursor (source, diff) has no button: an accepted
+    // D-45 exception (D-368).
+    control:
+      "Copy buttons, Copy location in the header; the name at the cursor (source, diff): key only",
   },
   {
     id: "docsView",
@@ -177,7 +179,7 @@ export const keymap: readonly KeyRow[] = [
     keys: ["3"],
     label: "Diff view",
     where: "Diff mode",
-    control: "Diff link in the header; Show diff here (source)",
+    control: "Diff link in the header",
   },
   {
     id: "otherSide",

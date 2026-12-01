@@ -1,5 +1,5 @@
-// The ⋯ menu at the right of the header (D-364): theme (D-203), the
-// single-key shortcuts switch and the ? overlay (D-297).
+// The ⋯ menu at the right of the header (D-364): theme (D-203) and the
+// ? overlay (D-297), which has the single-key shortcuts switch (D-371).
 import type { JSX } from "solid-js";
 import { themes, type Theme } from "../api/prefs";
 import { useKeys } from "../keys/KeysProvider";
@@ -33,12 +33,6 @@ export function SettingsMenu(): JSX.Element {
           })),
         },
         { kind: "separator" },
-        {
-          kind: "check",
-          label: "Single-key shortcuts",
-          checked: prefs.singleKeyShortcuts,
-          set: (v) => prefs.setSingleKeyShortcuts(v),
-        },
         {
           kind: "item",
           label: "Keyboard shortcuts",

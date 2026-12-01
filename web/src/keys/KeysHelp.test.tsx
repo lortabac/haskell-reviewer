@@ -68,7 +68,9 @@ describe("the ? overlay", () => {
     expect(rows.length).toBe(22);
     const u = [...rows].find((r) => r.textContent?.includes("Unified or side"));
     expect(u?.textContent).toContain("u");
-    expect(u?.textContent).toContain("Unified / Side by side buttons");
+    expect(u?.textContent).toContain(
+      "View menu: Unified / Side by side (diff)",
+    );
     expect(dialog()?.textContent).toContain("Go to definition");
   });
 

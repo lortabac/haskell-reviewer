@@ -17,6 +17,7 @@ import {
   textSlice,
 } from "./support/copy";
 import { expect, test } from "./support/fixtures";
+import { pickView } from "./support/menu";
 import { makeRenamesProject } from "./support/project";
 import type { Server } from "./support/server";
 
@@ -211,8 +212,7 @@ test("Ctrl+A: CRLF kept per side, no BOM, all rows after a scroll", async ({
 }) => {
   const server = await start(startServer, diffviewProject.root);
   // crlf.txt and bom.txt have equal rows only: one gap.
-  const whole = () =>
-    page.getByRole("button", { name: "Show whole file" }).click();
+  const whole = () => pickView(page, "Show whole file");
   let g = await open(page, server, "crlf.txt");
   await g.locator(".code-cell").first().click();
   await page.keyboard.press("ControlOrMeta+a");

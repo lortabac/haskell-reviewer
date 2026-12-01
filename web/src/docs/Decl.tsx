@@ -35,6 +35,7 @@ import { useLinks } from "./links";
 import type { PageIndex } from "./pageIndex";
 import { createSourceToggle } from "./SourceToggle";
 import { firstCodeLine } from "./source";
+import { useKeyHint } from "../keys/useKeyHint";
 
 export { WarningNotice } from "./decls/common";
 
@@ -71,6 +72,8 @@ export function Decl(props: {
     <RefsLink d={props.decl as Pick<DeclInfo, "n" | "name">} label={what()} />
   );
   const toggle = createSourceToggle(source, what);
+  const sourceHint = useKeyHint("sourceView", () => "Go to source");
+  const copyHint = useKeyHint("copy");
   const derivedFor = () => {
     const f = head().derivedFor;
     return f === undefined || f.n === props.home ? undefined : f;
@@ -113,7 +116,8 @@ export function Decl(props: {
                 href={h()}
                 aria-label={`Go to source of ${what()}`}
                 data-glyph="source"
-                data-tip="Go to source"
+                data-tip={sourceHint().tip}
+                aria-keyshortcuts={sourceHint().shortcuts}
               />
             )}
           </Show>
@@ -126,6 +130,7 @@ export function Decl(props: {
                   ? "Copy instance head"
                   : `Copy ${props.decl.name}`
               }
+              keyHint={copyHint()}
             />
           </Show>
         </p>

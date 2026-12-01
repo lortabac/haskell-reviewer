@@ -41,7 +41,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function mount() {
+function mount(keysOn = false) {
   const [cursor, setCursor] = createSignal<Cursor>({
     line: 1,
     col: 9,
@@ -66,6 +66,7 @@ function mount() {
               api={() => ({ cursor, focusAt }) as never}
               onHits={onHits}
               handle={(h) => (close = h.closeQuietly)}
+              keysOn={keysOn}
             />
           )}
         />
@@ -96,6 +97,14 @@ function mount() {
 }
 
 describe("RefsBar", () => {
+  // D-366 (review r2): the label in the tip only when it is cut; the
+  // keys only while they are on.
+  it("tip: nothing for a short label with keys off; the keys when on", () => {
+    expect(mount().refs().getAttribute("data-tip")).toBeNull();
+    dispose?.();
+    expect(mount(true).refs().getAttribute("data-tip")).toBe("Keys: g then r");
+  });
+
   it("opens on the hit under the cursor; Next and Previous wrap", () => {
     const m = mount();
     expect(m.refs().textContent).toBe("References to ys");

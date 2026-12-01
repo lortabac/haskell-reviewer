@@ -46,6 +46,7 @@ import { copyText } from "../copy/clipboard";
 import { lastFocus } from "../copy/lastFocus";
 import { pushOrigin } from "../source/origin";
 import { CopyButton } from "../copy/CopyButton";
+import { FileStepButtons } from "../diff/FileStepButtons";
 import { location as locationText } from "../copy/names";
 import { declCopyText, declLine } from "./copyText";
 import { loadingModulesText, useModules } from "../modules/store";
@@ -188,40 +189,46 @@ function DocsPage(props: { moduleRef: string }): JSX.Element {
     );
   }
   return (
-    <Switch
-      fallback={
-        <>
-          <PageTitle text={props.moduleRef} />
-          <h1 class="docs-title" tabindex="-1">
-            {props.moduleRef}
-          </h1>
-          <Show when={result()?.kind === "error"}>
-            <p class="docs-error">Couldn't load this module.</p>
-          </Show>
-          <Show when={result() === undefined && slow()}>
-            <p>Loading…</p>
-          </Show>
-        </>
-      }
-    >
-      <Match when={result()?.kind === "not-found"}>
-        <NotFound query={props.moduleRef} />
-      </Match>
-      <Match when={page()} keyed>
-        {(p) =>
-          p.parse.kind === "parsed" ? (
-            <ModulePage
-              page={p}
-              parsed={p.parse}
-              typedRef={props.moduleRef}
-              takeBytes={takeBytes}
-            />
-          ) : (
-            <TextOnlyPage page={p} parse={p.parse} />
-          )
+    <>
+      {/* Out of the Switch: mounted once per page (D-350's refocus). */}
+      <Show when={result()?.kind !== "not-found"}>
+        <FileStepButtons />
+      </Show>
+      <Switch
+        fallback={
+          <>
+            <PageTitle text={props.moduleRef} />
+            <h1 class="docs-title" tabindex="-1">
+              {props.moduleRef}
+            </h1>
+            <Show when={result()?.kind === "error"}>
+              <p class="docs-error">Couldn't load this module.</p>
+            </Show>
+            <Show when={result() === undefined && slow()}>
+              <p>Loading…</p>
+            </Show>
+          </>
         }
-      </Match>
-    </Switch>
+      >
+        <Match when={result()?.kind === "not-found"}>
+          <NotFound query={props.moduleRef} />
+        </Match>
+        <Match when={page()} keyed>
+          {(p) =>
+            p.parse.kind === "parsed" ? (
+              <ModulePage
+                page={p}
+                parsed={p.parse}
+                typedRef={props.moduleRef}
+                takeBytes={takeBytes}
+              />
+            ) : (
+              <TextOnlyPage page={p} parse={p.parse} />
+            )
+          }
+        </Match>
+      </Switch>
+    </>
   );
 }
 

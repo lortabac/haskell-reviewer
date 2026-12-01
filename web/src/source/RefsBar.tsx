@@ -9,8 +9,11 @@ import {
   createUniqueId,
   type JSX,
   on,
+  onCleanup,
+  onMount,
 } from "solid-js";
 import type { Target } from "../api/source";
+import { keyHint } from "../keys/keyHint";
 import { refsHref } from "../refs/urls";
 import { usePageSide } from "../session";
 import type { CodeApi, FindHits } from "./CodeView";
@@ -39,6 +42,8 @@ export interface RefsBarProps {
   handle?: (h: RefsHandle) => void;
   // Called right before it goes to the refs page.
   onLeave?: () => void;
+  // The singleKeyShortcuts pref: "Keys: g then r" in the tip (D-365).
+  keysOn?: boolean | undefined;
 }
 
 export interface RefsHandle {
@@ -76,6 +81,23 @@ export function RefsBar(props: RefsBarProps): JSX.Element {
       ? `References to ${cut(t.name)}`
       : "References";
   };
+  // Is the label cut (28ch, code.css)? Measured: after each new label,
+  // and when the span's size changes (fonts, zoom).
+  let labelEl!: HTMLSpanElement;
+  const [isCut, setCut] = createSignal(false);
+  const measure = () => setCut(labelEl.scrollWidth > labelEl.clientWidth);
+  createEffect(on(label, measure));
+  onMount(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(labelEl);
+    onCleanup(() => ro.disconnect());
+  });
+  // The tip: the full label when it is cut, and the keys while they
+  // are on.
+  const tip = () =>
+    keyHint("references", props.keysOn === true, isCut() ? label() : undefined)
+      .tip;
   // A note is for the token it was said about.
   createEffect(on(target, () => setNote(""), { defer: true }));
 
@@ -223,9 +245,12 @@ export function RefsBar(props: RefsBarProps): JSX.Element {
         type="button"
         class="code-refs-button"
         aria-controls={barId}
+        data-tip={tip()}
         onClick={run}
       >
-        {label()}
+        <span class="code-refs-label" ref={(el) => (labelEl = el)}>
+          {label()}
+        </span>
       </button>
       <div
         id={barId}

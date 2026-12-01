@@ -1,5 +1,5 @@
 // The find toolbar above the source view (T09, G11): the Find button,
-// the hint and, when open, the bar. Enter in the input moves to the
+// the page's buttons, the bar when open, the hint. Enter in the input moves to the
 // next hit and stays in the input; Esc or Close puts focus on the
 // current hit. The count goes to a live region. The diff view uses it
 // too, with its own Finder (diff/find.ts).
@@ -14,6 +14,7 @@ import {
   onCleanup,
   untrack,
 } from "solid-js";
+import { keyHint } from "../keys/keyHint";
 import {
   type Finder,
   type FindHits,
@@ -47,8 +48,9 @@ export interface FindBarProps {
   onOpen?: () => void;
   // Gets ways to drive the bar (the f and Esc keys).
   handle?: (h: FindHandle) => void;
-  // Shown after "Find" in the hint, like "(f)".
-  keyHint?: string | undefined;
+  // The singleKeyShortcuts pref: the Find button's key tip and
+  // aria-keyshortcuts (D-365).
+  keysOn?: boolean | undefined;
   // Only the children show: no button, bar or hint (a diff with no
   // rows). The toolbar stays, so focus on a child stays too.
   off?: boolean | undefined;
@@ -191,6 +193,7 @@ export function FindBar(props: FindBarProps): JSX.Element {
     },
   });
   const toggle = () => (open() ? close() : show());
+  const findKey = () => keyHint("find", props.keysOn === true);
   // Off: close if open. Focus in what goes (the button, the bar) moves
   // to the first child button still shown. Read before the parts hide.
   let lost = false;
@@ -242,6 +245,8 @@ export function FindBar(props: FindBarProps): JSX.Element {
         hidden={props.off}
         aria-expanded={open()}
         aria-controls={barId}
+        aria-keyshortcuts={findKey().shortcuts}
+        data-tip={findKey().tip}
         onClick={toggle}
       >
         Find
@@ -291,9 +296,7 @@ export function FindBar(props: FindBarProps): JSX.Element {
         </button>
       </div>
       <span class="code-hint" hidden={props.off}>
-        {`Browser find sees only visible lines — use Find${
-          props.keyHint === undefined ? "" : ` ${props.keyHint}`
-        } to search the whole file`}
+        Browser find sees only visible lines — use Find to search the whole file
       </span>
       <p class="sr-only code-find-status" role="status">
         {said()}

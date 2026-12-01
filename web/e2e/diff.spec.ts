@@ -5,6 +5,13 @@
 import type { Locator, Page } from "@playwright/test";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
+import {
+  expectChecked,
+  pickView,
+  viewButton,
+  viewItem,
+  viewMenu,
+} from "./support/menu";
 import type { Server } from "./support/server";
 
 const diff = "HEAD~1..HEAD";
@@ -80,11 +87,10 @@ test("rows, gaps and expanding them", async ({
 
   // Whole file, on a fresh page: every row, then back.
   await open(page, server, "src/Calc.hs");
-  const whole = page.getByRole("button", { name: "Show whole file" });
-  await whole.click();
-  await expect(whole).toHaveAttribute("aria-pressed", "true");
+  await pickView(page, "Show whole file");
+  await expectChecked(page, "Show whole file", true);
   await expect(g).toHaveAttribute("aria-rowcount", "95");
-  await whole.click();
+  await pickView(page, "Show whole file");
   await expect(g).toHaveAttribute("aria-rowcount", "19");
 });
 
@@ -316,20 +322,76 @@ test("the ws toggle: a new history entry, the hash kept", async ({
   const server = await start(startServer, diffviewProject.root);
   const g = await open(page, server, "ws.txt#head-L1");
   await expect(g).toHaveAttribute("aria-rowcount", "2");
-  const ws = page.getByRole("button", { name: "Ignore whitespace" });
-  await expect(ws).toHaveAttribute("aria-pressed", "false");
-  await ws.click();
+  // In the View menu (D-366); focus back on its button.
+  await expectChecked(page, "Ignore whitespace", false);
+  await pickView(page, "Ignore whitespace");
   await expect(page).toHaveURL(/\/diff\/ws\.txt\?ws=ignore#head-L1$/);
-  await expect(ws).toHaveAttribute("aria-pressed", "true");
+  await expectChecked(page, "Ignore whitespace", true);
   await expect(g).toHaveAttribute("aria-rowcount", "1");
   await expect(page.locator("main .file-note")).toHaveText([
     "No changes when whitespace is ignored.",
   ]);
-  await expect(ws).toBeFocused();
+  await expect(viewButton(page)).toBeFocused();
   await page.goBack();
   await expect(page).toHaveURL(/\/diff\/ws\.txt#head-L1$/);
   await expect(g).toHaveAttribute("aria-rowcount", "2");
-  await expect(ws).toHaveAttribute("aria-pressed", "false");
+  await expectChecked(page, "Ignore whitespace", false);
+});
+
+// The View menu by keyboard (D-364's rules, D-366's items). Each key
+// waits for its focus step.
+test("the View menu by keyboard; axe with it open", async ({
+  page,
+  startServer,
+  diffviewProject,
+}) => {
+  const server = await start(startServer, diffviewProject.root);
+  const g = await open(page, server, "src/Calc.hs");
+  const item = (name: string) => viewItem(page, name);
+  await viewButton(page).focus();
+  await expect(viewButton(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(viewMenu(page)).toBeVisible();
+  await expect(item("Show whole file")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Ignore whitespace")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(item("Side by side")).toBeFocused();
+  await expect(item("Unified")).toHaveAttribute("aria-checked", "true");
+  // The keys in the tips.
+  await expect(item("Unified")).toHaveAttribute("data-tip", "Key: u");
+  for (const t of themes) {
+    await page.emulateMedia({ colorScheme: t.scheme });
+    await expectNoAxeViolations(page, `View menu open (${t.scheme})`);
+  }
+  // A single key does nothing in a menu.
+  await page.keyboard.press("j");
+  await expect(item("Side by side")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(item("Show whole file")).toBeFocused();
+  // Space toggles and keeps the menu open.
+  await page.keyboard.press(" ");
+  await expect(item("Show whole file")).toHaveAttribute("aria-checked", "true");
+  await expect(viewMenu(page)).toBeVisible();
+  await expect(g).toHaveAttribute("aria-rowcount", "95");
+  // Esc closes it, focus back on the button.
+  await page.keyboard.press("Escape");
+  await expect(viewMenu(page)).toBeHidden();
+  await expect(viewButton(page)).toBeFocused();
+  // No rows (a binary file, -w on): only Ignore whitespace works.
+  await page.goto(server.base + "diff/data.bin?ws=ignore");
+  await expect(page.locator("main h1")).toHaveText("data.bin");
+  await viewButton(page).click();
+  await expect(viewMenu(page)).toBeVisible();
+  await expect(item("Show whole file")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await expect(item("Unified")).toHaveAttribute("aria-disabled", "true");
+  await expect(item("Ignore whitespace")).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
 });
 
 test("j / k go by hunk, n / p by change; no more at the ends", async ({

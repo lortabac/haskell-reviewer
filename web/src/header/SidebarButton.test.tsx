@@ -42,7 +42,7 @@ describe("SidebarButton", () => {
     expect(b?.getAttribute("aria-label")).toBe("Sidebar");
     expect(b?.getAttribute("aria-expanded")).toBe("true");
     expect(b?.getAttribute("aria-controls")).toBe(nav()?.id);
-    expect(b?.getAttribute("data-tip")).toBe("Hide the sidebar. Key: t");
+    expect(b?.getAttribute("data-tip")).toBe("Hide the sidebar.\nKey: t");
     expect(b?.getAttribute("aria-keyshortcuts")).toBe("t");
   });
 
@@ -51,7 +51,9 @@ describe("SidebarButton", () => {
     button()?.click();
     expect(nav()?.hidden).toBe(true);
     expect(button()?.getAttribute("aria-expanded")).toBe("false");
-    expect(button()?.getAttribute("data-tip")).toBe("Show the sidebar. Key: t");
+    expect(button()?.getAttribute("data-tip")).toBe(
+      "Show the sidebar.\nKey: t",
+    );
     const calls = fetch.mock.calls as unknown as [string, RequestInit][];
     const post = calls.find(([u, i]) => u === "/tok/api/prefs" && i?.body);
     expect(JSON.parse(post?.[1].body as string)).toEqual({
