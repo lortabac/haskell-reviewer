@@ -25,6 +25,8 @@ module HaskellReviewer.Server.Api
     cbor,
     serverError,
     readFailed,
+    There (..),
+    stillThere,
 
     -- * Internal, for tests
     cborWarmUp,
@@ -356,9 +358,10 @@ moduleApp api side segs req respond
         Right snap -> case found snap of
           Nothing -> respond (missing snap)
           Just (i, m) -> case m.source of
-            HaskellSource f -> do
-              awaitImports snap.resolver importWait i
-              fromIndex snap i f.path
+            HaskellSource f ->
+              whenThere api snap f.path (respond (missing snap)) respond $ do
+                awaitImports snap.resolver importWait i
+                fromIndex snap i f.path
             GeneratedSource f -> answer snap i (Just f.path) (GeneratedModule f.tool)
             PreprocessedSource f ->
               answer snap i (Just f.path) (PreprocessedModule f.tool)
@@ -454,9 +457,10 @@ sourceApp api side segs req respond
                in view snap (viewOf snap path Nothing False body)
         | otherwise -> view snap (plain snap path Nothing)
       Just i -> case (.source) <$> findModule snap.modules i of
-        Just (HaskellSource _) -> do
-          awaitImports snap.resolver importWait i
-          fromIndex snap path i
+        Just (HaskellSource _) ->
+          whenThere api snap path (respond (missing snap)) respond $ do
+            awaitImports snap.resolver importWait i
+            fromIndex snap path i
         _ -> view snap (plain snap path (Just i))
     fromIndex snap path i =
       awaitModule snap.index i >>= \case
@@ -515,6 +519,54 @@ withMarkdown api snap path gone respond k =
     GotNotLocal -> k MarkdownNotLocal
   where
     env = MarkdownEnv {path = path, exists = (`Map.member` snap.files.entries)}
+
+-- | What 'stillThere' found.
+data There
+  = StillThere
+  | -- | Gone, or not a file any more (a link).
+    NotThere
+  | -- | A read error, logged.
+    ThereUnreadable Text
+
+-- | Is a module's file still there? The index keeps the parse, so
+-- without this a file deleted after indexing still gets a 200 (B-2).
+-- We read it again, so we agree with api/file. A link counts as gone,
+-- as the index worker says. A file read from a blob can't change, so
+-- it isn't read. A blob not in the local repo is there: the slot
+-- answers not-local, and the worker logged it. Costs a full read per
+-- request, as api/file; a stat would do if that ever matters.
+stillThere :: FilesApi -> Snapshot -> RelPath -> IO There
+stillThere api snap path
+  | Just _ <- sharedBlob snap.source path = pure StillThere
+  | otherwise = case Map.lookup path snap.files.entries of
+      Nothing -> pure NotThere
+      Just kind ->
+        api.readEntry snap path kind >>= \case
+          Left ReadGone -> pure NotThere
+          Left (ReadFailed why) -> do
+            logCantRead api snap path why
+            pure (ThereUnreadable why)
+          Left (ReadMissing _) -> pure StillThere
+          Right (TextContent _) -> pure StillThere
+          Right (Binary _) -> pure StillThere
+          Right (TooLarge _) -> pure StillThere
+          Right _ -> pure NotThere
+
+-- | Run the last action if the module's file is still there
+-- ('stillThere'). Gone: the first action. A read error: a 500.
+whenThere ::
+  FilesApi ->
+  Snapshot ->
+  RelPath ->
+  IO ResponseReceived ->
+  (Response -> IO ResponseReceived) ->
+  IO ResponseReceived ->
+  IO ResponseReceived
+whenThere api snap path gone respond k =
+  stillThere api snap path >>= \case
+    StillThere -> k
+    NotThere -> gone
+    ThereUnreadable _ -> respond (serverError "cannot read file")
 
 -- | What 'withText' read.
 data TextRead = GotText Text | GotNotText | GotNotLocal

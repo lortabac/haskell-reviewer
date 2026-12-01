@@ -25,6 +25,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LBS
 import Data.Text (Text)
+import HaskellReviewer.Core.FileContent (FileContent (..), LinkInfo (..))
 import HaskellReviewer.Core.Git (ObjectId (..))
 import HaskellReviewer.Core.Sides (Sides (..))
 import HaskellReviewer.Effects.FileSystem (ListError (..), ReadError (..))
@@ -139,6 +140,16 @@ tests =
         notFound (indexed refsApi) "?module=R.Shape&decl=val:guess" "decl"
         -- Instances have no name.
         notFound (indexed refsApi) "?module=R.Shape&decl=inst:HasArea:Shape" "decl",
+      testCase "home gone after indexing: 404; unreadable: 500 (B-2)" $ do
+        -- Indexed with the file there; the route reads it again.
+        let now r = (indexed refsApi) {readEntry = \_ _ _ -> pure r}
+            link = Link LinkInfo {target = "x.hs", resolved = Nothing}
+        forM_ [Left ReadGone, Right link] $ \r -> do
+          gone <- getApiQuery (now r) refsPath okQuery
+          (gone.status, gone.body)
+            @?= (404, "{\"generation\":1,\"kind\":\"not-found\",\"what\":\"module\"}")
+        failed <- getApiQuery (now (Left (ReadFailed "Permission denied"))) refsPath okQuery
+        (failed.status, failed.body) @?= (500, "cannot read file"),
       testCase "the first of each param counts" $ do
         a <- refsOk (indexed refsApi) "?decl=val:big&module=R.Shape&module=R.Use&decl=x"
         a.decl @?= "val:big",

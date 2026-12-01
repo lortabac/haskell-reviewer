@@ -335,6 +335,13 @@ moduleTests =
       lines' <- readIORef logged
       assertBool (show lines') $
         "haskell-reviewer: cannot read pkg/src/Foo.hs: Permission denied" `elem` lines',
+    testCase "module: gone after indexing: 404, not the old parse (B-2)" $ do
+      -- Indexed with the file there; the route reads it gone, or a link.
+      let link = Link LinkInfo {target = "x.hs", resolved = Nothing}
+      forM_ [Left ReadGone, Right link] $ \now -> do
+        let api = (indexed projectApi) {readEntry = \_ _ _ -> pure now}
+        r <- getApi api ["api", "module", "tree", "Foo"]
+        (r.status, r.body) @?= (404, moduleNotFound),
     testCase "module: blob not in the local repo: 200 not-local (D-359), logged" $ do
       logged <- newIORef []
       let api =

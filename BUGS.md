@@ -140,6 +140,14 @@ the re-check note).
 - why it matters: the source view takes its text from `api/file` and its
   runs from `api/source` (§11.6.2). Here it gets runs and a 404 for the
   text: a source page that cannot render, instead of a "not found" notice.
+- Fixed: the index keeps the parse, so both routes served it. Now they
+  read the file again before answering from the index (`whenThere` in
+  `Server/Api.hs`), as `api/file` does. Gone, or now a symlink: the 404
+  JSON. Unreadable (`chmod 000`): 500 `cannot read file`, as D-265 says.
+  A file read from a blob (commit sides, clean working-tree files) isn't
+  read again: it can't change. `api/refs` had the same gap for its home
+  module; it does the same check now (`stillThere`), so a gone home
+  module is a 404 `what: module`, as D-294 says.
 
 ## B-3. Code inside Haddock comments is not highlighted
 

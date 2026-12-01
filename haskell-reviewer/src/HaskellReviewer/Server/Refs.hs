@@ -23,6 +23,7 @@ import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.ModuleModel (ParsedModule (..))
 import HaskellReviewer.Core.Modules
   ( FoundModule (..),
+    HaskellFile (..),
     ModuleId,
     ModuleIndex,
     ModuleSource (..),
@@ -50,7 +51,7 @@ import HaskellReviewer.Core.ResolveWarmUp
   )
 import HaskellReviewer.Core.Search (ModuleCandidate (..), moduleCandidates)
 import HaskellReviewer.Effects.FileSystem (ListError (..))
-import HaskellReviewer.Server.Api (FilesApi, fromSideSnapshot)
+import HaskellReviewer.Server.Api (FilesApi, There (..), fromSideSnapshot, stillThere)
 import HaskellReviewer.Server.Security (methodNotAllowed, notFound)
 import HaskellReviewer.Server.Wire
   ( RefsMissing (..),
@@ -105,7 +106,7 @@ a declaration id ('renderDeclId').
 - an unknown ref;
 - no source to parse (generated, no source);
 - the parse gave no module (text only, not text, too large);
-- the module's file is gone.
+- the module's file is gone (read again before the wait, B-2).
 
 The same with "decl": a name the module doesn't declare (instances
 have none).
@@ -124,7 +125,7 @@ with 'encodeRefs'. See Note [Find references] in
 
 -- | @GET api\/refs\/\<side>?module=…&decl=…@. See Note [Refs route].
 refsApp :: FilesApi -> Text -> Application
-refsApp api side = refsWith (fromSideSnapshot api side fromSnapshot)
+refsApp api side = refsWith (fromSideSnapshot api side (fromSnapshot api))
 
 -- | Builds the shared values (keys, finder, lines, encoder) before
 -- request threads race on them (Q-RTS-BLACKHOLE): runs the route on
@@ -198,19 +199,24 @@ data Home
   | -- | Parsed, with its names.
     HomeParsed ModuleId [NameEntry]
 
-fromSnapshot :: Snapshot -> Source
-fromSnapshot snap =
+fromSnapshot :: FilesApi -> Snapshot -> Source
+fromSnapshot api snap =
   Source
     { generation = snap.generation,
       home = \ref -> case resolveModuleRef snap.modules ref of
         Just i
-          | Just (HaskellSource _) <- (.source) <$> findModule snap.modules i ->
-              awaitModule snap.index i >>= \case
-                Just (Right (IndexedParsed _)) -> do
-                  names <- atomically (readNames snap.index)
-                  pure (HomeParsed i (Map.findWithDefault [] i names))
-                Just (Left e) -> pure (HomeFailed e)
-                _ -> pure NoHome
+          | Just (HaskellSource f) <- (.source) <$> findModule snap.modules i ->
+              -- The index keeps the parse: is the file still there (B-2)?
+              stillThere api snap f.path >>= \case
+                NotThere -> pure NoHome
+                ThereUnreadable why -> pure (HomeFailed (SourceUnreadable why))
+                StillThere ->
+                  awaitModule snap.index i >>= \case
+                    Just (Right (IndexedParsed _)) -> do
+                      names <- atomically (readNames snap.index)
+                      pure (HomeParsed i (Map.findWithDefault [] i names))
+                    Just (Left e) -> pure (HomeFailed e)
+                    _ -> pure NoHome
         _ -> pure NoHome,
       find = \i d enc -> withRequest snap.index $ do
         a <- findReferences snap.resolver (orderOf candidate path) i d
