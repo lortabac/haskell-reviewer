@@ -45,7 +45,10 @@ data RichEnv = RichEnv
   { -- | A name's @target@ and @link@ fields.
     name :: NameRef -> [(Text, Encoding)],
     -- | A module's ref, if it's in the project.
-    moduleRef :: ModuleName -> Maybe Text
+    moduleRef :: ModuleName -> Maybe Text,
+    -- | Colours for code: 'colourCode' for Haddock, 'id' for Markdown
+    -- (its inline code has no language).
+    code :: [Inline] -> [Inline]
   }
 
 -- | No names, no modules: Markdown.
@@ -53,7 +56,8 @@ noNames :: RichEnv
 noNames =
   RichEnv
     { name = const [("target", Cbor.null_), ("link", Cbor.null_)],
-      moduleRef = const Nothing
+      moduleRef = const Nothing,
+      code = id
     }
 
 -- | @{blocks, since}@.
@@ -82,7 +86,7 @@ blocks env = Cbor.list block
             ("inlines", encodeInlines env h.title),
             ("anchor", Cbor.nullable Cbor.text h.anchor)
           ]
-      CodeBlock is -> Cbor.obj [kind "code", ("inlines", encodeInlines env is)]
+      CodeBlock is -> Cbor.obj [kind "code", ("inlines", encodeInlines (noColour env) (env.code is))]
       UnorderedList items ->
         Cbor.obj [kind "bullets", ("items", Cbor.list (blocks env) items)]
       OrderedList items ->
@@ -175,7 +179,7 @@ encodeInlines env = Cbor.list inline
       Str t -> Cbor.obj [kind "text", ("text", Cbor.text t)]
       Emphasis is -> Cbor.obj [kind "emphasis", ("inlines", encodeInlines env is)]
       Bold is -> Cbor.obj [kind "bold", ("inlines", encodeInlines env is)]
-      Code is -> Cbor.obj [kind "code", ("inlines", encodeInlines env is)]
+      Code is -> Cbor.obj [kind "code", ("inlines", encodeInlines (noColour env) (env.code is))]
       Math style t ->
         Cbor.obj
           [ kind "math",
@@ -226,6 +230,12 @@ encodeInlines env = Cbor.list inline
             ("anchor", Cbor.text l.anchor),
             ("label", Cbor.nullable (encodeInlines env) l.label)
           ]
+      Coloured d t ->
+        Cbor.obj [kind "token", ("class", Cbor.int (fromEnum d)), ("text", Cbor.text t)]
+
+-- | Inside code: it's coloured already, don't lex it again.
+noColour :: RichEnv -> RichEnv
+noColour env = env {code = id}
 
 kind :: Text -> (Text, Encoding)
 kind k = ("kind", Cbor.text k)

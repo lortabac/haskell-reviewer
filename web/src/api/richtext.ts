@@ -46,6 +46,7 @@ export const inlineKinds = [
   "strike",
   "file",
   "anchor",
+  "token",
 ] as const;
 
 export const mathStyles = ["inline", "display"] as const;
@@ -121,7 +122,10 @@ export type Inline =
       label: Inline[] | null;
     }
   // A heading of the same page.
-  | { kind: "anchor"; anchor: string; label: Inline[] | null };
+  | { kind: "anchor"; anchor: string; label: Inline[] | null }
+  // Code in a colour, inside Haddock code only: class is the source
+  // view's class number (displayClasses).
+  | { kind: "token"; class: number; text: string };
 
 // A Haddock comment and where it is.
 export interface DocComment {
@@ -199,7 +203,21 @@ export function decodeInline(value: unknown, path: string): Inline {
         anchor: field(o, "anchor", path, str),
         label: field(o, "label", path, nullable(decodeInlines)),
       };
+    case "token":
+      return {
+        kind,
+        class: field(o, "class", path, displayClass),
+        text: field(o, "text", path, str),
+      };
   }
+}
+
+function displayClass(value: unknown, path: string): number {
+  const n = nat(value, path);
+  if (n >= displayClasses.length) {
+    throw new DecodeError(path, "a display class number");
+  }
+  return n;
 }
 
 export const decodeInlines = array(decodeInline);

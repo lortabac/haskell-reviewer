@@ -50,6 +50,7 @@ import HaskellReviewer.Core.Code
     plainCode,
     typeHead,
   )
+import HaskellReviewer.Core.CodeColour (colourCode)
 import HaskellReviewer.Core.Decls
   ( AnnTarget (..),
     ArgType (..),
@@ -290,7 +291,11 @@ the module is in the project, and its anchor as written: Haddock's
 versions are decimal text, as they can be over 2^53; a number is null,
 and since too, when haddock-library may have got it wrong (Note [Big
 numbers] in "HaskellReviewer.Core.Parser.Haddock"). URLs are http or
-https ('SafeUrl'); the client checks again.
+https ('SafeUrl'); the client checks again. Code (a code block or inline
+code) is lexed as Haskell: its plain text comes cut into {kind: token,
+class, text}, class a display class number as the source view's runs
+(D-373, Note [Code in comments] in "HaskellReviewer.Core.CodeColour").
+Markdown's inline code has none.
 -}
 
 {- Note [Instance placement]
@@ -1285,7 +1290,7 @@ inlines env = encodeInlines (richEnv env)
 
 -- | Names and modules, linked as on this page.
 richEnv :: Env -> RichEnv
-richEnv env = RichEnv {name = nameFields, moduleRef = refOf}
+richEnv env = RichEnv {name = nameFields, moduleRef = refOf, code = colourCode}
   where
     nameFields r =
       let local = target r

@@ -175,6 +175,8 @@ inline names = \case
   Strike is -> "strike" : sub is
   FileLink l -> ("file " <> relPathText l.path) : maybe [] sub l.label
   AnchorLink l -> ("anchor " <> l.anchor) : maybe [] sub l.label
+  -- Made when the page is encoded: never in a parse.
+  Coloured d t -> ["coloured " <> Text.pack (show d) <> " " <> quote t]
   where
     sub = nested . concatMap (inline names)
     ns = \case

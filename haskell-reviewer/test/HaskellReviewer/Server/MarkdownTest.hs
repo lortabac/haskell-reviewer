@@ -46,7 +46,8 @@ allInlines =
     "ModuleLink",
     "Strike",
     "FileLink",
-    "AnchorLink"
+    "AnchorLink",
+    "Coloured"
   ]
 
 -- | The constructor name, from 'Show'.
@@ -99,3 +100,4 @@ inlineKids = \case
   Strike is -> is
   FileLink l -> concat l.label
   AnchorLink l -> concat l.label
+  Coloured _ _ -> []

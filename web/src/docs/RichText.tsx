@@ -199,7 +199,8 @@ function block(
   }
 }
 
-// A Markdown code block: the source view's colours (code.css).
+// Coloured code (a Markdown code block, Haddock code): the source
+// view's colours (code.css).
 function pieces(ps: Piece[]): (JSX.Element | string)[] {
   return ps.map(([cls, text]) =>
     cls === null ? (
@@ -323,5 +324,7 @@ function inline(i: Inline, links: Links): JSX.Element {
       const href = links.anchor?.(i.anchor);
       return href === undefined ? text : <a href={href}>{text}</a>;
     }
+    case "token":
+      return pieces([[i.class, i.text]]);
   }
 }

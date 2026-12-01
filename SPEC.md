@@ -984,7 +984,8 @@ link in the grid, `1`/`2` (D-342).
   uses no highlighting library: the server sends a token stream and the
   client maps classes to theme colours.
 - It applies to the full-source, inline-source, diff and expanded-diff
-  views, and to docs signatures and code inside Haddock text (D-300).
+  views, and to docs signatures and code inside Haddock text (D-300,
+  D-373).
   Haddock-rendered prose itself is not highlighted.
 - There is **no semantic colouring**, such as distinguishing locals from
   top-level or imported names. Links and hover already convey that.

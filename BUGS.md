@@ -186,6 +186,11 @@ the re-check note).
 - note: `Code`/`CodeBlock` in `Core/RichText.hs` hold `[Inline]`; only
   `CodeListing` holds `[Piece]`. No fixture covers Haddock code, which is
   how the gap survived the tests.
+- Fixed (D-373): `@…@` code, block and inline, is lexed when the page is
+  encoded (`colourCode` in `Core/CodeColour.hs`, the same lexer as
+  Markdown blocks). Its plain text comes as `{kind: token, class, text}`;
+  names inside stay links. `RichText.tsx` draws a token with the `hl-*`
+  class. `>>>` examples are still plain.
 
 ---
 

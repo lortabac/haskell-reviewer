@@ -177,6 +177,7 @@ warmUpDoc =
         AnchorLink AnchorRef {anchor = "h", label = Nothing},
         AnchorLink AnchorRef {anchor = "h", label = Just [Str "l"]}
       ]
+        <> [Coloured d "x" | d <- [minBound .. maxBound]]
     modName = ModuleName "M"
     lbl = [Str "l"]
     nameRef = NameRef {namespace = AnyNs, qualifier = Nothing, occ = "x", written = "x"}

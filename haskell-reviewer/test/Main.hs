@@ -26,6 +26,7 @@ import HaskellReviewer.Core.AddressTest qualified
 import HaskellReviewer.Core.BlobIdTest qualified
 import HaskellReviewer.Core.CabalFileTest qualified
 import HaskellReviewer.Core.ChangedTest qualified
+import HaskellReviewer.Core.CodeColourTest qualified
 import HaskellReviewer.Core.CodeTest qualified
 import HaskellReviewer.Core.CommitFilesTest qualified
 import HaskellReviewer.Core.ConfigGoldenTest qualified
@@ -205,6 +206,7 @@ main = do
         HaskellReviewer.Core.WorkTreeTest.tests,
         HaskellReviewer.Core.CabalFileTest.tests,
         HaskellReviewer.Core.ChangedTest.tests,
+        HaskellReviewer.Core.CodeColourTest.tests,
         -- toml-parser's and aeson's shared values, built before the
         -- tests use them in parallel (Q-RTS-BLACKHOLE).
         withResource (warmUpConfig >> warmUpPrefs >> warmUpLangs) (const (pure ())) $ \_ ->
