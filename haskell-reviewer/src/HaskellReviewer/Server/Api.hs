@@ -25,6 +25,8 @@ module HaskellReviewer.Server.Api
     cbor,
     serverError,
     readFailed,
+    There (..),
+    stillThere,
 
     -- * Internal, for tests
     cborWarmUp,
@@ -518,13 +520,40 @@ withMarkdown api snap path gone respond k =
   where
     env = MarkdownEnv {path = path, exists = (`Map.member` snap.files.entries)}
 
--- | Run the last action if the module's file is still there. The index
--- keeps the parse, so without this a file deleted after indexing still
--- gets a 200 (B-2). We read it again, so we agree with api/file. Gone,
--- or not a file any more (a link): the first action, as the index
--- worker says. A read error: its 500. A file read from a blob can't
--- change, so it isn't read. Costs a full read per request, as
--- api/file; a stat would do if that ever matters.
+-- | What 'stillThere' found.
+data There
+  = StillThere
+  | -- | Gone, or not a file any more (a link).
+    NotThere
+  | -- | A read error, logged.
+    ThereUnreadable Text
+
+-- | Is a module's file still there? The index keeps the parse, so
+-- without this a file deleted after indexing still gets a 200 (B-2).
+-- We read it again, so we agree with api/file. A link counts as gone,
+-- as the index worker says. A file read from a blob can't change, so
+-- it isn't read. A blob not in the local repo is there: the slot
+-- answers not-local, and the worker logged it. Costs a full read per
+-- request, as api/file; a stat would do if that ever matters.
+stillThere :: FilesApi -> Snapshot -> RelPath -> IO There
+stillThere api snap path
+  | Just _ <- sharedBlob snap.source path = pure StillThere
+  | otherwise = case Map.lookup path snap.files.entries of
+      Nothing -> pure NotThere
+      Just kind ->
+        api.readEntry snap path kind >>= \case
+          Left ReadGone -> pure NotThere
+          Left (ReadFailed why) -> do
+            logCantRead api snap path why
+            pure (ThereUnreadable why)
+          Left (ReadMissing _) -> pure StillThere
+          Right (TextContent _) -> pure StillThere
+          Right (Binary _) -> pure StillThere
+          Right (TooLarge _) -> pure StillThere
+          Right _ -> pure NotThere
+
+-- | Run the last action if the module's file is still there
+-- ('stillThere'). Gone: the first action. A read error: a 500.
 whenThere ::
   FilesApi ->
   Snapshot ->
@@ -533,20 +562,11 @@ whenThere ::
   (Response -> IO ResponseReceived) ->
   IO ResponseReceived ->
   IO ResponseReceived
-whenThere api snap path gone respond k
-  | Just _ <- sharedBlob snap.source path = k
-  | otherwise = case Map.lookup path snap.files.entries of
-      Nothing -> gone
-      Just kind ->
-        api.readEntry snap path kind >>= \case
-          Left ReadGone -> gone
-          Left (ReadFailed why) -> respond =<< readFailed api snap path why
-          -- The slot answers not-local; the worker logged it.
-          Left (ReadMissing _) -> k
-          Right (TextContent _) -> k
-          Right (Binary _) -> k
-          Right (TooLarge _) -> k
-          Right _ -> gone
+whenThere api snap path gone respond k =
+  stillThere api snap path >>= \case
+    StillThere -> k
+    NotThere -> gone
+    ThereUnreadable _ -> respond (serverError "cannot read file")
 
 -- | What 'withText' read.
 data TextRead = GotText Text | GotNotText | GotNotLocal

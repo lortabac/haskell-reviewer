@@ -139,6 +139,14 @@ tests =
         notFound (indexed refsApi) "?module=R.Shape&decl=val:guess" "decl"
         -- Instances have no name.
         notFound (indexed refsApi) "?module=R.Shape&decl=inst:HasArea:Shape" "decl",
+      testCase "home gone after indexing: 404; unreadable: 500 (B-2)" $ do
+        -- Indexed with the file there; the route reads it again.
+        let now e = (indexed refsApi) {readEntry = \_ _ _ -> pure (Left e)}
+        gone <- getApiQuery (now ReadGone) refsPath okQuery
+        (gone.status, gone.body)
+          @?= (404, "{\"generation\":1,\"kind\":\"not-found\",\"what\":\"module\"}")
+        failed <- getApiQuery (now (ReadFailed "Permission denied")) refsPath okQuery
+        (failed.status, failed.body) @?= (500, "cannot read file"),
       testCase "the first of each param counts" $ do
         a <- refsOk (indexed refsApi) "?decl=val:big&module=R.Shape&module=R.Use&decl=x"
         a.decl @?= "val:big",

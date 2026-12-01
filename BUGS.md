@@ -145,8 +145,9 @@ the re-check note).
   `Server/Api.hs`), as `api/file` does. Gone, or now a symlink: the 404
   JSON. Unreadable (`chmod 000`): 500 `cannot read file`, as D-265 says.
   A file read from a blob (commit sides, clean working-tree files) isn't
-  read again: it can't change. Not fixed here: `api/refs` has the same
-  gap for a home module deleted after indexing (D-294 says 404).
+  read again: it can't change. `api/refs` had the same gap for its home
+  module; it does the same check now (`stillThere`), so a gone home
+  module is a 404 `what: module`, as D-294 says.
 
 ## B-3. Code inside Haddock comments is not highlighted
 
