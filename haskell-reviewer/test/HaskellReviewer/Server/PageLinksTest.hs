@@ -60,8 +60,9 @@ import IndexSupport (MemProject (..), libFile, memProject, modId)
 import ResolveDump (Fixture (..), cases, loadFixture, resolveInput)
 import ResolveDump qualified as Dump (fixtureDir)
 import System.Mem (getAllocationCounter)
-import Test.Tasty (DependencyType (..), TestTree, after, testGroup)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -206,7 +207,7 @@ docNamesCase = do
 
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     testGroup
       "Linear time: page links"
       [ testCase "n signatures naming one external type: one target" $

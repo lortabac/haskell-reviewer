@@ -42,11 +42,11 @@ import System.Mem (getAllocationCounter)
 import Test.Tasty
   ( DependencyType (..),
     TestTree,
-    after,
     dependentTestGroup,
     testGroup,
   )
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -170,13 +170,26 @@ it doesn't depend on the machine's load, and every quadratic bug we had
 quadratically. Wall time at 4n was 6 to 8.3 times the time at n even
 when linear (GC, small sizes), too close to the quadratic cases.
 
-The group still runs after every other test, one test at a time.
+The group still runs after every other test, one test at a time. Each
+"Linear time" group waits on one gate test, "Linear time gate". The
+gate is last in Main and waits for all the rest. Why not a pattern for
+the whole suite on each group: tasty rereads every matching test's
+status each time a worker looks for work. With 115 linear tests and
+~2,000 matches each, that cost a lot of CPU (D-378). Use
+'afterLinearTimeGate' for a new group.
+
+One group, "Linear time: parser", is a wall-clock guard, not an
+allocation test. It is here only to run after the rest.
+
+A run filtered with -p drops the gate unless the pattern keeps it: then
+the groups run beside the others. Add || /Linear time gate/ to the
+pattern, e.g. -p '/Parsing/ || /Linear time gate/'.
 -}
 
 -- | Linear-time tests for hostile input. See Note [Linear time tests].
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     dependentTestGroup
       "Linear time"
       AllFinish
