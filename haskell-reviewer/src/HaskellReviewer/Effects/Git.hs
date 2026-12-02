@@ -137,7 +137,8 @@ fails --version: also exit 2.
 
 We only run --version, rev-parse (--is-inside-work-tree; --show-prefix
 --show-object-format --is-shallow-repository; --verify; --git-path
-index), merge-base, ls-files (--stage, --stage --debug, --others
+index), merge-base, symbolic-ref --quiet (origin/HEAD),
+ls-files (--stage, --stage --debug, --others
 --exclude-standard), ls-tree, check-attr -z --stdin, config -z
 --get-regexp for a few core keys, and cat-file --batch-command (SPEC
 §11.4.1). None of them writes, and none runs a filter (D-311).

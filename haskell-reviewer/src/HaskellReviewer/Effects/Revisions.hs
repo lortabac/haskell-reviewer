@@ -26,7 +26,8 @@ import HaskellReviewer.Core.Revspec
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Effects.Git (Git, GitError, mergeBase, resolveCommit)
 
--- | Why the revisions of @--diff@ don't give the commits. Exit 2.
+-- | Why the revisions of @--diff@ (or @--branch@) don't give the commits.
+-- Exit 2.
 data DiffError
   = -- | An end (or @REV@) that names no commit: unknown, or a blob or
     -- tree. As typed.

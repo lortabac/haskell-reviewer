@@ -660,8 +660,9 @@ startUp deps args = do
               probed <- deps.probeFiles logger root opts.diff
               case probed of
                 Left e -> do
-                  -- Browse mode only fails on git: no flag in the message.
-                  let flag = maybe "--diff" requestFlag opts.diff
+                  -- Browse mode only fails on git, whose message has
+                  -- no flag: any text will do.
+                  let flag = maybe "" requestFlag opts.diff
                   startupFailed deps (BadProbe flag e) `finally` tracer.close
                 Right probe ->
                   serve deps logger opts root defaults langs probe tracer shutdown t0 w0

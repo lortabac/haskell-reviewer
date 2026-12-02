@@ -1664,6 +1664,9 @@ calls, all with the hardening below:
   commit (`a..b` prints ids and fails; `^main` prints `^<id>`; D-316).
   `merge-base --all <base> <head>` for `...`, on the resolved ids: the
   first base is used. No base in a shallow clone: the message says so.
+- Default branch, for `--branch` (D-377): `symbolic-ref --quiet
+  --end-of-options refs/remotes/origin/HEAD` (exit 1: none), then the
+  `rev-parse --verify` above on each candidate, full and short name.
 - Commit sides: `ls-tree -r -z --long --full-tree <commit>` per side.
   Paths outside ROOT are counted (D-43; at most 100,000 kept), the
   rest are made relative to ROOT. A missing blob (partial clone) has
@@ -1712,8 +1715,8 @@ calls, all with the hardening below:
   - `-c core.untrackedCache=false`: no cache to write;
   - `-c safe.bareRepository=explicit`: a bare repo planted in the tree
     is not used;
-  - a time limit: 30 s for `--version`, `rev-parse`, `merge-base` and
-    `config`; 120 s
+  - a time limit: 30 s for `--version`, `rev-parse`, `merge-base`,
+    `symbolic-ref` and `config`; 120 s
     for `ls-tree`, `ls-files` and `check-attr`; 30 s per `cat-file`
     read (D-312). A FIFO in the tree (as `.gitattributes`, or set as
     `core.excludesFile`) blocks `check-attr` and `ls-files --others`.

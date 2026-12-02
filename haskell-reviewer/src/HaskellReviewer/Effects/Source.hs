@@ -258,11 +258,12 @@ data Probe
 data ProbeError
   = -- | git can't be used (both modes).
     ProbeGit GitError
-  | -- | @--diff@ and no git on PATH.
+  | -- | @--diff@ or @--branch@, and no git on PATH.
     ProbeNoGit
-  | -- | @--diff@ and ROOT is not in a git work tree. The ROOT.
+  | -- | @--diff@ or @--branch@, and ROOT is not in a git work tree. The
+    -- ROOT.
     ProbeNotWorkTree FilePath
-  | -- | The revisions of @--diff@ don't give the commits.
+  | -- | The revisions of @--diff@ or @--branch@ don't give the commits.
     ProbeDiff DiffError
   | -- | @--branch@ and no origin/HEAD, main or master.
     ProbeNoDefaultBranch

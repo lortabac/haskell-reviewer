@@ -190,7 +190,11 @@ tests =
           found "master" >>= (@?= Just "master")
           found "other" >>= (@?= Nothing)
           -- A tag main too: the full name.
-          found "tagged" >>= (@?= Just "refs/heads/main"),
+          found "tagged" >>= (@?= Just "refs/heads/main")
+          -- origin/HEAD a plain ref: skipped.
+          found "plainhead" >>= (@?= Just "main")
+          -- A local branch origin/main elsewhere: the full name.
+          found "shadow" >>= (@?= Just "refs/remotes/origin/main"),
         testCase "probe --branch: DEFAULT...NAME" $ do
           t <- get
           setup <- gitSetup (t </> "home") gitProbeTimeLimit
@@ -217,12 +221,19 @@ tests =
               renderProbeError "--branch" e
                 @?= "--branch: unknown revision or not a commit: nope"
             Right _ -> assertFailure "probe worked"
+          probe "plain" "feat" >>= \case
+            Left e ->
+              renderProbeError "--branch" e
+                @?= "--branch needs ROOT in a git work tree: "
+                  <> Text.pack (t </> "plain")
+            Right _ -> assertFailure "probe worked"
       ]
 
 -- | The fixture, a plain dir, an empty HOME, a shallow clone with
 -- every branch tip, and a clone of main with an untracked file. For
 -- the default branch: master only (and a dangling origin/HEAD), other
--- only, and main with a tag main elsewhere.
+-- only, main with a tag main elsewhere, origin/HEAD as a plain ref,
+-- and a local branch origin/main ahead of the remote one.
 makeRepos :: IO FilePath
 makeRepos = do
   tmp <- getCanonicalTemporaryDirectory
@@ -244,6 +255,15 @@ makeRepos = do
   small "tagged" "main"
   git (t </> "tagged") ["tag", "main"]
   git (t </> "tagged") ["commit", "-q", "--allow-empty", "-m", "two"]
+  small "plainhead" "main"
+  git (t </> "plainhead") ["update-ref", "refs/remotes/origin/HEAD", "HEAD"]
+  small "shadow" "main"
+  git (t </> "shadow") ["update-ref", "refs/remotes/origin/main", "HEAD"]
+  git
+    (t </> "shadow")
+    ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]
+  git (t </> "shadow") ["commit", "-q", "--allow-empty", "-m", "two"]
+  git (t </> "shadow") ["branch", "origin/main"]
   pure t
 
 quiet :: Logger
