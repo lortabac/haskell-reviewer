@@ -90,9 +90,10 @@ import Hedgehog.Range qualified as Range
 import System.Directory qualified as Dir
 import System.FilePath (takeExtension)
 import System.Mem (getAllocationCounter)
-import Test.Tasty (DependencyType (..), TestTree, after, dependentTestGroup, testGroup)
+import Test.Tasty (DependencyType (..), TestTree, dependentTestGroup, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -944,7 +945,7 @@ warmUpCovers = case parseSource defaultParseSettings occurrencesWarmUp of
 -- is built with the parse.
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     dependentTestGroup
       "Linear time: occurrences"
       AllFinish

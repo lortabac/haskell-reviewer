@@ -28,9 +28,10 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import System.Mem (getAllocationCounter)
 import System.Timeout (timeout)
-import Test.Tasty (DependencyType (..), TestTree, after, testGroup)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -188,7 +189,7 @@ alwaysEnds = property $ do
 
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     testGroup
       "Linear time: lang"
       [ testCase "words, strings and comments" $

@@ -521,13 +521,15 @@ linear time is tested under the length cap. Markup it parses in
 quadratic time is tested above the cap, and in many short comments: the
 cap and the table rule (Note [Haddock cost]) are what keep those
 linear. The group runs after every other test, the Declarations
-one included.
+one included: it waits on the other "Linear time" tests and the gate,
+which waits on the rest. A short pattern (~80 matches) is cheaper for
+tasty than one on the whole suite (D-378).
 -}
 
 -- | See Note [Hostile comments].
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time: Haddock/" $
+  after AllFinish "/Linear time/ && !/Linear time: Haddock/" $
     dependentTestGroup
       "Linear time: Haddock"
       AllFinish

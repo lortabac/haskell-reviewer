@@ -94,9 +94,10 @@ import System.Directory qualified as Dir
 import System.FilePath (dropExtension)
 import System.IO.Unsafe (unsafePerformIO)
 import System.Mem (getAllocationCounter)
-import Test.Tasty (DependencyType (..), TestTree, after, testGroup)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Golden (goldenVsString)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -799,7 +800,7 @@ tshow = Text.pack . show
 -- tests] in "HaskellReviewer.Core.DeclsTest".
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     testGroup
       "Linear time: source links"
       [ testCase "n locals, each used" $

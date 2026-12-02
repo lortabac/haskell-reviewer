@@ -31,6 +31,10 @@ module TestSupport
     baselineFds,
     assertFds,
     cancelledManyTimes,
+
+    -- * Test order
+    linearTimeGate,
+    afterLinearTimeGate,
   )
 where
 
@@ -79,7 +83,10 @@ import System.Process
     proc,
     waitForProcess,
   )
-import Test.Tasty.HUnit (Assertion, assertFailure, (@?=))
+import Test.Tasty (DependencyType (..), TestTree)
+-- Qualified: a local name below is also called after.
+import Test.Tasty qualified as Tasty (after)
+import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 
 -- * Temp dirs
 
@@ -407,3 +414,20 @@ readFds file = do
     fdOf line = case break (== "->") (words line) of
       (before@(_ : _), _ : _) -> read (last before)
       (ws, _) -> read (last ws)
+
+-- * Test order
+
+-- | Waits for every test but the "Linear time" ones. Must be the last
+-- test of the suite: workers scan the waiting tests in list order
+-- (D-321). See Note [Linear time tests] in
+-- "HaskellReviewer.Core.DeclsTest".
+linearTimeGate :: TestTree
+linearTimeGate =
+  Tasty.after AllFinish "!/Linear time/" $
+    testCase "Linear time gate" (pure ())
+
+-- | Run after 'linearTimeGate', so after every other test. One pattern
+-- with one match: cheap for tasty, unlike @!/Linear time/@ on each
+-- group (D-378).
+afterLinearTimeGate :: TestTree -> TestTree
+afterLinearTimeGate = Tasty.after AllFinish "/Linear time gate/"

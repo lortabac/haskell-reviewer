@@ -102,9 +102,10 @@ import ResolveDump
     resolveInput,
   )
 import System.IO.Unsafe (unsafePerformIO)
-import Test.Tasty (DependencyType (..), TestTree, after, testGroup)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -1233,7 +1234,7 @@ plainImport t a l =
 -- list scanned per name), counts comparisons instead: 'filterCompares'.
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     testGroup
       "Linear time: resolution"
       [ testCase "a re-export chain" $

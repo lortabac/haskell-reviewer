@@ -138,7 +138,7 @@ import HaskellReviewer.Session.SnapshotTest qualified
 import HaskellReviewer.Session.TextStoreTest qualified
 import Test.Tasty (DependencyType (..), after, defaultMain, testGroup, withResource)
 import Test.Tasty.HUnit (testCase)
-import TestSupport (warmUpTempDirs)
+import TestSupport (linearTimeGate, warmUpTempDirs)
 
 main :: IO ()
 main = do
@@ -229,14 +229,10 @@ main = do
         -- The line diff tests are heavy (big diffs, GBs allocated): run
         -- beside the others, their GC pauses push 5 s guards in the
         -- parser tests over (D-321). So they wait for all else but the
-        -- "Linear time" groups (which run after them), through
-        -- one gate test: a broad pattern on each of them makes tasty
-        -- rescan ~1,600 dependencies per waiter (about 470 s of CPU, as
-        -- in D-318). Each worker looking for work checks the waiting
-        -- tests in list order, so the gate (which reads its ~1,600
-        -- dependencies) is last, and this group stays here, ahead of
-        -- the "Linear time" waiters. That layout cost the least CPU of
-        -- the ones measured (D-321).
+        -- "Linear time" groups (which run after them). The line diff
+        -- tests wait on "LineDiff gate", the "Linear time" groups on
+        -- "Linear time gate" (D-321, D-378). Both gates go last:
+        -- workers scan the waiting tests in list order.
         after AllFinish "/LineDiff gate/" $
           testGroup
             "LineDiff all"
@@ -320,6 +316,7 @@ main = do
                 HaskellReviewer.Core.OccurrencesTest.linearTests,
                 HaskellReviewer.Core.ParseGoldenTest.tests,
                 HaskellReviewer.Core.ParserTest.tests,
+                HaskellReviewer.Core.ParserTest.linearTests,
                 HaskellReviewer.Core.ReferencesTest.tests,
                 HaskellReviewer.Core.ResolveGoldenTest.tests,
                 HaskellReviewer.Core.ResolveTest.tests,
@@ -365,7 +362,8 @@ main = do
         ExeTest.tests,
         -- Last: see the line diff tests above.
         after AllFinish "!/LineDiff/ && !/Linear time/" $
-          testCase "LineDiff gate" (pure ())
+          testCase "LineDiff gate" (pure ()),
+        linearTimeGate
       ]
 
 -- | What serve warms up and the tests run in parallel.

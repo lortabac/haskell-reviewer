@@ -47,9 +47,10 @@ import Hedgehog (Gen, Property, annotateShow, forAll, property, withTests, (===)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import System.Mem (getAllocationCounter)
-import Test.Tasty (DependencyType (..), TestTree, after, dependentTestGroup, testGroup)
+import Test.Tasty (DependencyType (..), TestTree, dependentTestGroup, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
+import TestSupport (afterLinearTimeGate)
 import Text.Markdown.Unlit (CodeBlock (..), Selector (..))
 import Text.Markdown.Unlit qualified as Lib
 
@@ -563,7 +564,7 @@ markdownLine = do
 -- other tests, like the Declarations group.
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     dependentTestGroup
       "Linear time: markdown-unlit"
       AllFinish

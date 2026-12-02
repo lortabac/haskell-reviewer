@@ -34,8 +34,9 @@ import HaskellReviewer.Core.RichText
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import HaskellReviewer.Core.Tokens (DisplayClass (..))
 import HaskellReviewer.Effects.Parser (markdownGuarded, markdownWithin)
-import Test.Tasty (DependencyType (..), TestTree, after, testGroup)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -291,7 +292,7 @@ haskellTests =
 -- blocks, many lines with tabs.
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     testGroup
       "Linear time: Markdown"
       [ testCase "one long line of code spans" $

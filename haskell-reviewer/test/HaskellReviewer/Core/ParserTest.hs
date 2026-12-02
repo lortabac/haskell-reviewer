@@ -1,4 +1,4 @@
-module HaskellReviewer.Core.ParserTest (tests) where
+module HaskellReviewer.Core.ParserTest (tests, linearTests) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (evaluate)
@@ -89,6 +89,7 @@ import HaskellReviewer.Effects.Parser
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -159,15 +160,6 @@ tests =
         case parseSource defaultParseSettings "{-# LANGUAGE LambdaCase, \"oops #-}\n" of
           TextOnly t | PragmaFailed e <- t.reason -> e.code @?= Just "GHC-68686"
           other -> assertFailure (show other),
-      testCase "a long line with tabs parses fast" $ do
-        -- 20,000 exports on one line, a tab before each. Walking the
-        -- line for each span took seconds.
-        let names = ["x" <> Text.pack (show i) | i <- [1 :: Int .. 20000]]
-            src = "module M (\t" <> Text.intercalate ",\t" names <> ") where\n"
-        r <- timeout 5_000_000 $ case parseSource defaultParseSettings src of
-          Parsed m -> pure (fmap length m.exports)
-          other -> assertFailure (show other) >> pure Nothing
-        r @?= Just (Just 20000),
       testCase "OPTIONS_GHC -D and -U go to CPP, not to the warnings"
         $ parsed
           defaultParseSettings
@@ -509,6 +501,24 @@ allDeclKinds =
     "via",
     "warning"
   ]
+
+-- | Wall-clock guard. Runs after the other tests: beside the rest of
+-- the suite it went past 5 s (D-378).
+linearTests :: TestTree
+linearTests =
+  afterLinearTimeGate $
+    testGroup
+      "Linear time: parser"
+      [ testCase "a long line with tabs parses fast" $ do
+          -- 20,000 exports on one line, a tab before each. Walking the
+          -- line for each span took seconds.
+          let names = ["x" <> Text.pack (show i) | i <- [1 :: Int .. 20000]]
+              src = "module M (\t" <> Text.intercalate ",\t" names <> ") where\n"
+          r <- timeout 5_000_000 $ case parseSource defaultParseSettings src of
+            Parsed m -> pure (fmap length m.exports)
+            other -> assertFailure (show other) >> pure Nothing
+          r @?= Just (Just 20000)
+      ]
 
 -- | A pragma, after a #warning, in #if 1.
 pragmaAfterCpp :: Text.Text

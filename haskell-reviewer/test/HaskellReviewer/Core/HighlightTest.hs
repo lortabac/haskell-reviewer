@@ -39,9 +39,10 @@ import Hedgehog (Gen, Property, annotateShow, assert, forAll, property, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import System.Mem (getAllocationCounter)
-import Test.Tasty (DependencyType (..), TestTree, after, testGroup)
+import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
+import TestSupport (afterLinearTimeGate)
 
 tests :: TestTree
 tests =
@@ -261,7 +262,7 @@ warmUpCovers = do
 -- See Note [Linear time tests] in "HaskellReviewer.Core.DeclsTest".
 linearTests :: TestTree
 linearTests =
-  after AllFinish "!/Linear time/" $
+  afterLinearTimeGate $
     testGroup
       "Linear time: highlight"
       [testCase "tokens and regions, with cuts" (linear 25_000 100_000)]
