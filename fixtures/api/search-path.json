@@ -1,0 +1,1 @@
+{"generation":1,"query":"data/map.hs:3","partial":false,"matches":2,"results":[{"kind":"file","path":"Data/Map.hs","line":3},{"kind":"file","path":"Data/IntMap.hs","line":3}]}

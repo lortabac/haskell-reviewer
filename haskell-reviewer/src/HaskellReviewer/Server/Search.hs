@@ -20,15 +20,19 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
+import HaskellReviewer.Core.FileList (EntryKind (..), FileList (..), ListSource (..))
 import HaskellReviewer.Core.Modules (ModuleId (..))
 import HaskellReviewer.Core.NameTable (NameEntry (..))
 import HaskellReviewer.Core.Names (DeclId (..), DeclNs (..))
 import HaskellReviewer.Core.RelPath (relPathFromBytes)
 import HaskellReviewer.Core.Search
-  ( Indexing (..),
+  ( FileCandidates (..),
+    Indexing (..),
     ModuleCandidate (..),
     SearchResult (..),
+    fileCandidates,
     forceCandidates,
+    forceFileCandidates,
     maxQueryLength,
     parseQuery,
     search,
@@ -89,6 +93,7 @@ searchApp api side = searchWith (fromSideSnapshot api side fromSnapshot)
 warmUpSearch :: IO ()
 warmUpSearch = do
   void (evaluate (forceCandidates fakeModules))
+  void (evaluate (forceFileCandidates fakeFiles))
   mapM_
     (once (Just (pure (Right fakeSource))))
     [ ("GET", q)
@@ -107,6 +112,11 @@ warmUpSearch = do
           -- JSON escapes, in the query and in a name.
           "?q=%22%5C",
           "?q=%5C%5C",
+          -- Paths, with and without a line.
+          "?q=Data/Map.hs",
+          "?q=Map.hs%3A3",
+          "?q=x/y%20z.hs",
+          "?q=a/b%3A0",
           "?q=a",
           "?q=aaab",
           "?q=zzz",
@@ -139,6 +149,7 @@ warmUpSearch = do
 data Source = Source
   { generation :: Generation,
     modules :: Map ModuleId ModuleCandidate,
+    files :: FileCandidates,
     current :: STM Current
   }
 
@@ -161,6 +172,7 @@ fromSnapshot snap =
   Source
     { generation = snap.generation,
       modules = snap.searchModules,
+      files = snap.searchFiles,
       current = do
         ns <- readNames snap.index
         p <- readProgress snap.index
@@ -185,7 +197,7 @@ searchWith found req respond
           Right src -> do
             now <- atomically src.current
             let result = case parseQuery raw of
-                  Just q -> search searchLimit q src.modules now.names
+                  Just q -> search searchLimit q src.modules src.files now.names
                   Nothing -> SearchResult {matches = 0, hits = []}
             respond (json (encodeSearch src.generation raw now.indexing result))
 
@@ -222,6 +234,7 @@ fakeSource =
   Source
     { generation = firstGeneration,
       modules = fakeModules,
+      files = fakeFiles,
       current = pure Current {names = fakeNames, indexing = Partial}
     }
 
@@ -233,6 +246,22 @@ fakeModules =
       Just p <- [relPathFromBytes path],
       let c = ModuleCandidate {id = LooseModule p, name = name, ref = name}
     ]
+
+-- | The modules' paths and a Markdown file.
+fakeFiles :: FileCandidates
+fakeFiles =
+  fileCandidates
+    FileList
+      { source = FromDisk,
+        entries =
+          Map.fromList
+            [ (p, EntryFile)
+            | b <- ["Data/Map.hs", "x/y z.hs", "README.md"],
+              Just p <- [relPathFromBytes b]
+            ],
+        skippedNames = 0,
+        truncated = False
+      }
 
 fakeNames :: Map ModuleId [NameEntry]
 fakeNames = Map.fromList [(i, entries) | i <- Map.keys fakeModules]

@@ -140,7 +140,7 @@ describe("SearchBox", () => {
     expect(i.closest("form")).toBeNull();
     const label = root.querySelector(`label[for="${i.id}"]`);
     expect(label?.textContent).toBe(
-      "Search modules and names, or text in double quotes",
+      "Search modules and names, file paths, or text in double quotes",
     );
     expect(label?.className).toContain("sr-only");
     expect(i.placeholder).toBe('Search, or "text"');
@@ -308,6 +308,77 @@ describe("SearchBox", () => {
     expect(window.location.hash).toBe(`#${encodeURIComponent(first.anchor)}`);
     expect(i.getAttribute("aria-expanded")).toBe("false");
     expect(i.value).toBe("map");
+  });
+
+  it("a path with a line (D-376): file rows, Enter lands on the line", async () => {
+    vi.useFakeTimers();
+    stubFetch({
+      "/tok/api/search/tree?q=data%2Fmap.hs%3A3": [200, fixture("search-path")],
+    });
+    const { root } = mount({ placement: "header" });
+    const i = input(root);
+    type(root, "data/map.hs:3");
+    await vi.advanceTimersByTimeAsync(120);
+    const [first, second] = options(root);
+    expect(first?.querySelector(".search-result-name")?.textContent).toBe(
+      "Data/Map.hs",
+    );
+    expect(first?.querySelector(".search-result-kind")?.textContent).toBe(
+      "file, line 3",
+    );
+    expect(first?.querySelector(".search-result-module")).toBeNull();
+    expect(first?.getAttribute("href")).toBe("/tok/src/tree/Data/Map.hs#L3");
+    // A click lands like Enter: the router reads the state attribute.
+    expect(JSON.parse(second?.getAttribute("state") ?? "null")).toEqual({
+      codeJump: true,
+    });
+    i.dispatchEvent(key("Enter"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(window.location.pathname).toBe("/tok/src/tree/Data/Map.hs");
+    expect(window.location.hash).toBe("#L3");
+    expect(window.history.state).toMatchObject({ codeJump: true });
+  });
+
+  it("a path with a line, on that very URL: Enter lands again", async () => {
+    vi.useFakeTimers();
+    stubFetch({
+      "/tok/api/search/tree?q=data%2Fmap.hs%3A3": [200, fixture("search-path")],
+    });
+    const { root } = mount(
+      { placement: "header" },
+      "/tok/src/tree/Data/Map.hs#L3",
+    );
+    window.history.replaceState({ other: true }, "", window.location.href);
+    const i = input(root);
+    type(root, "data/map.hs:3");
+    await vi.advanceTimersByTimeAsync(120);
+    i.dispatchEvent(key("Enter"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(window.location.hash).toBe("#L3");
+    expect(window.history.state).toMatchObject({ codeJump: true });
+  });
+
+  it("a path with no line: a plain link to the file, no landing state", async () => {
+    vi.useFakeTimers();
+    stubFetch({
+      "/tok/api/search/tree?q=Map.hs": [
+        200,
+        {
+          generation: 1,
+          query: "Map.hs",
+          partial: false,
+          matches: 1,
+          results: [{ kind: "file", path: "Data/Map.hs", line: null }],
+        },
+      ],
+    });
+    const { root } = mount({ placement: "header" });
+    type(root, "Map.hs");
+    await vi.advanceTimersByTimeAsync(120);
+    const [a] = options(root);
+    expect(a?.getAttribute("href")).toBe("/tok/src/tree/Data/Map.hs");
+    expect(a?.hasAttribute("state")).toBe(false);
+    expect(a?.querySelector(".search-result-kind")?.textContent).toBe("file");
   });
 
   it('caps at 50, "Showing 50 of N"', async () => {
@@ -696,7 +767,9 @@ describe("SearchBox — review round 1 fixes", () => {
     if (field === undefined || field.kind !== "decl" || field.parent === null) {
       throw new Error("fixture has no field result");
     }
-    if (priv === undefined) throw new Error("fixture has no private result");
+    if (priv === undefined || priv.kind !== "decl") {
+      throw new Error("fixture has no private result");
+    }
     const fieldRow = options(root).find((a) =>
       a.textContent?.includes(field.name),
     );
@@ -1532,7 +1605,7 @@ describe("SearchBox — text mode, review round 1", () => {
     const { root } = mount({ placement: "page" });
     expect(
       root.querySelector("[role=search]")?.getAttribute("aria-label"),
-    ).toBe("Search modules and names, or text in double quotes");
+    ).toBe("Search modules and names, file paths, or text in double quotes");
   });
 });
 

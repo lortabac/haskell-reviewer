@@ -1,7 +1,8 @@
 // The search box: in the header (every page) and reused by the "not
 // found" and missing-declaration notices (amends D-183). Server search
 // (D-207), a keyboard-usable combobox (D-209). Text in double quotes
-// searches file contents instead (D-307, D-309). Not a <form>: the CSP
+// searches file contents instead (D-307, D-309). A path, like
+// src/Foo.hs:12, finds files (D-376). Not a <form>: the CSP
 // has form-action 'none'.
 import { useLocation, useNavigate, useResolvedPath } from "@solidjs/router";
 import {
@@ -27,7 +28,7 @@ import {
   textSearchUrl,
 } from "../api/textSearch";
 import { IndexingContext } from "../events/indexing";
-import { lineHref, withBase } from "../files/paths";
+import { hrefFor, lineHref, withBase } from "../files/paths";
 import { dispatchReselectAnchor } from "../reselectAnchor";
 import { usePageSide } from "../session";
 import type { Side } from "../sides";
@@ -66,6 +67,8 @@ const kindLabels: Record<SearchNamespace, string> = {
 // DeclId namespace plus the field's parent).
 function kindLabel(r: SearchResult): string {
   if (r.kind === "module") return "module";
+  if (r.kind === "file")
+    return r.line === null ? "file" : `file, line ${r.line}`;
   return r.ns === "field" ? `field of ${r.parent ?? ""}` : kindLabels[r.ns];
 }
 
@@ -74,19 +77,44 @@ function kindLabel(r: SearchResult): string {
 // loose module whose path isn't its name).
 function moduleLabel(r: SearchResult): string | undefined {
   if (r.kind === "module") return r.ref === r.name ? undefined : r.ref;
+  if (r.kind === "file") return undefined;
   return r.module;
 }
 
 function resultHref(side: Side, r: SearchResult): string {
-  return r.kind === "module"
-    ? docsHref(side, r.ref)
-    : docsHref(side, r.ref, r.anchor);
+  switch (r.kind) {
+    case "module":
+      return docsHref(side, r.ref);
+    case "decl":
+      return docsHref(side, r.ref, r.anchor);
+    case "file":
+      return r.line === null
+        ? hrefFor(side, r.path)
+        : lineHref(side, r.path, r.line);
+  }
+}
+
+// The name shown for a result.
+function resultName(r: SearchResult): string {
+  return r.kind === "file" ? r.path : r.name;
+}
+
+// Where to land: a file at a line puts the cursor there, as a text hit.
+function resultState(r: SearchResult): { codeJump: true } | undefined {
+  return r.kind === "file" && r.line !== null ? { codeJump: true } : undefined;
 }
 
 // A stable key for a result, kept across a partial refresh (D-209):
 // not the array index, which can shift as better matches arrive.
 function resultKey(r: SearchResult): string {
-  return r.kind === "module" ? `m:${r.ref}` : `d:${r.ns}:${r.ref}:${r.anchor}`;
+  switch (r.kind) {
+    case "module":
+      return `m:${r.ref}`;
+    case "decl":
+      return `d:${r.ns}:${r.ref}:${r.anchor}`;
+    case "file":
+      return `f:${r.path}:${r.line ?? ""}`;
+  }
 }
 
 // One row of the list (D-309). Keys: "t:" the "Search text for" row,
@@ -420,6 +448,13 @@ export function SearchBox(props: {
       navigate(optionHref(side(), o), { state: hitState(o.h) });
       return;
     }
+    // A file at a line always navigates: a new state object is a new
+    // landing, even on the same URL (the cursor may have moved).
+    const state = o.kind === "name" ? resultState(o.r) : undefined;
+    if (state !== undefined) {
+      navigate(optionHref(side(), o), { state });
+      return;
+    }
     if (!reselectIfHere(fullHref(o))) navigate(optionHref(side(), o));
   };
 
@@ -435,7 +470,11 @@ export function SearchBox(props: {
       return;
     }
     closePopup();
-    if (o.kind === "name") reselectIfHere(fullHref(o));
+    // A file at a line: the router navigates with the link's state,
+    // same URL or not.
+    if (o.kind === "name" && resultState(o.r) === undefined) {
+      reselectIfHere(fullHref(o));
+    }
   };
 
   const onInput: JSX.EventHandler<HTMLInputElement, InputEvent> = (e) => {
@@ -568,7 +607,8 @@ export function SearchBox(props: {
     return ` (${ix.ready + ix.failed} of ${ix.total} modules)`;
   };
 
-  const label = "Search modules and names, or text in double quotes";
+  const label =
+    "Search modules and names, file paths, or text in double quotes";
 
   return (
     <div
@@ -602,7 +642,7 @@ export function SearchBox(props: {
       />
       <p id={hintId} class={isHeader() ? "sr-only" : "search-hint"}>
         Put text in double quotes, like "where", to search file contents for
-        that exact text.
+        that exact text. Type a path, like src/Foo.hs:12, to open a file.
       </p>
       {/* Throttled: a screen reader hears this, not the live count
           inside the popup (C3), which would spam it once a second
@@ -652,6 +692,10 @@ export function SearchBox(props: {
                       if (o.kind === "hit") {
                         el.setAttribute("state", JSON.stringify(hitState(o.h)));
                       }
+                      const state =
+                        o.kind === "name" ? resultState(o.r) : undefined;
+                      if (state)
+                        el.setAttribute("state", JSON.stringify(state));
                     }}
                     onClick={(e) => onOptionClick(o, e)}
                   >
@@ -678,7 +722,7 @@ function OptionBody(props: { o: Option }): JSX.Element {
       <Match when={props.o.kind === "name" && props.o.r} keyed>
         {(r) => (
           <>
-            <span class="search-result-name">{r.name}</span>
+            <span class="search-result-name">{resultName(r)}</span>
             <span class="search-result-kind">{kindLabel(r)}</span>
             <Show when={moduleLabel(r)}>
               {(m) => <span class="search-result-module">{m()}</span>}
