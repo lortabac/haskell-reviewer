@@ -339,6 +339,25 @@ describe("SearchBox", () => {
     expect(window.history.state).toMatchObject({ codeJump: true });
   });
 
+  it("a path with a line, on that very URL: Enter lands again", async () => {
+    vi.useFakeTimers();
+    stubFetch({
+      "/tok/api/search/tree?q=data%2Fmap.hs%3A3": [200, fixture("search-path")],
+    });
+    const { root } = mount(
+      { placement: "header" },
+      "/tok/src/tree/Data/Map.hs#L3",
+    );
+    window.history.replaceState({ other: true }, "", window.location.href);
+    const i = input(root);
+    type(root, "data/map.hs:3");
+    await vi.advanceTimersByTimeAsync(120);
+    i.dispatchEvent(key("Enter"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(window.location.hash).toBe("#L3");
+    expect(window.history.state).toMatchObject({ codeJump: true });
+  });
+
   it("a path with no line: a plain link to the file, no landing state", async () => {
     vi.useFakeTimers();
     stubFetch({

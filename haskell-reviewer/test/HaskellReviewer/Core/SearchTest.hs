@@ -123,7 +123,9 @@ pathParseTests =
         ("src/foo.hs:32", Just ("src/foo.hs", False, Just 32, HasSlash)),
         ("Bar.hs", Just ("Bar.hs", True, Nothing, HasExtension "hs")),
         ("Bar.HS:1", Just ("Bar.HS", True, Just 1, HasExtension "hs")),
-        ("Data.Map.insert", Just ("Data.Map.insert", True, Nothing, HasExtension "insert")),
+        ( "Data.Map.insert",
+          Just ("Data.Map.insert", True, Nothing, HasExtension "insert")
+        ),
         (".gitignore", Just (".gitignore", False, Nothing, HasExtension "gitignore")),
         (" src / a.hs : 7 ", Just ("src/a.hs", False, Just 7, HasSlash)),
         ("a/b:999999999", Just ("a/b", False, Just 999999999, HasSlash)),
@@ -314,6 +316,26 @@ pathTests =
         pathResults "Map" @?= ["type:Map@Data.Map", "module Data.Map"],
       testCase "a line on a plain query: nothing" $
         pathResults "Map:3" @?= [],
+      testCase "100k paths: bounded time" $ do
+        let fs = filesOf [modPath i | i <- [1 :: Int .. 100000]]
+            modPath i =
+              Text.concat
+                ["src/Pkg", n (i `div` 1000), "/Sub", n (i `div` 100), "/Mod", n i, ".hs"]
+            queries =
+              [".hs", "src/mod.hs:3", "s/a.hs", "Mod5.hs", "src/Pkg1/Sub10/Mod1000.hs"]
+            n = Text.pack . show
+            (mods, names) = fixture []
+            run q = case parseQuery q of
+              Just query -> (search searchLimit query mods fs names).matches
+              Nothing -> 0
+        _ <- pure $! length fs.paths
+        -- Every path matches the first two: the worst case. About
+        -- 100 to 170 ms each here; generous for slow CI machines.
+        forM_ queries $ \q -> do
+          t0 <- getMonotonicTime
+          m <- pure $! run q
+          t1 <- getMonotonicTime
+          assertBool (show (q, m, t1 - t0)) (t1 - t0 < 3),
       testCase "long paths fit the scratch (V1 too)" $ do
         let long = Text.replicate 1500 "a/" <> "End.hs"
             fs = filesOf [long, "End.hs"]
@@ -327,7 +349,9 @@ pathTests =
   where
     pathResults q =
       let (mods, names) = fixture [("Data.Map", [val "insert", ty "Map"])]
-          fs = filesOf ["README.md", "src/Data/Map.hs", "src/Data/MapExtra.hs", "x/insert"]
+          fs =
+            filesOf
+              ["README.md", "src/Data/Map.hs", "src/Data/MapExtra.hs", "x/insert"]
        in case parseQuery q of
             Just query -> map render (search searchLimit query mods fs names).hits
             Nothing -> []
@@ -457,6 +481,14 @@ v1Matches = property $ do
   t <- forAll genSmall
   isJust (scoreV1 p t) === isFoldedSubsequence p t
 
+-- | A path like @a/M1.hs@.
+genPath :: Gen Text
+genPath = do
+  dir <- Gen.element ["", "a/", "a/b/", "M1/"]
+  base <- Gen.element ["M1", "M2", "ab", "Ab"]
+  ext <- Gen.element [".hs", ".md", ""]
+  pure (dir <> base <> ext)
+
 -- | No dots: a qualified query could put an equal base name first.
 genName :: Gen Text
 genName =
@@ -509,14 +541,21 @@ orderFree = property $ do
 bestK :: Property
 bestK = property $ do
   ms <- forAll genModules
-  q <- forAll (Gen.choice [genName, Gen.element ["a", "A", "M1.a", "M2.b"]])
+  q <-
+    forAll
+      ( Gen.choice
+          [genName, Gen.element ["a", "A", "M1.a", "M2.b", "M1.hs", "a/b", "m.hs:3", "/"]]
+      )
   k <- forAll (Gen.int (Range.linear 0 12))
+  -- Paths too: file hits share the capped map.
+  ps <- forAll (Gen.list (Range.linear 0 10) genPath)
   let (mods, names) = fixture ms
+      fs = filesOf (nubBy (==) ps)
   case parseQuery q of
     Nothing -> pure ()
     Just query -> do
-      let capped = search k query mods noFiles names
-          full = search maxBound query mods noFiles names
+      let capped = search k query mods fs names
+          full = search maxBound query mods fs names
       capped.matches === full.matches
       map render capped.hits === map render (take k full.hits)
 

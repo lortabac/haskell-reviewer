@@ -192,7 +192,7 @@ fromSideSnapshot api side f = case snapshotFor api side of
 On GHC 9.12 and 9.14, threads that force the same thunk at once can
 livelock the RTS (Q-RTS-BLACKHOLE). Request threads and parse workers
 all read the same snapshot. So 'newSnapshot' builds it fully
-('forceSnapshot', 'newIndex', the search's module list, the resolver's
+('forceSnapshot', 'newIndex', the search's module and file lists, the resolver's
 module graph) before the listing thread fills the slot: the other
 threads then find no thunk to force.
 

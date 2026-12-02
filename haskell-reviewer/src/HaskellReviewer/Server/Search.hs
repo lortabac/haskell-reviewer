@@ -110,13 +110,13 @@ warmUpSearch = do
           -- Just and Unit: a con and a pat hit.
           "?q=u",
           -- JSON escapes, in the query and in a name.
+          "?q=%22%5C",
+          "?q=%5C%5C",
           -- Paths, with and without a line.
           "?q=Data/Map.hs",
           "?q=Map.hs%3A3",
           "?q=x/y%20z.hs",
           "?q=a/b%3A0",
-          "?q=%22%5C",
-          "?q=%5C%5C",
           "?q=a",
           "?q=aaab",
           "?q=zzz",
@@ -255,7 +255,10 @@ fakeFiles =
       { source = FromDisk,
         entries =
           Map.fromList
-            [(p, EntryFile) | b <- ["Data/Map.hs", "x/y z.hs", "README.md"], Just p <- [relPathFromBytes b]],
+            [ (p, EntryFile)
+            | b <- ["Data/Map.hs", "x/y z.hs", "README.md"],
+              Just p <- [relPathFromBytes b]
+            ],
         skippedNames = 0,
         truncated = False
       }

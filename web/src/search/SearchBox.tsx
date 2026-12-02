@@ -448,9 +448,14 @@ export function SearchBox(props: {
       navigate(optionHref(side(), o), { state: hitState(o.h) });
       return;
     }
-    if (reselectIfHere(fullHref(o))) return;
+    // A file at a line always navigates: a new state object is a new
+    // landing, even on the same URL (the cursor may have moved).
     const state = o.kind === "name" ? resultState(o.r) : undefined;
-    navigate(optionHref(side(), o), state && { state });
+    if (state !== undefined) {
+      navigate(optionHref(side(), o), { state });
+      return;
+    }
+    if (!reselectIfHere(fullHref(o))) navigate(optionHref(side(), o));
   };
 
   // Mouse: the native click (and the router's interception of it)
@@ -465,7 +470,11 @@ export function SearchBox(props: {
       return;
     }
     closePopup();
-    if (o.kind === "name") reselectIfHere(fullHref(o));
+    // A file at a line: the router navigates with the link's state,
+    // same URL or not.
+    if (o.kind === "name" && resultState(o.r) === undefined) {
+      reselectIfHere(fullHref(o));
+    }
   };
 
   const onInput: JSX.EventHandler<HTMLInputElement, InputEvent> = (e) => {
