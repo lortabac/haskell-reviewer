@@ -49,7 +49,7 @@ Guiding principles, in priority order:
 ## 2. Invocation and inputs
 
 ```
-haskell-reviewer [ROOT] [--diff REVSPEC] [options]
+haskell-reviewer [ROOT] [--diff REVSPEC | --branch NAME] [options]
 ```
 
 - `ROOT` (default: current directory) is the project root: normally a
@@ -74,7 +74,14 @@ haskell-reviewer [ROOT] [--diff REVSPEC] [options]
   `a....b` and `a..b..c` are rejected (git would take `.b` as a name). A
   merge commit or a criss-cross merge can give several merge bases for
   `...`: the first one git prints is used.
-- Without `--diff` the tool is in **browse mode** and shows the working tree.
+- `--branch NAME` is short for `--diff DEFAULT...NAME` (D-377): NAME
+  against the default branch, from their merge base, like a PR. DEFAULT
+  is where `origin/HEAD` points (`origin/main`), else `main`, else
+  `master`; it must name a commit. A short name that git would read as
+  something else (a tag `main`, say) is used in full
+  (`refs/heads/main`). It can't be given with `--diff`.
+- Without `--diff` or `--branch` the tool is in **browse mode** and shows
+  the working tree.
 - **ROOT bounds everything** (D-43). When ROOT is a subdirectory of the git
   work tree (a monorepo), the views, the diff and the LLM's visible set
   include only paths under ROOT. The header shows the number of changed
@@ -102,11 +109,13 @@ protect against other local users and DNS-rebinding attacks.
   idle timeout reconnects to the same session.
 - **Exit codes**: `0` normal exit (including idle exit), `1` internal error,
   `2` bad usage or invalid input (unknown revision, not a git repo when
-  `--diff` is given, unreadable ROOT).
-- `--diff` is checked and its revisions resolved **before the URL line**
-  (D-316). Each of these is exit 2: no git on PATH, ROOT not in a git work
+  `--diff` or `--branch` is given, no default branch for `--branch`,
+  unreadable ROOT).
+- `--diff` (or `--branch`) is checked and its revisions resolved
+  **before the URL line** (D-316). Each of these is exit 2: no git on PATH, ROOT not in a git work
   tree, an end that names no commit (unknown, or a blob or tree), no merge
-  base for `...`. For `REV`, only `REV` is resolved here: the working tree
+  base for `...`, no default branch for `--branch`. For `REV`, only
+  `REV` is resolved here: the working tree
   is listed after the URL (D-319). Each prints one line
   on stderr; a name in it has its control characters escaped. In a shallow
   clone, "names no commit" and "no merge base" say so. Bad syntax is a

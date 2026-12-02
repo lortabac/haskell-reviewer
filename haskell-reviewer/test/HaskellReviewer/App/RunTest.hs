@@ -91,6 +91,7 @@ import HaskellReviewer.Core.Revspec
   ( BaseFrom (..),
     CommitsInfo (..),
     DiffInfo (..),
+    DiffRequest (..),
     Range (..),
     RangeForm (..),
     Revspec (..),
@@ -243,9 +244,24 @@ tests =
         code @?= ExitFailure 2
         readIORef fake.console
           >>= (@?= ["haskell-reviewer: --diff: unknown revision or not a commit: nope"])
-        readIORef specs
-          >>= (@?= [Just (RangeSpec Range {form = TwoDot, base = "nope", head = "HEAD"})])
+        let range = Range {form = TwoDot, base = "nope", head = "HEAD"}
+        readIORef specs >>= (@?= [Just (DiffSpec (RangeSpec range))])
         readIORef fake.closed >>= (@?= True),
+      testCase "bad --branch: exit 2, the flag in the message" $ do
+        fake <- newFake
+        let deps =
+              (fake.deps)
+                { probeFiles = \_ _ spec -> do
+                    spec @?= Just (DiffBranch "feat")
+                    pure (Left (ProbeDiff (DiffUnknownRev "feat" FullHistory))),
+                  listen = \_ _ -> assertFailure "listen called"
+                }
+        code <- run deps ["--branch", "feat"]
+        code @?= ExitFailure 2
+        readIORef fake.console
+          >>= ( @?=
+                  ["haskell-reviewer: --branch: unknown revision or not a commit: feat"]
+              ),
       testCase "config warnings: on the console before the URL, exit 0" $ do
         fake <- newFake
         let deps =

@@ -10,6 +10,7 @@ import HaskellReviewer.Core.Revspec
   ( BaseFrom (..),
     CommitsInfo (..),
     DiffInfo (..),
+    DiffRequest (..),
     Range (..),
     RangeForm (..),
     Revspec (..),
@@ -21,6 +22,7 @@ import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Effects.Git
   ( GitError,
     GitSetup (..),
+    defaultBranch,
     gitListTimeLimit,
     gitProbeTimeLimit,
     repoInfo,
@@ -87,13 +89,14 @@ tests =
           -- rev-parse exits 0 here, and prints ^<id>.
           resolveErr t "^main..HEAD" >>= (@?= DiffUnknownRev "^main" FullHistory),
         testCase "messages: one line, no hint in a full clone" $ do
-          renderDiffError (DiffUnknownRev "nope" FullHistory)
+          renderDiffError "--diff" (DiffUnknownRev "nope" FullHistory)
             @?= "--diff: unknown revision or not a commit: nope"
-          renderDiffError (DiffUnknownRev "a\nb\ESC" FullHistory)
+          renderDiffError "--diff" (DiffUnknownRev "a\nb\ESC" FullHistory)
             @?= "--diff: unknown revision or not a commit: a\\nb\\ESC"
-          renderDiffError (DiffNoMergeBase (Range ThreeDot "a\tb" "c") FullHistory)
+          let noBase = DiffNoMergeBase (Range ThreeDot "a\tb" "c") FullHistory
+          renderDiffError "--diff" noBase
             @?= "--diff: no merge base for a\\tb...c"
-          renderProbeError (ProbeNotWorkTree "/x\ny")
+          renderProbeError "--diff" (ProbeNotWorkTree "/x\ny")
             @?= "--diff needs ROOT in a git work tree: /x\\ny",
         testCase "no merge base" $ do
           t <- get
@@ -103,13 +106,13 @@ tests =
           t <- get
           e1 <- resolveIn t "shallow" "HEAD~1..HEAD"
           e1 @?= Right (Left (DiffUnknownRev "HEAD~1" ShallowClone))
-          renderDiffError (DiffUnknownRev "HEAD~1" ShallowClone)
+          renderDiffError "--diff" (DiffUnknownRev "HEAD~1" ShallowClone)
             @?= "--diff: unknown revision or not a commit: HEAD~1; \
                 \this is a shallow clone, its history may be cut"
           e2 <- resolveIn t "shallow" "main...origin/feature"
           let r = Range ThreeDot "main" "origin/feature"
           e2 @?= Right (Left (DiffNoMergeBase r ShallowClone))
-          renderDiffError (DiffNoMergeBase r ShallowClone)
+          renderDiffError "--diff" (DiffNoMergeBase r ShallowClone)
             @?= "--diff: no merge base for main...origin/feature; \
                 \this is a shallow clone: fetch more history",
         testCase "probe: no git, not a work tree" $ do
@@ -145,7 +148,8 @@ tests =
           t <- get
           setup <- gitSetup (t </> "home") gitProbeTimeLimit
           let root = Root (t </> "wt" </> "pkg")
-          probeFilesWith setup quiet root (Just (AgainstWorkTree "v1")) >>= \case
+          let spec = DiffSpec (AgainstWorkTree "v1")
+          probeFilesWith setup quiet root (Just spec) >>= \case
             Left e -> assertFailure (show e)
             Right (DiffProbe (WorkTreeDiff info) with) -> do
               info.rev @?= "v1"
@@ -161,7 +165,8 @@ tests =
         testCase "probe: two commit sides, under ROOT only" $ do
           t <- get
           setup <- gitSetup (t </> "home") gitProbeTimeLimit
-          let spec = RangeSpec Range {form = ThreeDot, base = "main", head = "feature"}
+          let spec =
+                DiffSpec (RangeSpec Range {form = ThreeDot, base = "main", head = "feature"})
           probeFilesWith setup quiet (Root (t </> "repo" </> "pkg")) (Just spec) >>= \case
             Left e -> assertFailure (show e)
             Right (DiffProbe (CommitsDiff info) with) -> do
@@ -173,11 +178,51 @@ tests =
                 h @?= f2 <> ["src/H.hs"]
                 b @?= f2
             Right (DiffProbe info _) -> assertFailure (show info)
+            Right (BrowseProbe _) -> assertFailure "browse probe",
+        testCase "default branch: origin/HEAD, main, master, none" $ do
+          t <- get
+          let found repo = do
+                g <- realGitAt (t </> "home") (t </> repo)
+                defaultBranch g >>= either (assertFailure . show) pure
+          found "wt" >>= (@?= Just "origin/main")
+          found "repo" >>= (@?= Just "main")
+          -- origin/HEAD points to nothing: skipped.
+          found "master" >>= (@?= Just "master")
+          found "other" >>= (@?= Nothing)
+          -- A tag main too: the full name.
+          found "tagged" >>= (@?= Just "refs/heads/main"),
+        testCase "probe --branch: DEFAULT...NAME" $ do
+          t <- get
+          setup <- gitSetup (t </> "home") gitProbeTimeLimit
+          let probe repo name =
+                probeFilesWith setup quiet (Root (t </> repo)) (Just (DiffBranch name))
+          probe "wt" "origin/feature" >>= \case
+            Right (DiffProbe (CommitsDiff info) _) -> do
+              info.range @?= Range ThreeDot "origin/main" "origin/feature"
+              info.baseFrom @?= MergeBase 1
+              commitOf t "feature~1" >>= (@?= info.sides.base)
+              commitOf t "feature" >>= (@?= info.sides.head)
+            Right (DiffProbe info _) -> assertFailure (show info)
             Right (BrowseProbe _) -> assertFailure "browse probe"
+            Left e -> assertFailure (show e)
+          probe "other" "HEAD" >>= \case
+            Left e -> do
+              e @?= ProbeNoDefaultBranch
+              renderProbeError "--branch" e
+                @?= "--branch: no default branch: no origin/HEAD, main or master"
+            Right _ -> assertFailure "probe worked"
+          probe "repo" "nope" >>= \case
+            Left e -> do
+              e @?= ProbeDiff (DiffUnknownRev "nope" FullHistory)
+              renderProbeError "--branch" e
+                @?= "--branch: unknown revision or not a commit: nope"
+            Right _ -> assertFailure "probe worked"
       ]
 
 -- | The fixture, a plain dir, an empty HOME, a shallow clone with
--- every branch tip, and a clone of main with an untracked file.
+-- every branch tip, and a clone of main with an untracked file. For
+-- the default branch: master only (and a dangling origin/HEAD), other
+-- only, and main with a tag main elsewhere.
 makeRepos :: IO FilePath
 makeRepos = do
   tmp <- getCanonicalTemporaryDirectory
@@ -188,6 +233,17 @@ makeRepos = do
   git t ["clone", "-q", "--depth", "1", "--no-single-branch", url, "shallow"]
   git t ["clone", "-q", url, "wt"]
   writeFile (t </> "wt" </> "pkg" </> "src" </> "New.hs") "module New where\n"
+  let small name branch = do
+        git t ["init", "-q", "-b", branch, name]
+        git (t </> name) ["commit", "-q", "--allow-empty", "-m", "one"]
+  small "master" "master"
+  git
+    (t </> "master")
+    ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/nope"]
+  small "other" "other"
+  small "tagged" "main"
+  git (t </> "tagged") ["tag", "main"]
+  git (t </> "tagged") ["commit", "-q", "--allow-empty", "-m", "two"]
   pure t
 
 quiet :: Logger
@@ -218,7 +274,7 @@ resolveErr t spec =
 probeErr :: GitSetup -> FilePath -> Text -> IO ProbeError
 probeErr setup root spec = do
   r <- either (assertFailure . show) pure (parseRevspec spec)
-  probeFilesWith setup quiet (Root root) (Just r) >>= \case
+  probeFilesWith setup quiet (Root root) (Just (DiffSpec r)) >>= \case
     Left e -> pure e
     Right _ -> assertFailure "probe worked"
 

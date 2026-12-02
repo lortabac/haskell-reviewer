@@ -28,6 +28,7 @@ module HaskellReviewer.Effects.Git
     repoInfo,
     resolveCommit,
     mergeBase,
+    defaultBranch,
     lsTree,
     renderGitError,
     gitProbeTimeLimit,
@@ -42,6 +43,7 @@ module HaskellReviewer.Effects.Git
   )
 where
 
+import Control.Applicative ((<|>))
 import Control.Concurrent.Async (concurrently, wait, withAsync)
 import Control.Exception (IOException, bracket, displayException, try)
 import Control.Monad (void)
@@ -113,9 +115,9 @@ index come from someone else. Git must only read. Every call:
   block git and us), and no inherited fds (close_fds; see Note [No
   inherited fds] in "HaskellReviewer.Effects.Spawn" for why that stays
   cheap).
-- has a time limit: 30 s for --version, rev-parse, merge-base and
-  config ('gitProbeTimeLimit'), 120 s for ls-files, ls-tree and
-  check-attr ('gitListTimeLimit'), 30 s per object read (Note [Object
+- has a time limit: 30 s for --version, rev-parse, merge-base,
+  symbolic-ref and config ('gitProbeTimeLimit'), 120 s for ls-files,
+  ls-tree and check-attr ('gitListTimeLimit'), 30 s per object read (Note [Object
   reader] in "HaskellReviewer.Effects.GitObjects"). A FIFO in the tree (named
   .gitignore, say, or set as core.excludesFile) makes git block in
   open() for ever (so does a FIFO .gitattributes for check-attr and
@@ -459,6 +461,49 @@ mergeBase git (ObjectId a) (ObjectId b) = do
       ExitSuccess -> badOutput git args (parseCommitIds r.out)
       ExitFailure 1 -> Right []
       ExitFailure c -> Left (GitFailed (failure git args c r))
+
+-- | The default branch, for @--branch@ (D-377): where origin/HEAD
+-- points, else main, else master. Only a ref that names a commit
+-- counts. The short name (@origin/main@), or the full one when the
+-- short one names something else (a tag @main@, say). 'Nothing': none.
+defaultBranch :: Git -> IO (Either GitError (Maybe Text))
+defaultBranch git =
+  originHead >>= \case
+    Left e -> pure (Left e)
+    Right target ->
+      firstOk (maybe [] pure target <> ["refs/heads/main", "refs/heads/master"])
+  where
+    -- Exit 1: no origin/HEAD, or not a symbolic ref.
+    originHead = do
+      let args =
+            ["symbolic-ref", "--quiet", "--end-of-options", "refs/remotes/origin/HEAD"]
+      result <- runGit git.probeTimeLimit git args
+      pure $ case result of
+        Left e -> Left e
+        Right r -> case r.exitCode of
+          ExitSuccess -> case Text.strip (decode r.out) of
+            t | "refs/" `Text.isPrefixOf` t -> Right (Just t)
+            _ -> Right Nothing
+          ExitFailure 1 -> Right Nothing
+          ExitFailure c -> Left (GitFailed (failure git args c r))
+    firstOk = \case
+      [] -> pure (Right Nothing)
+      ref : rest ->
+        commit ref >>= \case
+          Left e -> pure (Left e)
+          Right Nothing -> firstOk rest
+          Right (Just oid) -> do
+            let short = shortRef ref
+            commit short >>= \case
+              Left e -> pure (Left e)
+              Right same
+                | same == Just oid -> pure (Right (Just short))
+                | otherwise -> pure (Right (Just ref))
+    commit = resolveCommit git . Text.unpack
+    shortRef ref =
+      fromMaybe ref $
+        Text.stripPrefix "refs/heads/" ref
+          <|> Text.stripPrefix "refs/remotes/" ref
 
 -- | With or without the size column.
 data TreeListing = WithSizes | WithoutSizes

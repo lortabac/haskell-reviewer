@@ -35,16 +35,18 @@ data DiffError
     DiffNoMergeBase Range History
   deriving (Eq, Show)
 
--- | Message for the user, without the program name. One line: names
--- are 'printable'.
-renderDiffError :: DiffError -> Text
-renderDiffError = \case
+-- | Message for the user, without the program name, after the flag
+-- (@--diff@ or @--branch@). One line: names are 'printable'.
+renderDiffError :: Text -> DiffError -> Text
+renderDiffError flag = \case
   DiffUnknownRev rev h ->
-    "--diff: unknown revision or not a commit: "
+    flag
+      <> ": unknown revision or not a commit: "
       <> printable rev
       <> shallow h "; this is a shallow clone, its history may be cut"
   DiffNoMergeBase r h ->
-    "--diff: no merge base for "
+    flag
+      <> ": no merge base for "
       <> printable (renderRange r)
       <> shallow h "; this is a shallow clone: fetch more history"
   where

@@ -118,8 +118,9 @@ import HaskellReviewer.Core.Renames
   )
 import HaskellReviewer.Core.Revspec
   ( DiffInfo (..),
-    Revspec,
+    DiffRequest,
     diffInfoLines,
+    requestFlag,
   )
 import HaskellReviewer.Core.Root (Root (..))
 import HaskellReviewer.Core.Sides
@@ -500,7 +501,7 @@ data Deps = Deps
     -- | Check git, resolve @--diff@ if given, and get ready to list the
     -- files of ROOT: one lister per side of the session (Note [Sides] in
     -- "HaskellReviewer.Core.Sides"). See Note [Listing after the URL].
-    probeFiles :: Logger -> Root -> Maybe Revspec -> IO (Either ProbeError Probe),
+    probeFiles :: Logger -> Root -> Maybe DiffRequest -> IO (Either ProbeError Probe),
     -- | Read the project of a snapshot. See Note [Listing after the URL].
     readProject ::
       EntrySource ->
@@ -585,8 +586,8 @@ data StartupError
   = BadRoot RootError
   | BadTraceFile TraceFileError
   | BadListen ListenError
-  | -- | git, or @--diff@.
-    BadProbe ProbeError
+  | -- | git, or @--diff@ \/ @--branch@. The flag, for the message.
+    BadProbe Text ProbeError
   deriving (Eq, Show)
 
 -- | Message for the user, with the program name in front.
@@ -596,7 +597,7 @@ renderStartupError err =
     BadRoot e -> renderRootError e
     BadTraceFile e -> renderTraceFileError e
     BadListen e -> renderListenError e
-    BadProbe e -> renderProbeError e
+    BadProbe flag e -> renderProbeError flag e
 
 -- | The real program.
 main :: IO ()
@@ -658,7 +659,10 @@ startUp deps args = do
               langs <- evaluate =<< deps.loadLangs logger
               probed <- deps.probeFiles logger root opts.diff
               case probed of
-                Left e -> startupFailed deps (BadProbe e) `finally` tracer.close
+                Left e -> do
+                  -- Browse mode only fails on git: no flag in the message.
+                  let flag = maybe "--diff" requestFlag opts.diff
+                  startupFailed deps (BadProbe flag e) `finally` tracer.close
                 Right probe ->
                   serve deps logger opts root defaults langs probe tracer shutdown t0 w0
                     `finally` tracer.close

@@ -101,6 +101,9 @@ import HaskellReviewer.Core.Renames (DiffEntry (File, Symlink))
 import HaskellReviewer.Core.Revspec
   ( CommitsInfo (..),
     DiffInfo (..),
+    DiffRequest (..),
+    Range (..),
+    RangeForm (..),
     Revspec (..),
     WorkTreeInfo (..),
     printable,
@@ -136,6 +139,7 @@ import HaskellReviewer.Effects.Git
     GitError,
     GitSetup,
     Listing (..),
+    defaultBranch,
     probeGitWith,
     renderGitError,
     repoInfo,
@@ -260,45 +264,59 @@ data ProbeError
     ProbeNotWorkTree FilePath
   | -- | The revisions of @--diff@ don't give the commits.
     ProbeDiff DiffError
+  | -- | @--branch@ and no origin/HEAD, main or master.
+    ProbeNoDefaultBranch
   deriving (Eq, Show)
 
--- | Message for the user, without the program name. One line.
-renderProbeError :: ProbeError -> Text
-renderProbeError = \case
+-- | Message for the user, without the program name. One line. The
+-- flag is @--diff@ or @--branch@: see 'requestFlag'.
+renderProbeError :: Text -> ProbeError -> Text
+renderProbeError flag = \case
   ProbeGit e -> renderGitError e
-  ProbeNoGit -> "--diff needs git, and there is none on PATH"
+  ProbeNoGit -> flag <> " needs git, and there is none on PATH"
   ProbeNotWorkTree root ->
-    "--diff needs ROOT in a git work tree: " <> printable (Text.pack root)
-  ProbeDiff e -> renderDiffError e
+    flag <> " needs ROOT in a git work tree: " <> printable (Text.pack root)
+  ProbeDiff e -> renderDiffError flag e
+  ProbeNoDefaultBranch ->
+    flag <> ": no default branch: no origin/HEAD, main or master"
 
 -- | Check git (see Note [Git hardening] in "HaskellReviewer.Effects.Git")
 -- and get ready to list each side: ROOT on disk in browse mode; with
--- @--diff@, two commits, or a commit and the working tree (D-316). Only
--- the revisions are resolved here, before the URL line.
-probeFiles :: Logger -> Root -> Maybe Revspec -> IO (Either ProbeError Probe)
+-- @--diff@, two commits, or a commit and the working tree (D-316). With
+-- @--branch NAME@, the default branch first, then @DEFAULT...NAME@
+-- (D-377). Only the revisions are resolved here, before the URL line.
+probeFiles :: Logger -> Root -> Maybe DiffRequest -> IO (Either ProbeError Probe)
 probeFiles logger root spec = do
   setup <- systemGitSetup
   probeFilesWith setup logger root spec
 
 -- | Like 'probeFiles', with PATH, environment and time limits given.
 probeFilesWith ::
-  GitSetup -> Logger -> Root -> Maybe Revspec -> IO (Either ProbeError Probe)
+  GitSetup -> Logger -> Root -> Maybe DiffRequest -> IO (Either ProbeError Probe)
 probeFilesWith setup logger root = \case
   Nothing -> do
     canon <- canonicalRoot root
     probeGitWith setup logger root >>= \case
       Left e -> pure (Left (ProbeGit e))
       Right listing -> pure (Right (BrowseProbe (diskLister logger canon listing)))
-  Just (RangeSpec range) ->
+  Just (DiffSpec (RangeSpec range)) ->
+    inRepo $ \git info -> commits git info range
+  Just (DiffBranch name) ->
     inRepo $ \git info ->
-      orProbeError (resolveDiff git info range) $ \ci ->
-        pure (commitsProbe logger git info ci)
-  Just (AgainstWorkTree rev) ->
+      defaultBranch git >>= \case
+        Left e -> pure (Left (ProbeGit e))
+        Right Nothing -> pure (Left ProbeNoDefaultBranch)
+        Right (Just base) ->
+          commits git info Range {form = ThreeDot, base = base, head = name}
+  Just (DiffSpec (AgainstWorkTree rev)) ->
     inRepo $ \git info ->
       orProbeError (resolveAgainstWorkTree git info rev) $ \wi -> do
         canon <- canonicalRoot root
         pure (workTreeProbe logger git info canon wi)
   where
+    commits git info range =
+      orProbeError (resolveDiff git info range) $ \ci ->
+        pure (commitsProbe logger git info ci)
     -- ROOT in a git work tree, and the repo's info.
     inRepo :: (Git -> RepoInfo -> IO (Either ProbeError a)) -> IO (Either ProbeError a)
     inRepo k =
