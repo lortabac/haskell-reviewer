@@ -12,18 +12,23 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import GHC.Clock (getMonotonicTime)
+import HaskellReviewer.Core.FileList (EntryKind (..), FileList (..), ListSource (..))
 import HaskellReviewer.Core.Modules (ModuleId (..))
 import HaskellReviewer.Core.NameTable (NameEntry (..))
 import HaskellReviewer.Core.Names (DeclId (..), DeclNs (..), renderDeclId)
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromBytes)
 import HaskellReviewer.Core.Search
-  ( Hit (..),
+  ( FileCandidates (..),
+    Hit (..),
     MatchCase (..),
     ModuleCandidate (..),
+    PathGate (..),
+    PathQuery (..),
     Pattern (..),
     Qualified (..),
     Query (..),
     SearchResult (..),
+    fileCandidates,
     makePattern,
     parseQuery,
     scoreText,
@@ -44,7 +49,9 @@ tests =
   testGroup
     "Search"
     [ parseTests,
+      pathParseTests,
       orderTests,
+      pathTests,
       testGroup
         "properties"
         [ testProperty "V2 matches iff the folded query is a subsequence" v2Matches,
@@ -105,6 +112,39 @@ parseTests =
         sensitive q.plain,
         (\x -> (x.qual.text, x.base.text, sensitive x.base)) <$> q.qualified
       )
+
+-- | The path part: text, case, line, gate.
+pathParseTests :: TestTree
+pathParseTests =
+  testCase "parseQuery: paths" $
+    mapM_
+      (\(q, expected) -> (q, describe =<< parseQuery q) @?= (q, expected))
+      [ ("src/Foo/Bar.hs", Just ("src/Foo/Bar.hs", True, Nothing, HasSlash)),
+        ("src/foo.hs:32", Just ("src/foo.hs", False, Just 32, HasSlash)),
+        ("Bar.hs", Just ("Bar.hs", True, Nothing, HasExtension "hs")),
+        ("Bar.HS:1", Just ("Bar.HS", True, Just 1, HasExtension "hs")),
+        ("Data.Map.insert", Just ("Data.Map.insert", True, Nothing, HasExtension "insert")),
+        (".gitignore", Just (".gitignore", False, Nothing, HasExtension "gitignore")),
+        (" src / a.hs : 7 ", Just ("src/a.hs", False, Just 7, HasSlash)),
+        ("a/b:999999999", Just ("a/b", False, Just 999999999, HasSlash)),
+        -- Not a line: 0, a leading 0, too many digits, nothing before.
+        ("a/b:0", Just ("a/b:0", False, Nothing, HasSlash)),
+        ("a/b:07", Just ("a/b:07", False, Nothing, HasSlash)),
+        ("a/b:1234567890", Just ("a/b:1234567890", False, Nothing, HasSlash)),
+        ("a/b:", Just ("a/b:", False, Nothing, HasSlash)),
+        -- Not paths.
+        ("Bar:32", Nothing),
+        (":32", Nothing),
+        ("insert", Nothing),
+        ("Map.", Nothing),
+        ("<$>", Nothing)
+      ]
+  where
+    describe q =
+      ( \pq ->
+          (pq.pat.text, pq.pat.matchCase == CaseSensitive, pq.line, pq.gate)
+      )
+        <$> q.path
 
 -- * Ordering
 
@@ -251,6 +291,62 @@ orderTests =
         ]
       )
 
+-- * Paths
+
+pathTests :: TestTree
+pathTests =
+  testGroup
+    "paths"
+    [ testCase "a full path: the file first" $
+        pathResults "src/Data/Map.hs"
+          @?= ["file src/Data/Map.hs", "file src/Data/MapExtra.hs"],
+      testCase "a line goes with every file hit" $
+        pathResults "src/data/map.hs:32"
+          @?= ["file src/Data/Map.hs:32", "file src/Data/MapExtra.hs:32"],
+      testCase "a known extension: files and names" $
+        pathResults "Map.hs"
+          @?= ["file src/Data/Map.hs", "file src/Data/MapExtra.hs"],
+      testCase "README.md, any case" $
+        pathResults "readme.md" @?= ["file README.md"],
+      testCase "no slash, unknown extension: no files" $
+        pathResults "Data.Map.insert" @?= ["val:insert@Data.Map"],
+      testCase "a plain query: no files" $
+        pathResults "Map" @?= ["type:Map@Data.Map", "module Data.Map"],
+      testCase "a line on a plain query: nothing" $
+        pathResults "Map:3" @?= [],
+      testCase "long paths fit the scratch (V1 too)" $ do
+        let long = Text.replicate 1500 "a/" <> "End.hs"
+            fs = filesOf [long, "End.hs"]
+            (mods, names) = fixture []
+        case parseQuery "End.hs" of
+          Just q ->
+            map render (search searchLimit q mods fs names).hits
+              @?= ["file End.hs", "file " <> long]
+          Nothing -> assertBool "parsed" False
+    ]
+  where
+    pathResults q =
+      let (mods, names) = fixture [("Data.Map", [val "insert", ty "Map"])]
+          fs = filesOf ["README.md", "src/Data/Map.hs", "src/Data/MapExtra.hs", "x/insert"]
+       in case parseQuery q of
+            Just query -> map render (search searchLimit query mods fs names).hits
+            Nothing -> []
+
+-- | Candidates for these paths.
+filesOf :: [Text] -> FileCandidates
+filesOf ps =
+  fileCandidates
+    FileList
+      { source = FromDisk,
+        entries =
+          Map.fromList [(path (Text.unpack p), EntryFile) | p <- ps],
+        skippedNames = 0,
+        truncated = False
+      }
+
+noFiles :: FileCandidates
+noFiles = filesOf []
+
 -- | A declaration and whether it's exported.
 type Decl = (DeclId, Bool)
 
@@ -305,18 +401,20 @@ hitsFor q mods names = (searchFor q mods names).hits
 searchFor ::
   Text -> Map ModuleId ModuleCandidate -> Map ModuleId [NameEntry] -> SearchResult
 searchFor q mods names = case parseQuery q of
-  Just query -> search searchLimit query mods names
+  Just query -> search searchLimit query mods noFiles names
   Nothing -> SearchResult {matches = 0, hits = []}
 
 render :: Hit -> Text
 render = \case
   ModuleHit m -> "module " <> m.name
   DeclHit m e -> renderDeclId e.decl <> "@" <> m.name
+  FileHit p line -> "file " <> p <> maybe "" (\l -> ":" <> Text.pack (show l)) line
 
 refOf :: Hit -> Text
 refOf = \case
   ModuleHit m -> m.ref
   DeclHit m _ -> m.ref
+  FileHit p _ -> p
 
 -- * Properties
 
@@ -401,7 +499,7 @@ orderFree = property $ do
   let (mods, names) = fixture ms
       (_, reversed) = fixture [(m, reverse ds) | (m, ds) <- ms]
       run ns = case parseQuery q of
-        Just query -> search maxBound query mods ns
+        Just query -> search maxBound query mods noFiles ns
         Nothing -> SearchResult {matches = 0, hits = []}
       a = run names
       b = run reversed
@@ -417,8 +515,8 @@ bestK = property $ do
   case parseQuery q of
     Nothing -> pure ()
     Just query -> do
-      let capped = search k query mods names
-          full = search maxBound query mods names
+      let capped = search k query mods noFiles names
+          full = search maxBound query mods noFiles names
       capped.matches === full.matches
       map render capped.hits === map render (take k full.hits)
 
@@ -458,3 +556,4 @@ hitName :: Hit -> Text
 hitName = \case
   ModuleHit m -> m.name
   DeclHit _ e -> e.name
+  FileHit p _ -> p

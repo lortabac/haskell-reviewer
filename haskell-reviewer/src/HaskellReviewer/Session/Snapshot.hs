@@ -35,7 +35,7 @@ import Data.Map.Strict (Map)
 import Data.Word (Word64)
 import HaskellReviewer.Core.FileList (FileList)
 import HaskellReviewer.Core.Modules (ModuleId, ModuleIndex)
-import HaskellReviewer.Core.Search (ModuleCandidate)
+import HaskellReviewer.Core.Search (FileCandidates, ModuleCandidate)
 import HaskellReviewer.Core.Sides (Side, Sides)
 import HaskellReviewer.Effects.FileSystem (ListError)
 import HaskellReviewer.Effects.Source (EntrySource)
@@ -89,6 +89,8 @@ data Snapshot = Snapshot
     -- | Every module, for search. See Note [Search] in
     -- "HaskellReviewer.Core.Search".
     searchModules :: Map ModuleId ModuleCandidate,
+    -- | Every listed path, for search.
+    searchFiles :: FileCandidates,
     -- | The modules' slots. See Note [Indexing] in
     -- "HaskellReviewer.Session.Index".
     index :: Index,

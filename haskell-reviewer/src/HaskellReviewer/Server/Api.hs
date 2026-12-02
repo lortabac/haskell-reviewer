@@ -76,7 +76,12 @@ import HaskellReviewer.Core.Modules
 import HaskellReviewer.Core.Project (GhcVersion (..))
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments, relPathText)
 import HaskellReviewer.Core.Resolve (ModuleState (..), ParsedInput (..), isPartial)
-import HaskellReviewer.Core.Search (forceCandidates, moduleCandidates)
+import HaskellReviewer.Core.Search
+  ( fileCandidates,
+    forceCandidates,
+    forceFileCandidates,
+    moduleCandidates,
+  )
 import HaskellReviewer.Core.Sides (Side, parseSide, sideName, sideTag)
 import HaskellReviewer.Core.SourceLinks (LinksInput, linksInput, pageLinks, sourceLinks)
 import HaskellReviewer.Effects.FileSystem (ListError, ReadError (..), missingReason)
@@ -234,6 +239,8 @@ newSnapshot gen side share source fl modules markers = do
   forceSnapshot modules fileListJson moduleTreeJson
   searchModules <- evaluate (moduleCandidates modules)
   _ <- evaluate (forceCandidates searchModules)
+  searchFiles <- evaluate (fileCandidates fl)
+  _ <- evaluate (forceFileCandidates searchFiles)
   sequence_
     [ evaluate (LBS.length body)
     | n <- [unfiltered, FileNotes {filtered = Filtered}],
@@ -260,6 +267,7 @@ newSnapshot gen side share source fl modules markers = do
         fileListJson = fileListJson,
         moduleTreeJson = moduleTreeJson,
         searchModules = searchModules,
+        searchFiles = searchFiles,
         index = index,
         resolver = resolver,
         textStore = textStore

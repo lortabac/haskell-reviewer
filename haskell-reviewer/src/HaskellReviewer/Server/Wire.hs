@@ -568,7 +568,8 @@ encodePrefs e =
 -- @query@ is q as sent. @matches@ counts every hit, before the cap
 -- ('searchLimit' in "HaskellReviewer.Core.Search").
 -- @ns@: type, class, con, field, val, pat. @parent@ is the type of a
--- field, else null. @anchor@ is the declaration id ('renderDeclId').
+-- field, else null. A file hit is @{"kind":"file","path":…,"line":n}@,
+-- @line@ null unless the query ends in @:<n>@. @anchor@ is the declaration id ('renderDeclId').
 -- @partial@: indexing isn't done, names may be missing. See Note
 -- [Search] in "HaskellReviewer.Core.Search".
 encodeSearch :: Generation -> Text -> Indexing -> SearchResult -> LBS.ByteString
@@ -593,6 +594,8 @@ encodeSearch (Generation g) query indexing r =
             <> ("module" .= m.name)
             <> ("ref" .= m.ref)
             <> ("exported" .= e.exported)
+      FileHit p line ->
+        Aeson.pairs (kindIs "file" <> ("path" .= p) <> ("line" .= line))
     ns :: DeclId -> Text
     ns = \case
       Named DType _ -> "type"

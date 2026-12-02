@@ -1,4 +1,5 @@
-// GET api/search/<side>?q=: modules and names that match (D-207).
+// GET api/search/<side>?q=: modules, names and, for a path query,
+// files that match (D-207, D-376).
 // Shape: see encodeSearch in HaskellReviewer.Server.Wire.
 import type { Side } from "../sides";
 import {
@@ -13,7 +14,7 @@ import {
   str,
 } from "./decode";
 
-export const searchKinds = ["module", "decl"] as const;
+export const searchKinds = ["module", "decl", "file"] as const;
 
 export const searchNamespaces = [
   "type",
@@ -40,7 +41,9 @@ export type SearchResult =
       module: string;
       ref: string;
       exported: boolean;
-    };
+    }
+  // A path query (D-376). line: from a ":<n>" at the end of the query.
+  | { kind: "file"; path: string; line: number | null };
 
 export type Search = {
   generation: number;
@@ -79,6 +82,11 @@ function decodeResult(value: unknown, path: string): SearchResult {
         ref: field(o, "ref", path, str),
         exported: field(o, "exported", path, bool),
       };
+    }
+    case "file": {
+      const line = field(o, "line", path, nullable(nat));
+      if (line === 0) throw new DecodeError(`${path}.line`, "a line from 1");
+      return { kind, path: field(o, "path", path, str), line };
     }
   }
 }

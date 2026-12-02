@@ -256,6 +256,8 @@ cases =
     -- Every kind of name, a private one and a field.
     json "search" (okSearch (indexed searchApi) "?q=map"),
     json "search-qualified" (okSearch (indexed searchApi) "?q=Data.Map.insert"),
+    -- A path with a line: file hits.
+    json "search-path" (okSearch (indexed searchApi) "?q=data/map.hs%3A3"),
     -- Nothing indexed yet: modules only.
     json "search-partial" (okSearch searchApi {workers = 0} "?q=map"),
     -- Find references: every kind, a guess; partial while a module

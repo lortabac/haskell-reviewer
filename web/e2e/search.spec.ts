@@ -57,6 +57,27 @@ test("header: type, ArrowDown, Enter opens the declaration", async ({
   await expect(box).toHaveValue("perimeter");
 });
 
+test("header: a path with a line opens the file there (D-376)", async ({
+  page,
+  startServer,
+  docsProject,
+}) => {
+  const server = await startServer({ root: docsProject.root });
+  await page.goto(server.base);
+  const box = headerBox(page);
+  await box.fill("Shapes.hs:3");
+  const hit = headerResults(page).first();
+  await expect(hit).toContainText("Shapes.hs");
+  await expect(hit).toContainText("file, line 3");
+  await box.press("Enter");
+  await expect(page).toHaveURL(server.base + "src/tree/Shapes.hs#L3");
+  // The cursor is on line 3: focus is in its row.
+  const row = page.locator('main .code-view .code-row[data-line="3"]');
+  await expect
+    .poll(() => row.evaluate((el) => el.contains(document.activeElement)))
+    .toBe(true);
+});
+
 test("header: a module result opens its docs page", async ({
   page,
   startServer,

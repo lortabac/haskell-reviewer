@@ -1,11 +1,13 @@
 {-# LANGUAGE StrictData #-}
 
 -- | Name search (SPEC §4.7, §11.4.10): an fzf-like scorer over module
--- and declaration names. Pure. See Note [Search].
+-- and declaration names, and file paths. Pure. See Note [Search].
 module HaskellReviewer.Core.Search
   ( -- * Queries
     Query (..),
     Qualified (..),
+    PathQuery (..),
+    PathGate (..),
     Pattern (..),
     MatchCase (..),
     parseQuery,
@@ -15,6 +17,10 @@ module HaskellReviewer.Core.Search
     ModuleCandidate (..),
     moduleCandidates,
     forceCandidates,
+    FileCandidates (..),
+    fileCandidates,
+    forceFileCandidates,
+    pathGate,
 
     -- * Searching
     SearchResult (..),
@@ -36,6 +42,7 @@ import Control.Monad.ST (ST, runST)
 import Data.Char
   ( isAlpha,
     isAlphaNum,
+    isDigit,
     isLower,
     isNumber,
     isSpace,
@@ -45,11 +52,14 @@ import Data.Char
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Unsafe (Iter (..), iter, lengthWord8)
 import Data.Vector.Unboxed qualified as VU
 import Data.Vector.Unboxed.Mutable qualified as VUM
+import HaskellReviewer.Core.FileList (FileList (..))
 import HaskellReviewer.Core.Modules
   ( ModuleId (..),
     ModuleIndex (..),
@@ -79,6 +89,16 @@ Smart case, per part: a part with an upper case letter is matched
 case-sensitively, else both sides go through 'toLower' (per char, no
 Unicode normalisation). The module part of a qualified query is always
 case-insensitive.
+
+Paths (D-376): a query that has a @/@, or ends in @.<ext>@ where @<ext>@
+is the extension of some listed file (any case), also searches the
+paths of the file list ('FileCandidates'). So @src/Foo/Bar.hs@ and
+@Bar.hs@ find the file, and @Data.Map.insert@ doesn't search paths. A
+@:<n>@ at the end (1 to 9 digits, no leading 0) is a line: it's cut
+off first, and only counts if what's left is a path query. The path
+part is smart case too. Names and modules still get the whole query.
+Paths without the gate would flood plain queries (@insert@ is a
+subsequence of many paths) and repeat the module hits.
 
 Scorer: a port of fzf's FuzzyMatchV2 (algorithm only). Match 16, gap
 start -3, gap extension -1, consecutive bonus 4, first query char's
@@ -114,12 +134,14 @@ What is scored:
 - a name: the whole query against the name, and, for a qualified
   query, the name part against the name plus the module part against
   the module's name (both must match; the module part is scored once
-  per module). The better of the two counts.
+  per module). The better of the two counts;
+- a file, for a path query: the path part against the path.
 
 Order, best first ('Key'): tier (name equal to the query, or to the
-name part; equal ignoring case; the rest), score, exported first,
-shorter name, kind (module, type, class, constructor, pattern synonym,
-value, field), module ref, place in the module. A declaration is in
+name part, or path equal to the path part; equal ignoring case; the
+rest), score, exported first (files count as exported), shorter name,
+kind (module, file, type, class, constructor, pattern synonym, value,
+field), module ref (a file's path), place in the module. A declaration is in
 its module's list once ('moduleNames' drops repeats). A file in two
 components is two modules: it shows twice, with different refs.
 
@@ -135,8 +157,31 @@ data Query = Query
   { -- | The whole query: for modules and names.
     plain :: Pattern,
     -- | @Data.Map.insert@: module part and name part.
-    qualified :: Maybe Qualified
+    qualified :: Maybe Qualified,
+    -- | @src/Foo.hs:3@, @Foo.hs@: what we need to search paths.
+    path :: Maybe PathQuery
   }
+  deriving (Eq, Show)
+
+-- | A query that may be a path. Whether it is depends on the files: see
+-- 'pathGate'.
+data PathQuery = PathQuery
+  { -- | The query without the line.
+    pat :: Pattern,
+    -- | From a @:<n>@ at the end.
+    line :: Maybe Int,
+    -- | Why it may be a path.
+    gate :: PathGate
+  }
+  deriving (Eq, Show)
+
+-- | What makes a query a path query.
+data PathGate
+  = -- | It has a @/@: always a path query.
+    HasSlash
+  | -- | It ends in this extension, lower case: a path query if a file
+    -- has it.
+    HasExtension Text
   deriving (Eq, Show)
 
 -- | A query like @Data.Map.insert@.
@@ -181,10 +226,42 @@ parseQuery raw
             qualified = case splitQualified t of
               Just (q, b) ->
                 Just Qualified {qual = makePattern IgnoreCase q, base = smartCase b}
-              Nothing -> Nothing
+              Nothing -> Nothing,
+            path = parsePath t
           }
   where
     t = Text.filter (not . isSpace) raw
+
+-- | The path part, if the query looks like a path. See Note [Search].
+parsePath :: Text -> Maybe PathQuery
+parsePath t = do
+  let (p, line) = splitLine t
+  gate <-
+    if Text.any (== '/') p
+      then Just HasSlash
+      else HasExtension <$> extensionOf p
+  Just PathQuery {pat = smartCase p, line = line, gate = gate}
+
+-- | A @:<n>@ at the end, if there is one and something before it.
+splitLine :: Text -> (Text, Maybe Int)
+splitLine t = case Text.breakOnEnd ":" t of
+  (before, digits)
+    | Just (rest, ':') <- Text.unsnoc before,
+      not (Text.null rest),
+      Just (d, _) <- Text.uncons digits,
+      d /= '0',
+      Text.length digits <= 9,
+      Text.all isDigit digits ->
+        (rest, Just (read (Text.unpack digits)))
+  _ -> (t, Nothing)
+
+-- | What follows the last dot of the last segment, lower case. 'Nothing'
+-- if there is no dot or nothing after it.
+extensionOf :: Text -> Maybe Text
+extensionOf p = case Text.breakOnEnd "." (Text.takeWhileEnd (/= '/') p) of
+  (before, ext)
+    | not (Text.null before), not (Text.null ext) -> Just (Text.toLower ext)
+  _ -> Nothing
 
 -- | Case-sensitive if it has an upper case letter.
 smartCase :: Text -> Pattern
@@ -248,6 +325,41 @@ forceCandidates :: Map ModuleId ModuleCandidate -> ()
 forceCandidates =
   Map.foldr (\c r -> Text.length (renderModuleId c.id) `seq` c `seq` r) ()
 
+-- | Every listed path, for search.
+data FileCandidates = FileCandidates
+  { -- | In list order.
+    paths :: [Text],
+    -- | Every extension of a path ('extensionOf').
+    extensions :: Set Text
+  }
+  deriving (Eq, Show)
+
+-- | Every entry of the list, as the sidebar shows them.
+fileCandidates :: FileList -> FileCandidates
+fileCandidates fl =
+  FileCandidates
+    { paths = ps,
+      extensions = Set.fromList [e | p <- ps, Just e <- [extensionOf p]]
+    }
+  where
+    ps = map relPathText (Map.keys fl.entries)
+
+-- | Force them fully. See Note [Forced snapshot] in
+-- "HaskellReviewer.Server.Api".
+forceFileCandidates :: FileCandidates -> ()
+forceFileCandidates fc =
+  foldr (\p r -> Text.length p `seq` r) () fc.paths `seq` Set.size fc.extensions `seq` ()
+
+-- | The path query, if the files let it be one. See Note [Search].
+pathGate :: FileCandidates -> Query -> Maybe PathQuery
+pathGate files q = case q.path of
+  Just pq -> case pq.gate of
+    HasSlash -> Just pq
+    HasExtension e
+      | Set.member e files.extensions -> Just pq
+      | otherwise -> Nothing
+  Nothing -> Nothing
+
 -- * Searching
 
 -- | The best hits and how many matched in all.
@@ -264,6 +376,8 @@ data Hit
   = ModuleHit ModuleCandidate
   | -- | A name and its module.
     DeclHit ModuleCandidate NameEntry
+  | -- | A file, and the line the query asks for.
+    FileHit Text (Maybe Int)
   deriving (Eq, Show)
 
 -- | Whether the names searched are all there is.
@@ -277,15 +391,25 @@ data Indexing
 searchLimit :: Int
 searchLimit = 50
 
--- | Search modules and names, keep the best @limit@. See Note [Search].
+-- | Search modules, names and files, keep the best @limit@. See Note
+-- [Search].
 search ::
-  Int -> Query -> Map ModuleId ModuleCandidate -> Map ModuleId [NameEntry] -> SearchResult
-search limit q modules names = runST $ do
+  Int ->
+  Query ->
+  Map ModuleId ModuleCandidate ->
+  FileCandidates ->
+  Map ModuleId [NameEntry] ->
+  SearchResult
+search limit q modules files names = runST $ do
   sc <- newScratch longestPattern longest
   afterModules <- foldM (moduleStep sc) (Found 0 Map.empty) modules
-  Found count best <- foldM (namesStep sc) afterModules (Map.toList names)
+  afterFiles <- case pathQuery of
+    Just pq -> foldM (fileStep sc pq) afterModules files.paths
+    Nothing -> pure afterModules
+  Found count best <- foldM (namesStep sc) afterFiles (Map.toList names)
   pure SearchResult {matches = count, hits = Map.elems best}
   where
+    pathQuery = pathGate files q
     -- Every pattern must fit the scratch: Note [Search].
     longestPattern =
       maximum
@@ -294,11 +418,35 @@ search limit q modules names = runST $ do
               [ [VU.length qq.qual.chars, VU.length qq.base.chars]
               | Just qq <- [q.qualified]
               ]
+              <> [VU.length pq.pat.chars | Just pq <- [pathQuery]]
         )
     longest =
-      max
-        (Map.foldl' (\a m -> max a (lengthWord8 m.name)) 0 modules)
-        (Map.foldl' (foldl' (\a e -> max a (lengthWord8 e.name))) 0 names)
+      maximum
+        [ Map.foldl' (\a m -> max a (lengthWord8 m.name)) 0 modules,
+          Map.foldl' (foldl' (\a e -> max a (lengthWord8 e.name))) 0 names,
+          case pathQuery of
+            Just _ -> foldl' (\a p -> max a (lengthWord8 p)) 0 files.paths
+            Nothing -> 0
+        ]
+    fileStep :: Scratch s -> PathQuery -> Found -> Text -> ST s Found
+    fileStep sc pq acc p =
+      rankWith sc pq.pat p >>= \case
+        Nothing -> pure acc
+        Just r ->
+          pure $!
+            offer
+              limit
+              acc
+              Offered
+                { rank = r,
+                  name = p,
+                  visibility = Exported,
+                  kind = OfFile,
+                  ref = p,
+                  moduleId = Nothing,
+                  place = Nothing,
+                  hit = FileHit p pq.line
+                }
     moduleStep :: Scratch s -> Found -> ModuleCandidate -> ST s Found
     moduleStep sc acc m =
       rankWith sc q.plain m.name >>= \case
@@ -313,7 +461,8 @@ search limit q modules names = runST $ do
                   name = m.name,
                   visibility = Exported,
                   kind = OfModule,
-                  candidate = m,
+                  ref = m.ref,
+                  moduleId = Just m.id,
                   place = Nothing,
                   hit = ModuleHit m
                 }
@@ -337,7 +486,8 @@ search limit q modules names = runST $ do
                               name = e.name,
                               visibility = if e.exported then Exported else Private,
                               kind = kind,
-                              candidate = m,
+                              ref = m.ref,
+                              moduleId = Just m.id,
                               place = Just ix,
                               hit = DeclHit m e
                             }
@@ -367,8 +517,11 @@ data Offered = Offered
     name :: Text,
     visibility :: Visibility,
     kind :: Kind,
-    candidate :: ModuleCandidate,
-    -- | Place in the module. 'Nothing' for the module itself.
+    -- | The module's ref, or the file's path.
+    ref :: Text,
+    -- | 'Nothing' for a file.
+    moduleId :: Maybe ModuleId,
+    -- | Place in the module. 'Nothing' for the module itself or a file.
     place :: Maybe Int,
     hit :: Hit
   }
@@ -396,8 +549,8 @@ offer limit (Found n best) o
           visibility = o.visibility,
           len = Text.length o.name,
           kind = o.kind,
-          ref = o.candidate.ref,
-          moduleId = o.candidate.id,
+          ref = o.ref,
+          moduleId = o.moduleId,
           place = o.place
         }
 
@@ -416,14 +569,15 @@ data Key = Key
     len :: Int,
     kind :: Kind,
     ref :: Text,
-    moduleId :: ModuleId,
-    -- | Place in the module. 'Nothing' for the module itself.
+    -- | 'Nothing' for a file.
+    moduleId :: Maybe ModuleId,
+    -- | Place in the module. 'Nothing' for the module itself or a file.
     place :: Maybe Int
   }
   deriving (Eq, Ord)
 
 -- | Kinds, in sort order.
-data Kind = OfModule | OfType | OfClass | OfCon | OfPat | OfVal | OfField
+data Kind = OfModule | OfFile | OfType | OfClass | OfCon | OfPat | OfVal | OfField
   deriving (Eq, Ord)
 
 -- | 'Nothing' for instances: they have no name.

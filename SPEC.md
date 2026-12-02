@@ -760,6 +760,11 @@ Exact names come first (D-206). There is no search by type
 find references and text search use the page's side, and head on pages
 with no side (D-332).
 
+A path, like `src/Foo/Bar.hs` or `Bar.hs`, also finds files: a query
+with a `/`, or ending in the extension of some file. `src/Foo/Bar.hs:32`
+opens the file at line 32, with the cursor there. A file result opens
+the source view (D-376).
+
 The box is in the header on every page, and the same box (prefilled) is what
 the "not found" and missing-declaration notices offer. It is a keyboard-usable
 combobox: arrow keys move the active result, `Enter` opens it (the first, if
@@ -1951,7 +1956,8 @@ into links. While an answer streams, the server re-parses at most every
 #### 11.4.10 Search
 
 (D-69) Global search (§4.7) runs on the server, against a per-side name
-table that grows while indexing. It uses an fzf-like scorer and returns a
+table that grows while indexing, and the side's file list for a path
+query (D-376). It uses an fzf-like scorer and returns a
 capped list (the best 50, and the total count; D-206). The client debounces
 keystrokes. Results that come from an incomplete index are labelled
 *partial*; a search never waits for indexing. Route and limits: D-207.

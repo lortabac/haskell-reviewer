@@ -157,6 +157,7 @@ const decoders: Record<string, (value: unknown) => unknown> = {
   "refs-not-local": decodeRefsNotLocal,
   search: decodeSearch,
   "search-qualified": decodeSearch,
+  "search-path": decodeSearch,
   "search-partial": decodeSearch,
   "source-parsed": decodeSourceView,
   "source-cpp": decodeSourceView,
@@ -509,9 +510,12 @@ describe("API fixtures", () => {
   });
 
   it("the search fixtures cover every kind and namespace", () => {
-    const answers = ["search", "search-qualified", "search-partial"].map((n) =>
-      decodeSearch(fixture(n)),
-    );
+    const answers = [
+      "search",
+      "search-qualified",
+      "search-partial",
+      "search-path",
+    ].map((n) => decodeSearch(fixture(n)));
     const results = answers.flatMap((a) => a.results);
     expect(sorted(results.map((r) => r.kind))).toEqual(sorted(searchKinds));
     expect(
@@ -527,9 +531,14 @@ describe("API fixtures", () => {
     // A qualified query: insert from two modules.
     const qualified = decodeSearch(fixture("search-qualified"));
     expect(qualified.query).toBe("Data.Map.insert");
-    expect(qualified.results.map((r) => r.ref)).toEqual([
-      "Data.Map",
-      "Data.IntMap",
+    expect(
+      qualified.results.map((r) => (r.kind === "file" ? r.path : r.ref)),
+    ).toEqual(["Data.Map", "Data.IntMap"]);
+    // A path with a line: files, each with the line.
+    const path = decodeSearch(fixture("search-path"));
+    expect(path.results).toEqual([
+      { kind: "file", path: "Data/Map.hs", line: 3 },
+      { kind: "file", path: "Data/IntMap.hs", line: 3 },
     ]);
   });
 
