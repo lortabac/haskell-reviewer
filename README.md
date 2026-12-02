@@ -8,8 +8,8 @@ Read a Haskell project, or review a change to it, in the browser.
 - Read-only: it never builds, runs or changes the project. Only parsing,
   so it works on code that doesn't compile.
 
-Work in progress. See [SPEC.md](SPEC.md) for the full design and
-[ROADMAP.md](ROADMAP.md) for what is done (M0–M3 so far).
+Work in progress: milestones M0–M3 are done. See [SPEC.md](SPEC.md) for
+the full design and [ROADMAP.md](ROADMAP.md) for the plan.
 
 ## Install
 
@@ -22,7 +22,7 @@ make install
 ```
 
 This puts the binary in `~/.local/bin` (change it with `PREFIX` or
-`BINDIR`) and the highlighting rules in `~/.config/haskell-reviewer`.
+`BINDIR`) and the highlighting rules in `~/.config/haskell-reviewer/highlight`.
 
 ## Run
 
@@ -30,8 +30,8 @@ This puts the binary in `~/.local/bin` (change it with `PREFIX` or
 haskell-reviewer [ROOT] [--diff REVSPEC | --branch NAME]
 ```
 
-`ROOT` is the project directory (default: `.`), with a `cabal.project`
-or `*.cabal` files. Stack and Hpack are not supported.
+`ROOT` is the project directory (default: `.`), normally with a
+`cabal.project` or `*.cabal` files. Stack and Hpack are not supported.
 
 | Command | Shows |
 |---------|-------|
