@@ -1753,7 +1753,9 @@ calls, all with the hardening below:
     D-335, D-343). So is a file
     whose `text` or `crlf` attribute is set or unset, when reading it as
     the value (`text=set`, which `check-attr` prints the same way and git
-    reads as no action) would clean its bytes differently. These are extra
+    reads as no action) would clean its bytes differently. With
+    `core.autocrlf` on, that reading is auto and depends on the index
+    blob: we read the blob to settle it (D-375). These are extra
     dirty files, not missed changes (apart from gitlinks, below).
   - skip-worktree entries use the index blob; intent-to-add entries count
     as untracked; unmerged entries are dirty. Any doubt (an lstat error,

@@ -58,6 +58,7 @@ import HaskellReviewer.Core.Eol
     Filtering (..),
     attrNames,
     cleanForms,
+    cleanWith,
     eolRule,
     eolSure,
     filtering,
@@ -824,7 +825,8 @@ eolOf = \case
 -- | Step 6 for one entry: clean, or how to read it from disk. Doubt
 -- is dirty: a filtered file is never clean by hash (we can't run its
 -- filter), nor is one whose line-end rule we can't be sure of
--- ('eolSure').
+-- ('eolSure'). When only the index blob can settle the rule, we read
+-- it (B-4).
 decide :: ObjectReader -> RepoInfo -> CoreConfig -> HashJob -> ReadResult -> IO WorkFile
 decide reader info cfg j = \case
   ReadLinkTarget t -> do
@@ -835,29 +837,26 @@ decide reader info cfg j = \case
         else FromDisk DiskFile {blob = Just oid, eol = KeepRaw, filtered = Unfiltered}
   ReadBytes b
     | filt == Filtered -> pure unknown
-    | not (eolSure cfg.autocrlf j.attrs b) -> pure unknown
-    | otherwise -> case cleanForms rule b of
+    | sure Nothing -> case cleanForms rule b of
         OneForm f -> do
           let oid = blobId info.format f
           pure $
             if candidate && oid == j.entry.oid
               then FromIndex j.entry.oid
               else known oid (eolOf rule)
-        AutoForms raw converted -> do
-          let rawId = blobId info.format raw
-              convertedId = blobId info.format converted
-          if candidate && j.entry.oid `elem` [rawId, convertedId]
-            then pure (FromIndex j.entry.oid)
-            else do
-              -- Dirty: git keeps the CRs if the index blob has CRLF.
-              blob <- readBlob reader hashCap j.entry.oid
-              pure $ case blob of
-                Right bb
-                  | BS.length bb.bytes == sizeOf bb ->
-                      if hasCrlfInIndex bb.bytes
-                        then known rawId KeepRaw
-                        else known convertedId AutoOnRead
-                _ -> FromDisk DiskFile {blob = Nothing, eol = KeepRaw, filtered = filt}
+        AutoForms raw converted
+          | candidate && j.entry.oid `elem` map (blobId info.format) [raw, converted] ->
+              pure (FromIndex j.entry.oid)
+          -- Dirty: git keeps the CRs if the index blob has CRLF.
+          | otherwise -> maybe noBlob (settled b) <$> indexCrlf
+    | any (sure . Just) [True, False] -> do
+        crlf <- indexCrlf
+        pure $ case crlf of
+          Just c | sure (Just c) -> settled b c
+          _ -> unknown
+    | otherwise -> pure unknown
+    where
+      sure c = eolSure cfg.autocrlf j.attrs c b
   ReadTooBig -> pure unknown
   ReadChanged _ -> pure unknown
   where
@@ -866,7 +865,23 @@ decide reader info cfg j = \case
     filt = filtering cfg j.attrs
     known oid eol = FromDisk DiskFile {blob = Just oid, eol = eol, filtered = filt}
     unknown = FromDisk DiskFile {blob = Nothing, eol = eolOf rule, filtered = filt}
+    noBlob = FromDisk DiskFile {blob = Nothing, eol = KeepRaw, filtered = filt}
     sizeOf bb = let FileSize n = bb.size in n
+    -- 'hasCrlfInIndex' of the index blob; 'Nothing' if we can't read it.
+    indexCrlf = do
+      blob <- readBlob reader hashCap j.entry.oid
+      pure $ case blob of
+        Right bb | BS.length bb.bytes == sizeOf bb -> Just (hasCrlfInIndex bb.bytes)
+        _ -> Nothing
+    -- The rule is sure once we know the index blob.
+    settled b c =
+      let oid = blobId info.format (cleanWith c (cleanForms rule b))
+          eol = case rule of
+            EolAuto | c -> KeepRaw
+            _ -> eolOf rule
+       in if candidate && oid == j.entry.oid
+            then FromIndex j.entry.oid
+            else known oid eol
 
 -- | Force a work file and everything in it.
 forceWorkFile :: WorkFile -> IO ()

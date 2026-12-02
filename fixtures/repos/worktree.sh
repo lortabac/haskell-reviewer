@@ -6,7 +6,9 @@
 #
 # Makes, in DIR:
 #   w/    most cases; a merge in progress (conflict.txt)
-#   ac/   core.autocrlf=true: f.txt touched, g.txt edited
+#   ac/   core.autocrlf=true: f.txt touched, g.txt edited; under *.t
+#         text, p.t (LF in the index) and k.t (CRLF in the index)
+#         touched: p.t clean, k.t dirty (B-4)
 #   lit/  only a content check can tell, and we can't make it: literal
 #         attribute values (text=set; text=unset with crlf), ident with
 #         an expanded keyword, a real filter (filter.up), all touched;
@@ -110,12 +112,18 @@ g -C "$w" add racy.hs
 # core.autocrlf=true. lib.sh's flags set it false: set it again last.
 ac=$T/ac
 repo_init "$ac" "$fmt"
+# No attribute yet: the index keeps k.t's CRLF.
+printf 'x\r\ny\r\n' > "$ac/k.t"
+g -C "$ac" add k.t
+commit_at "$ac" 0 -m k
 g -C "$ac" config core.autocrlf true
+printf '*.t text\n' > "$ac/.gitattributes"
 printf 'a\r\nb\r\n' > "$ac/f.txt"
 printf 'a\r\nb\r\n' > "$ac/g.txt"
-g -c core.autocrlf=true -C "$ac" add -A
-commit_at "$ac" 0 -m c0
-touch -d 2025-06-01T00:00:00 "$ac/f.txt"
+printf 'l1\r\nl2\r\n' > "$ac/p.t"
+g -c core.autocrlf=true -C "$ac" add .gitattributes f.txt g.txt p.t
+commit_at "$ac" 1 -m c0
+touch -d 2025-06-01T00:00:00 "$ac/f.txt" "$ac/p.t" "$ac/k.t"
 printf 'a\r\nb\r\nc\r\n' > "$ac/g.txt"
 
 # old DIR: set every file's mtime to 2025, then let git write the index

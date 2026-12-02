@@ -607,11 +607,12 @@ warmUpWorkTree = do
   force (parseCoreConfig configSample)
   force (map gitBool bools)
   force
-    [ (eolRule ac (attrsOf t c e), eolSure ac (attrsOf t c e) "a\r\n")
+    [ (eolRule ac (attrsOf t c e), eolSure ac (attrsOf t c e) i "a\r\n")
     | ac <- autocrlfs,
       t <- states,
       c <- states,
-      e <- states
+      e <- states,
+      i <- [Nothing, Just False, Just True]
     ]
   forM_ byteSamples $ \b -> do
     let s = textStats b

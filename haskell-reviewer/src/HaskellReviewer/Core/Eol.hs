@@ -32,6 +32,7 @@ module HaskellReviewer.Core.Eol
     hasCrlfInIndex,
     CleanForms (..),
     cleanForms,
+    cleanWith,
     eolSure,
     CleanEol (..),
     applyEol,
@@ -75,7 +76,10 @@ states, and the value otherwise. A value that is one of those words
 action, so @crlf@ or core.autocrlf decides. When the readings clean
 the bytes differently ('eolSure'), the file can't be clean by hash:
 it is dirty (D-318). The same goes for a filter driver named @unset@
-or @unspecified@ ('stateDrivers').
+or @unspecified@ ('stateDrivers'). An auto reading depends on the
+index blob, so when only that splits them we read the blob and look
+again (B-4, D-375): @text@ with core.autocrlf on and no CRLF in the
+blob is sure.
 
 filter, ident and working-tree-encoding: anything but unset or
 unspecified makes the file "filtered". That is stricter than git (a
@@ -356,10 +360,12 @@ eolRule autocrlf a = case final of
 -- @set@ and @unset@ for the states and for those values; git reads a
 -- value as no action (then @crlf@, then core.autocrlf). So we try each
 -- reading of a set or unset @text@ and @crlf@ (at most 4), and the
--- rule is sure when they all clean the bytes the same way. See Note
--- [Clean step].
-eolSure :: AutoCrlf -> Attrs -> ByteString -> Bool
-eolSure autocrlf a b = case readings of
+-- rule is sure when they all clean the bytes the same way. Give
+-- 'Just' 'hasCrlfInIndex' of the index blob when you know it: then an
+-- auto reading has one form, and may agree with a text one (B-4). See
+-- Note [Clean step].
+eolSure :: AutoCrlf -> Attrs -> Maybe Bool -> ByteString -> Bool
+eolSure autocrlf a crlfInIndex b = case readings of
   [] -> True
   [_] -> True
   r : rs -> all (== forms r) (map forms rs)
@@ -369,7 +375,9 @@ eolSure autocrlf a b = case readings of
       AttrSet -> [AttrSet, AttrValue "set"]
       AttrUnset -> [AttrUnset, AttrValue "unset"]
       x -> [x]
-    forms r = cleanForms (eolRule autocrlf r) b
+    forms r =
+      let f = cleanForms (eolRule autocrlf r) b
+       in maybe f (\c -> OneForm (cleanWith c f)) crlfInIndex
 
 -- | convert.c's gather_stats.
 data TextStats = TextStats
@@ -448,6 +456,12 @@ cleanForms rule b = case rule of
     | not (BS.elem 13 b) -> OneForm b
     | convertIsBinary (textStats b) -> OneForm b
     | otherwise -> AutoForms b (dropCrBeforeLf b)
+
+-- | The bytes git hashes, given 'hasCrlfInIndex' of the index blob.
+cleanWith :: Bool -> CleanForms -> ByteString
+cleanWith crlfInIndex = \case
+  OneForm f -> f
+  AutoForms raw converted -> if crlfInIndex then raw else converted
 
 -- | How to clean a file read from disk, decided at listing.
 data CleanEol

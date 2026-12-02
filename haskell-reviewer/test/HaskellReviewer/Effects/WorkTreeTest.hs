@@ -545,8 +545,13 @@ autocrlf t dir = do
                 outside = wt.outside,
                 files = wt.work
               }
-    f <- filter (/= '\n') <$> gitOut repo ["rev-parse", ":f.txt"]
-    Map.lookup (rel "f.txt") wt.work @?= Just (FromIndex (ObjectId (Text.pack f)))
+    forM_ ["f.txt", "p.t"] $ \p -> do
+      i <- filter (/= '\n') <$> gitOut repo ["rev-parse", ":" <> p]
+      Map.lookup (rel p) wt.work @?= Just (FromIndex (ObjectId (Text.pack i)))
+    -- B-4: under text, the CRLF in k.t's blob makes the readings
+    -- differ (text converts, text=set keeps), so we can't be sure.
+    let kt = DiskFile {blob = Nothing, eol = DropCrBeforeLf, filtered = Unfiltered}
+    Map.lookup (rel "k.t") wt.work @?= Just (FromDisk kt)
     gId <- filter (/= '\n') <$> gitOut repo ["hash-object", "g.txt"]
     Map.lookup (rel "g.txt") wt.work
       @?= Just

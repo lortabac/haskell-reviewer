@@ -23,6 +23,7 @@ import HaskellReviewer.Core.Eol
     Symlinks (..),
     applyEol,
     cleanForms,
+    cleanWith,
     convertIsBinary,
     defaultCoreConfig,
     dropCrBeforeLf,
@@ -168,7 +169,7 @@ tests =
         testCase "eolSure: every reading of set or unset gives the same bytes" $ do
           let a = unspecifiedAttrs
               png = "\137PNG\r\n\26\n\0\0\0\rIHDR"
-              sure ac at = eolSure ac at "a\r\nb\r\n"
+              sure ac at = eolSure ac at Nothing "a\r\nb\r\n"
           sure AutoCrlfFalse a @?= True
           -- text: converts; text=set: no action, so raw.
           sure AutoCrlfFalse a {text = AttrSet} @?= False
@@ -180,11 +181,28 @@ tests =
           -- With autocrlf on, a literal unset means auto: converts text...
           sure AutoCrlfTrue a {text = AttrUnset} @?= False
           -- ...but not a binary file.
-          eolSure AutoCrlfTrue a {text = AttrUnset} png @?= True
-          eolSure AutoCrlfFalse a {text = AttrUnset} png @?= True
+          eolSure AutoCrlfTrue a {text = AttrUnset} Nothing png @?= True
+          eolSure AutoCrlfFalse a {text = AttrUnset} Nothing png @?= True
           -- No CRLF: nothing to tell apart.
-          eolSure AutoCrlfFalse a {text = AttrSet} "a\nb\n" @?= True
+          eolSure AutoCrlfFalse a {text = AttrSet} Nothing "a\nb\n" @?= True
           sure AutoCrlfFalse a {text = AttrValue "auto", crlf = AttrSet} @?= True,
+        testCase "eolSure: the index blob settles an auto reading (B-4)" $ do
+          let a = unspecifiedAttrs {text = AttrSet}
+              b = "a\r\nb\r\n"
+          -- text converts; text=set falls to autocrlf, which depends
+          -- on the blob.
+          forM_ [AutoCrlfTrue, AutoCrlfInput] $ \ac -> do
+            eolSure ac a Nothing b @?= False
+            -- No CRLF in the blob: auto converts too.
+            eolSure ac a (Just False) b @?= True
+            -- CRLF in the blob: auto keeps the CRs.
+            eolSure ac a (Just True) b @?= False
+          -- autocrlf off: text=set keeps the CRs, whatever the blob.
+          forM_ [Nothing, Just False, Just True] $ \i ->
+            eolSure AutoCrlfFalse a i b @?= False
+          cleanWith False (AutoForms "r" "c") @?= "c"
+          cleanWith True (AutoForms "r" "c") @?= "r"
+          cleanWith True (OneForm "x") @?= "x",
         -- One git call per run, for many files: see BlobIdTest.
         testProperty "eolRule and the clean step: same as git hash-object" $
           withTests 30 . property $ do
