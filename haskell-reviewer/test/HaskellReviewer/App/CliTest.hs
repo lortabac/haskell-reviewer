@@ -4,7 +4,12 @@ import Data.Text qualified as Text
 import HaskellReviewer.App.Cli
 import HaskellReviewer.Core.Address (Port (..))
 import HaskellReviewer.Core.Project (GhcVersion (..))
-import HaskellReviewer.Core.Revspec (Range (..), RangeForm (..), Revspec (..))
+import HaskellReviewer.Core.Revspec
+  ( DiffRequest (..),
+    Range (..),
+    RangeForm (..),
+    Revspec (..),
+  )
 import HaskellReviewer.Effects.Log (LogLevel (..))
 import System.Exit (ExitCode (..))
 import Test.Tasty (TestTree, testGroup)
@@ -55,20 +60,21 @@ tests =
           ["9", "9.x", "9.12.", "9.99999999999.1", ""],
       testCase "--diff" $ do
         parseOk ["--diff", "main..feature"] $ \o ->
-          o.diff @?= Just (RangeSpec (Range TwoDot "main" "feature"))
+          o.diff @?= Just (DiffSpec (RangeSpec (Range TwoDot "main" "feature")))
         parseOk ["--diff=main...feature"] $ \o ->
-          o.diff @?= Just (RangeSpec (Range ThreeDot "main" "feature"))
-        parseOk ["--diff", "HEAD"] (\o -> o.diff @?= Just (AgainstWorkTree "HEAD"))
+          o.diff @?= Just (DiffSpec (RangeSpec (Range ThreeDot "main" "feature")))
+        parseOk ["--diff", "HEAD"] $ \o ->
+          o.diff @?= Just (DiffSpec (AgainstWorkTree "HEAD"))
         parseOk ["dir", "--diff", "a.."] $ \o -> do
           o.root @?= "dir"
-          o.diff @?= Just (RangeSpec (Range TwoDot "a" "HEAD")),
+          o.diff @?= Just (DiffSpec (RangeSpec (Range TwoDot "a" "HEAD"))),
       testCase "--diff: a value that starts with a dash is a revision" $ do
         parseOk ["--diff=-x..HEAD"] $ \o ->
-          o.diff @?= Just (RangeSpec (Range TwoDot "-x" "HEAD"))
+          o.diff @?= Just (DiffSpec (RangeSpec (Range TwoDot "-x" "HEAD")))
         parseOk ["--diff", "-x..HEAD"] $ \o ->
-          o.diff @?= Just (RangeSpec (Range TwoDot "-x" "HEAD"))
+          o.diff @?= Just (DiffSpec (RangeSpec (Range TwoDot "-x" "HEAD")))
         parseOk ["--diff", "--port..x"] $ \o -> do
-          o.diff @?= Just (RangeSpec (Range TwoDot "--port" "x"))
+          o.diff @?= Just (DiffSpec (RangeSpec (Range TwoDot "--port" "x")))
           o.port @?= Nothing,
       testCase "bad --diff: usage error with the reason" $ do
         mapM_ (\d -> usageError ["--diff", d]) ["", "..", "...", "a....b", "a..b..c"]
@@ -76,6 +82,18 @@ tests =
           CliExit _ txt ->
             assertBool (show txt) ("option --diff: too many dots" `Text.isInfixOf` txt)
           other -> assertFailure (show other),
+      testCase "--branch" $ do
+        parseOk ["--branch", "feat"] (\o -> o.diff @?= Just (DiffBranch "feat"))
+        parseOk ["--branch=feat"] (\o -> o.diff @?= Just (DiffBranch "feat"))
+        parseOk ["--branch", "-x"] (\o -> o.diff @?= Just (DiffBranch "-x"))
+        parseOk ["dir", "--branch", "HEAD"] $ \o -> do
+          o.root @?= "dir"
+          o.diff @?= Just (DiffBranch "HEAD"),
+      testCase "bad --branch: empty, or with --diff" $ do
+        usageError ["--branch", ""]
+        usageError ["--branch", "a", "--diff", "b"]
+        usageError ["--diff", "b", "--branch", "a"]
+        usageError ["--branch", "a", "--branch", "b"],
       testCase "--version" $
         parseArgs ["--version"] @?= CliCommand ShowVersion,
       testCase "--help lists every flag" $
@@ -93,7 +111,8 @@ tests =
                 "--debug",
                 "--trace-file",
                 "--ghc",
-                "--diff"
+                "--diff",
+                "--branch"
               ]
           other -> assertFailure ("expected help, got " <> show other),
       testCase "unknown flag" $ usageError ["--bogus"],

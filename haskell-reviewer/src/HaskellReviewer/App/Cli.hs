@@ -26,7 +26,12 @@ import HaskellReviewer.Core.Project
     parserGhcVersion,
     renderGhcVersion,
   )
-import HaskellReviewer.Core.Revspec (Revspec, parseRevspec, renderRevspecError)
+import HaskellReviewer.Core.Revspec
+  ( DiffRequest (..),
+    Revspec,
+    parseRevspec,
+    renderRevspecError,
+  )
 import HaskellReviewer.Effects.Log (LogLevel (..))
 import Options.Applicative qualified as Opt
 import System.Exit (ExitCode (..))
@@ -54,8 +59,9 @@ data Options = Options
     -- | GHC version the project targets. 'Nothing': with-compiler, else
     -- the parser's own version (§7.1).
     ghc :: Maybe GhcVersion,
-    -- | @--diff@: 'Nothing' is browse mode. Not resolved yet.
-    diff :: Maybe Revspec
+    -- | @--diff@ or @--branch@: 'Nothing' is browse mode. Not resolved
+    -- yet.
+    diff :: Maybe DiffRequest
   }
   deriving (Eq, Show)
 
@@ -138,7 +144,7 @@ optionsParser =
     <*> logLevelFlags
     <*> Opt.optional traceFileOption
     <*> Opt.optional ghcOption
-    <*> Opt.optional diffOption
+    <*> Opt.optional (DiffSpec <$> diffOption Opt.<|> DiffBranch <$> branchOption)
 
 rootArg :: Opt.Parser FilePath
 rootArg =
@@ -224,6 +230,23 @@ diffOption =
           "Compare two commits, or a commit and the working tree: BASE..HEAD, \
           \BASE...HEAD (from the merge base), or REV"
     )
+
+-- | @--diff@'s sugar (D-377). The default branch is found at start-up.
+branchOption :: Opt.Parser Text
+branchOption =
+  Opt.option
+    (Opt.eitherReader readBranch)
+    ( Opt.long "branch"
+        <> Opt.metavar "NAME"
+        <> Opt.help
+          "Compare NAME with the default branch (origin/HEAD, else main or \
+          \master), from their merge base, like a PR"
+    )
+
+readBranch :: String -> Either String Text
+readBranch = \case
+  "" -> Left "empty branch name"
+  s -> Right (Text.pack s)
 
 readRevspec :: String -> Either String Revspec
 readRevspec s = case parseRevspec (Text.pack s) of

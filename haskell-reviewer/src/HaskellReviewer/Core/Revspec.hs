@@ -4,6 +4,8 @@
 -- resolved to. Pure. See Note [Revspec].
 module HaskellReviewer.Core.Revspec
   ( -- * Parsing
+    DiffRequest (..),
+    requestFlag,
     Revspec (..),
     Range (..),
     RangeForm (..),
@@ -53,6 +55,21 @@ hardening] in "HaskellReviewer.Effects.Git"). We never pass the range
 itself to git. What it resolved to is a 'DiffInfo': two commits, or one
 commit and the working tree.
 -}
+
+-- | What the user asked to compare: @--diff@ or @--branch@ (D-377).
+data DiffRequest
+  = -- | @--diff REVSPEC@.
+    DiffSpec Revspec
+  | -- | @--branch NAME@: the default branch, found at start-up, then
+    -- @DEFAULT...NAME@. NAME as typed, not empty.
+    DiffBranch Text
+  deriving (Eq, Show)
+
+-- | The flag, for messages.
+requestFlag :: DiffRequest -> Text
+requestFlag = \case
+  DiffSpec _ -> "--diff"
+  DiffBranch _ -> "--branch"
 
 -- | What @--diff@ asked for. See Note [Revspec].
 data Revspec
