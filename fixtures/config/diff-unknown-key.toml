@@ -1,0 +1,6 @@
+[diff]
+rename_threshold = 0.9
+rename-threshold = 0.9
+
+[diff.extra]
+x = 1

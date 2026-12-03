@@ -1,0 +1,10 @@
+theme: system
+exported-only: false
+sidebar: auto
+single-key-shortcuts: true
+changed-only: false
+diff-layout: unified
+sidebar-hidden: false
+rename-threshold: 0.8
+== warnings
+config.toml:2:20: diff.rename-threshold: 2 is out of range, expected a number in (0, 1]; keeping 0.8

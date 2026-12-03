@@ -1,0 +1,11 @@
+theme: system
+exported-only: false
+sidebar: auto
+single-key-shortcuts: true
+changed-only: false
+diff-layout: unified
+sidebar-hidden: false
+rename-threshold: 0.9
+== warnings
+config.toml:2:1: unknown key "diff.rename_threshold"
+config.toml:5:7: unknown table [diff.extra]

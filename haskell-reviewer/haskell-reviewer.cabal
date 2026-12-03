@@ -60,6 +60,7 @@ library
     HaskellReviewer.Core.Cpp.Positions
     HaskellReviewer.Core.Cpp.Warning
     HaskellReviewer.Core.Decls
+    HaskellReviewer.Core.DeclSimilarity
     HaskellReviewer.Core.DiffTarget
     HaskellReviewer.Core.DocLinks
     HaskellReviewer.Core.Entities
@@ -294,6 +295,7 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Core.CommitFilesTest
     HaskellReviewer.Core.DiffTargetTest
     HaskellReviewer.Core.ConfigGoldenTest
+    HaskellReviewer.Core.DeclSimilarityTest
     HaskellReviewer.Core.CppGoldenTest
     HaskellReviewer.Core.CppPropertyTest
     HaskellReviewer.Core.CppTest

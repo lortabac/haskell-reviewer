@@ -1,0 +1,6 @@
+{"entries": [
+{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"val:process","kind":"method","parts":["head 4:3-4:24","body 5:3-5:62"]}},
+{"class":"added","head":{"module":"A.hs","path":"A.hs","id":"val:handle","kind":"value","parts":["head 5:1-5:21","body 6:1-6:59"]}}
+],
+"notices": [
+]}

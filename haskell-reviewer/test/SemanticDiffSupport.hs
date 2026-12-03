@@ -4,6 +4,7 @@ module SemanticDiffSupport
   ( -- * Sides
     looseModule,
     moduleSide,
+    pairSides,
     Loose (..),
 
     -- * Generated modules
@@ -30,9 +31,11 @@ import HaskellReviewer.Core.Parser (ParseSettings)
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.SemanticDiff
   ( ModuleSide (..),
+    PairSides (..),
     ParsedSide (..),
     SideContent (..),
   )
+import HaskellReviewer.Core.Sides (Pair (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -61,6 +64,14 @@ moduleSide p settings text = \case
         content = SideParsed ParsedSide {text = text, parsed = pm}
       }
   TextOnly _ -> ModuleSide {path = p, settings = settings, content = SideNotParsed}
+
+-- | Which sides a module is on, from the sides there are.
+pairSides :: Maybe ModuleSide -> Maybe ModuleSide -> Maybe PairSides
+pairSides b h = case (b, h) of
+  (Just x, Just y) -> Just (BothSides Pair {base = x, head = y})
+  (Just x, Nothing) -> Just (BaseOnly x)
+  (Nothing, Just y) -> Just (HeadOnly y)
+  (Nothing, Nothing) -> Nothing
 
 -- * Generated modules
 

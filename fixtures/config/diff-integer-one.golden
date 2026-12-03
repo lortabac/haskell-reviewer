@@ -1,0 +1,9 @@
+theme: system
+exported-only: false
+sidebar: auto
+single-key-shortcuts: true
+changed-only: false
+diff-layout: unified
+sidebar-hidden: false
+rename-threshold: 1.0
+== warnings

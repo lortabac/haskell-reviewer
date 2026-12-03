@@ -721,7 +721,9 @@ A pair flagged *moved* or *renamed* whose token streams are equal (own name
 aside) fits none of 2-5: it goes to a collapsed group **"Moved or renamed
 only"**, before "Formatting only". A module gone on head whose declarations
 all moved, unchanged, to one module new on head shows as one line: "Module
-A is now B, n declarations, unchanged".
+A is now B, n declarations, unchanged". That is: both modules parsed, each
+declaration of one paired with one of the other (by id or by the
+similarity pass), same id, untouched (no change).
 
 Flags:
 - **moved**: now in a different module. Pairing: a removed and an added
@@ -733,8 +735,12 @@ Flags:
   as removed + added" override. The pass can also pair two declarations
   with the same name (an ambiguous move): flagged *moved* only, still
   "inferred" with the score. A renamed pair is classified with its own
-  name replaced by a placeholder (also where its Haddock names it, as
-  `'name'`), so a rename alone lands in "Moved or renamed only".
+  name replaced by a placeholder: the own name is normalised in code,
+  strings and comments (whole word; in Haddock also as `'name'`), so a
+  rename alone lands in "Moved or renamed only". A renamed type's
+  constructor with the type's own name (`data Foo = Foo …` →
+  `data Bar = Bar …`) is part of the rename: like any rename of an
+  exported name, it is an API change, and Affected covers its users.
 - **docs also changed**: the primary class is Signature or Body and the
   docs changed too.
 - **inferred type changed** (precise tier, both sides): a body change that
@@ -783,8 +789,8 @@ Runs after move pairing, on the removed and added declarations left.
    / Σ max of the bigram counts. Bigrams rather than single tokens keep
    some order information.
 4. A pair is a candidate when similarity ≥ the threshold, **0.8** by
-   default, config `[diff] rename-threshold` (a float in (0, 1]; a bad
-   value is a warning and keeps 0.8). Declarations of fewer than **8
+   default, config `[diff] rename-threshold` (a number in (0, 1], `1`
+   may be an integer; a bad value is a warning and keeps 0.8). Declarations of fewer than **8
    tokens** pair only when their streams are equal; this avoids pairing
    trivial one-liners.
 5. Size prefilter: a pair whose bigram counts differ by more than the
@@ -1426,8 +1432,8 @@ as not configured (§8), with the reason.
   `theme`, `exported-only`, `sidebar`, `single-key-shortcuts`,
   `changed-only`, `diff-layout`, `sidebar-hidden`; D-199, D-297, D-336,
   D-345, D-363) and the diff defaults (`[diff]`: `rename-threshold`, a
-  float in (0, 1], default 0.8; a bad value is a warning and keeps 0.8;
-  D-380). A bad file is never fatal:
+  number in (0, 1] (`1` may be an integer), default 0.8; a bad value is
+  a warning and keeps 0.8; D-380, D-382). A bad file is never fatal:
   each problem is a warning on stderr with line and column.
 - Highlighting rules for other languages are next to it, in
   `highlight/*.toml` (§5.6, D-330). They are read once at start, in name

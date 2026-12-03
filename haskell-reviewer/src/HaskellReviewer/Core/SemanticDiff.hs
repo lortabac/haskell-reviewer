@@ -14,6 +14,10 @@ module HaskellReviewer.Core.SemanticDiff
     Changes (..),
     Entry (..),
     ChangedEntry (..),
+    Link (..),
+    isMoved,
+    isRenamed,
+    EntryChange (..),
     Change (..),
     DocsAlso (..),
     DeclRef (..),
@@ -23,6 +27,8 @@ module HaskellReviewer.Core.SemanticDiff
     StrategyKey (..),
     Notice (..),
     SharedKey (..),
+    SkippedKind (..),
+    ModuleMove (..),
 
     -- * Operations
     semanticDiff,
@@ -30,15 +36,29 @@ module HaskellReviewer.Core.SemanticDiff
   )
 where
 
-import Data.List (sortOn)
+import Data.IntSet qualified as IntSet
+import Data.List (sortBy, sortOn)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, isNothing)
+import Data.Ord (comparing)
+import Data.Set qualified as Set
 import Data.Text (Text)
+import HaskellReviewer.Core.DeclSimilarity
+  ( Candidate (..),
+    KindPairing (..),
+    Match (..),
+    RenameThreshold,
+    Score,
+    TieKey (..),
+    pairCandidates,
+    scoreValue,
+  )
 import HaskellReviewer.Core.Decls (Extent (..), Part (..))
 import HaskellReviewer.Core.ModuleModel (ParsedModule)
-import HaskellReviewer.Core.Modules (ModuleId)
+import HaskellReviewer.Core.Modules (ModuleId, renderModuleId)
 import HaskellReviewer.Core.Names (DeclId, forceDeclId, renderDeclId)
 import HaskellReviewer.Core.Parser (ParseSettings)
 import HaskellReviewer.Core.RelPath (RelPath)
@@ -46,6 +66,7 @@ import HaskellReviewer.Core.SemanticDiff.Units
   ( Change (..),
     DocsAlso (..),
     FormKey (..),
+    NameMode (..),
     SideSource (..),
     StrategyKey (..),
     Unit (..),
@@ -53,6 +74,7 @@ import HaskellReviewer.Core.SemanticDiff.Units
     compareUnits,
     kindRank,
     moduleUnits,
+    similarityTokens,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.SourceText (sourceLines)
@@ -76,10 +98,11 @@ to their parent. Splices are not units.
 Matching is per module, by DeclId (instances by their key, D-20). Keys
 drop qualifiers, so two instances can share one (two classes of the
 same name from different modules). Units with the same id pair in
-source order. If such a key gives an entry, a SharedKeys notice says
-so. A unit left on one side is Added or Removed. Only the id counts:
-a value that becomes a class method pairs with it, and the two compare
-as any pair.
+source order. Only the id counts: a value that becomes a class method
+pairs with it, and the two compare as any pair. If a key held by more
+than one unit gives an entry, a SharedKeys notice says so. A unit
+left on one side goes to the moves and renames (Note [Moves and
+renames]); what is left there is Added or Removed.
 
 'compareUnits' takes the first step that fits:
 
@@ -108,13 +131,14 @@ as any pair.
 Docs-also goes with 3 and 4. Token streams are lazy: when the texts
 and the form are the same (and the settings too), none is built.
 
-A module pair with a side not parsed gives no entries. A module on one
-side only gives Added or Removed for each unit.
+A module pair with a side not parsed gives no entries. The units of a
+module on one side only go to the moves and renames too.
 
 Order: module, unit kind ('kindRank'), first line, rendered id. A
 Removed entry sorts by its base side, the others by their head side.
-Notices sort by module and id. Each module is in the input once; then
-the input order doesn't change the result.
+Notices: shared keys (by module and id), then skipped rename kinds
+(by kind), then module moves (by base and head module). Each module is
+in the input once; then the input order doesn't change the result.
 -}
 
 -- * Input
@@ -171,9 +195,35 @@ data Entry
 data ChangedEntry = ChangedEntry
   { base :: DeclRef,
     head :: DeclRef,
-    change :: Change
+    change :: EntryChange,
+    link :: Link
   }
   deriving (Eq, Show)
+
+-- | How a pair changed.
+data EntryChange
+  = -- | As 'compareUnits' said.
+    Compared Change
+  | -- | A moved or renamed pair, the same but for formatting (and its
+    -- own name): G4's group. See Note [Moves and renames].
+    MovedOrRenamedOnly
+  deriving (Eq, Show)
+
+-- | How the two sides were paired.
+data Link
+  = -- | By id (instances: by key).
+    ByKey
+  | -- | By the similarity pass, with its score.
+    Inferred Score
+  deriving (Eq, Show)
+
+-- | Now in another module.
+isMoved :: ChangedEntry -> Bool
+isMoved e = e.base.module_ /= e.head.module_
+
+-- | Now with another id.
+isRenamed :: ChangedEntry -> Bool
+isRenamed e = e.base.id /= e.head.id
 
 -- | A unit on one side.
 data DeclRef = DeclRef
@@ -186,7 +236,13 @@ data DeclRef = DeclRef
   deriving (Eq, Show)
 
 -- | Something the view says above the list.
-newtype Notice = SharedKeys SharedKey
+data Notice
+  = SharedKeys SharedKey
+  | -- | Too many removed and added units of a kind: no renames looked
+    -- for.
+    RenamesSkipped SkippedKind
+  | -- | A whole module moved. Its entries are here, not in the list.
+    ModuleMoved ModuleMove
   deriving (Eq, Show)
 
 -- | Several units of one module side share a key, so they were paired
@@ -199,21 +255,64 @@ data SharedKey = SharedKey
   }
   deriving (Eq, Show)
 
+-- | A unit kind the rename pass skipped.
+data SkippedKind = SkippedKind
+  { kind :: UnitKind,
+    -- | How many removed (base) and added (head).
+    count :: Pair Int
+  }
+  deriving (Eq, Show)
+
+-- | A module gone on head whose units all moved, unchanged, to one
+-- module new on head.
+data ModuleMove = ModuleMove
+  { base :: ModuleId,
+    head :: ModuleId,
+    -- | All moved or renamed only, same ids.
+    entries :: NonEmpty ChangedEntry
+  }
+  deriving (Eq, Show)
+
 -- * Operations
 
--- | The semantic diff of some modules. See Note [Semantic diff].
-semanticDiff :: [ModulePair] -> Changes
-semanticDiff pairs =
+-- | The semantic diff of some modules. See Note [Semantic diff] and
+-- Note [Moves and renames].
+semanticDiff :: RenameThreshold -> [ModulePair] -> Changes
+semanticDiff t pairs =
   Changes
-    { entries = sortOn entryKey (concatMap (.entries) results),
-      notices = sortOn noticeKey (concatMap (.notices) results)
+    { entries =
+        sortOn entryKey $
+          concatMap (.entries) results
+            <> [Changed l.entry | l <- kept]
+            <> [Removed p.ref | p <- renamed.left.base]
+            <> [Added p.ref | p <- renamed.left.head],
+      notices =
+        sortBy noticeOrder $
+          concatMap (.notices) results
+            <> renamed.notices
+            <> map ModuleMoved moves.moved
     }
   where
     results = map diffModule pairs
-    entryKey e =
-      let r = mainRef e
-       in (r.module_, kindRank r.kind, firstLine r.extent, renderDeclId r.id)
-    noticeKey (SharedKeys k) = (k.module_, renderDeclId k.id)
+    pools =
+      Pair
+        { base = numbered (concatMap (.pools.base) results),
+          head = numbered (concatMap (.pools.head) results)
+        }
+    numbered us =
+      zipWith
+        (\i u -> Pooled {ref = u.ref, unit = u.unit, source = u.source, slot = i})
+        [0 ..]
+        (sortOn (\u -> refKey u.ref) us)
+    byKey = keyMoves pools
+    renamed = renamePass t byKey.left
+    oneSided =
+      Pair
+        { base = Map.unions [r.oneSided.base | r <- results],
+          head = Map.unions [r.oneSided.head | r <- results]
+        }
+    moves = moduleMoves oneSided (byKey.links <> renamed.links)
+    kept = moves.kept
 
 -- | Force the whole result, so no thunk is shared with other threads
 -- (Q-RTS-BLACKHOLE).
@@ -223,12 +322,18 @@ forceChanges c = each entry c.entries `seq` each notice c.notices
     entry = \case
       Added r -> declRef r
       Removed r -> declRef r
-      Changed e -> declRef e.base `seq` declRef e.head `seq` change e.change
+      Changed e -> changed e
+    changed e =
+      declRef e.base `seq` declRef e.head `seq` change e.change `seq` link e.link
     change = \case
-      SignatureChanged d -> d `seq` ()
-      BodyChanged d -> d `seq` ()
-      DocsChanged -> ()
-      FormattingOnly -> ()
+      Compared (SignatureChanged d) -> d `seq` ()
+      Compared (BodyChanged d) -> d `seq` ()
+      Compared DocsChanged -> ()
+      Compared FormattingOnly -> ()
+      MovedOrRenamedOnly -> ()
+    link = \case
+      ByKey -> ()
+      Inferred s -> scoreValue s `seq` ()
     declRef r =
       r.module_ `seq`
         r.path `seq`
@@ -245,10 +350,48 @@ forceChanges c = each entry c.entries `seq` each notice c.notices
     strategy = \case
       ViaKey ts -> each (`seq` ()) ts
       _ -> ()
-    notice (SharedKeys k) =
-      k.module_ `seq` forceDeclId k.id `seq` k.count.head `seq` k.count.base `seq` ()
+    notice = \case
+      SharedKeys k ->
+        k.module_ `seq` forceDeclId k.id `seq` k.count.head `seq` k.count.base `seq` ()
+      RenamesSkipped k -> kind k.kind `seq` k.count.head `seq` k.count.base `seq` ()
+      ModuleMoved m ->
+        m.base `seq` m.head `seq` each changed (NonEmpty.toList m.entries)
 
 -- * Internal
+
+{- Note [Moves and renames]
+
+SPEC §4.6, §4.6.1, D-380, D-382. Units left on one side after the
+per-module matching go to two pools, removed (base) and added (head),
+sorted by their entry key, so the input order doesn't matter. Then:
+
+1. Moves by key: an id (instances: key) removed once and added once
+   over the whole diff, in two modules. Compared as written.
+2. Renames, per unit kind (no instances or family instances): the
+   similarity pass of "HaskellReviewer.Core.DeclSimilarity". Over the
+   cap: a RenamesSkipped notice. A pair with two ids compares with each
+   own name as a placeholder: a code token equal to it, and the name as
+   a whole word in strings, comments and Haddock ('replaceOwnName').
+   It skips the text step, so it is never untouched: its 'compared' is
+   always Just (formatting only at least). A local name spelled like
+   the own name (a shadowing binding) becomes the placeholder too. A
+   pair with the same id (an ambiguous move) compares as written. The
+   link says Inferred, with the score. A renamed type's constructor
+   with the type's own name (data Foo = Foo ... to data Bar = Bar ...)
+   is part of the rename: like any rename of an exported name, it is
+   an API change, and Affected lists the old name's users. Instances
+   never rename: the type's instances show as removed and added.
+3. Module moves: a module only on base and one only on head, both
+   parsed, with every unit of each in a pair between the two, same
+   ids, each untouched ('compareUnits' says no change; moved by key or
+   inferred). That's one ModuleMoved notice holding the entries, which
+   leave the list.
+4. What is left: Removed and Added.
+
+A linked pair that compares untouched or formatting only is
+MovedOrRenamedOnly (G4): moving or renaming is the change. Any other
+class stays, so a move never hides a signature change.
+-}
 
 -- | The ref an entry sorts by: base for Removed, else head.
 mainRef :: Entry -> DeclRef
@@ -257,34 +400,113 @@ mainRef = \case
   Removed r -> r
   Changed c -> c.head
 
+-- | Module, unit kind, first line, id.
+entryKey :: Entry -> (ModuleId, Int, Line, Text)
+entryKey = refKey . mainRef
+
+-- | How a ref sorts.
+refKey :: DeclRef -> (ModuleId, Int, Line, Text)
+refKey r = (r.module_, kindRank r.kind, firstLine r.extent, renderDeclId r.id)
+
+-- | Shared keys, then skipped kinds, then module moves.
+noticeOrder :: Notice -> Notice -> Ordering
+noticeOrder a b = comparing rank a b <> same a b
+  where
+    rank :: Notice -> Int
+    rank = \case
+      SharedKeys _ -> 0
+      RenamesSkipped _ -> 1
+      ModuleMoved _ -> 2
+    same x y = case (x, y) of
+      (SharedKeys k, SharedKeys l) ->
+        comparing (\s -> (s.module_, renderDeclId s.id)) k l
+      (RenamesSkipped k, RenamesSkipped l) -> comparing (\s -> kindRank s.kind) k l
+      (ModuleMoved m, ModuleMoved n) -> comparing (\s -> (s.base, s.head)) m n
+      _ -> EQ
+
 firstLine :: Extent -> Line
 firstLine e = (NonEmpty.head e.parts).span.startLine
 
--- | Entries and notices of one module.
+-- | A unit on one side only, after the per-module matching.
+data SideUnit = SideUnit
+  { ref :: DeclRef,
+    unit :: Unit,
+    source :: SideSource
+  }
+
+-- | A unit in a pool: a 'SideUnit' and its place in the sorted pool.
+data Pooled = Pooled
+  { ref :: DeclRef,
+    unit :: Unit,
+    source :: SideSource,
+    slot :: Int
+  }
+
+-- | A pair made across modules or names, and what 'compareUnits' said
+-- (for module moves: only untouched units count).
+data Linked = Linked
+  { entry :: ChangedEntry,
+    compared :: Maybe Change
+  }
+
+-- | What one module gives.
 data ModuleDiff = ModuleDiff
   { entries :: [Entry],
-    notices :: [Notice]
+    notices :: [Notice],
+    pools :: Pair [SideUnit],
+    -- | Its unit count, if it is on one side only and parsed.
+    oneSided :: Pair (Map ModuleId Int)
   }
 
 noDiff :: ModuleDiff
-noDiff = ModuleDiff {entries = [], notices = []}
+noDiff =
+  ModuleDiff
+    { entries = [],
+      notices = [],
+      pools = Pair {base = [], head = []},
+      oneSided = Pair {base = Map.empty, head = Map.empty}
+    }
+
+-- | The pairs a pass made, its notices, and the units it left.
+data Pass = Pass
+  { links :: [Linked],
+    notices :: [Notice],
+    left :: Pair [Pooled]
+  }
+
+-- | Module moves, and the pairs that are not in one.
+data ModuleMoves = ModuleMoves
+  { moved :: [ModuleMove],
+    kept :: [Linked]
+  }
 
 diffModule :: ModulePair -> ModuleDiff
 diffModule mp = case mp.sides of
-  BaseOnly s -> oneSide Removed s
-  HeadOnly s -> oneSide Added s
+  BaseOnly s -> case oneSide s of
+    Just us ->
+      noDiff
+        { pools = Pair {base = us, head = []},
+          oneSided = Pair {base = Map.singleton mp.module_ (length us), head = Map.empty}
+        }
+    Nothing -> noDiff
+  HeadOnly s -> case oneSide s of
+    Just us ->
+      noDiff
+        { pools = Pair {base = [], head = us},
+          oneSided = Pair {base = Map.empty, head = Map.singleton mp.module_ (length us)}
+        }
+    Nothing -> noDiff
   BothSides p -> case (p.base.content, p.head.content) of
     (SideParsed b, SideParsed h) ->
       matchModule mp.module_ p Pair {base = source p.base b, head = source p.head h}
     _ -> noDiff
   where
-    oneSide mk s = case s.content of
+    -- The units of a module on one side, if it parsed.
+    oneSide s = case s.content of
       SideParsed ps ->
-        ModuleDiff
-          { entries = [mk (ref mp.module_ s u) | u <- moduleUnits (source s ps)],
-            notices = []
-          }
-      SideNotParsed -> noDiff
+        let src = source s ps
+         in Just (map (sideUnit mp.module_ s src) (moduleUnits src))
+      SideNotParsed -> Nothing
 
 source :: ModuleSide -> ParsedSide -> SideSource
 source s p =
@@ -294,12 +516,21 @@ ref :: ModuleId -> ModuleSide -> Unit -> DeclRef
 ref m s u =
   DeclRef {module_ = m, path = s.path, id = u.id, kind = u.kind, extent = u.extent}
 
+sideUnit :: ModuleId -> ModuleSide -> SideSource -> Unit -> SideUnit
+sideUnit m s src u = SideUnit {ref = ref m s u, unit = u, source = src}
+
 -- | Pair the units of a module by id, in order, and compare the pairs.
+-- Units left go to the pools.
 matchModule :: ModuleId -> Pair ModuleSide -> Pair SideSource -> ModuleDiff
 matchModule m sides src =
-  ModuleDiff
+  noDiff
     { entries = concatMap (.entries) perKey,
-      notices = concatMap (.notices) perKey
+      notices = concatMap (.notices) perKey,
+      pools =
+        Pair
+          { base = concatMap (.pools.base) perKey,
+            head = concatMap (.pools.head) perKey
+          }
     }
   where
     baseUnits = byId (moduleUnits src.base)
@@ -310,21 +541,20 @@ matchModule m sides src =
       ]
     units = Map.findWithDefault []
     keyDiff k bs hs =
-      let changed =
-            catMaybes (zipWith changedEntry bs hs)
-          removed = [Removed (ref m sides.base u) | u <- drop (length hs) bs]
-          added = [Added (ref m sides.head u) | u <- drop (length bs) hs]
-          es = changed <> removed <> added
+      let changed = catMaybes (zipWith changedEntry bs hs)
+          removed = [sideUnit m sides.base src.base u | u <- drop (length hs) bs]
+          added = [sideUnit m sides.head src.head u | u <- drop (length bs) hs]
           shared =
             SharedKey
               { module_ = m,
                 id = k,
                 count = Pair {head = length hs, base = length bs}
               }
-       in ModuleDiff
-            { entries = es,
-              notices =
-                [SharedKeys shared | length bs > 1 || length hs > 1, not (null es)]
+          touched = not (null changed && null removed && null added)
+       in noDiff
+            { entries = changed,
+              notices = [SharedKeys shared | length bs > 1 || length hs > 1, touched],
+              pools = Pair {base = removed, head = added}
             }
     changedEntry b h =
       fmap
@@ -333,14 +563,141 @@ matchModule m sides src =
               ChangedEntry
                 { base = ref m sides.base b,
                   head = ref m sides.head h,
-                  change = c
+                  change = Compared c,
+                  link = ByKey
                 }
         )
-        (compareUnits src.base src.head b h)
+        (compareUnits AsWritten src.base src.head b h)
 
 -- | Units by id, each list in source order.
 byId :: [Unit] -> Map DeclId [Unit]
 byId us = Map.map reverse (Map.fromListWith (<>) [(u.id, [u]) | u <- us])
+
+-- | Compare a pair made across modules or names. Untouched or
+-- formatting only: moved or renamed only.
+linkPair :: NameMode -> Link -> Pooled -> Pooled -> Linked
+linkPair mode l b h =
+  Linked
+    { entry =
+        ChangedEntry
+          { base = b.ref,
+            head = h.ref,
+            change = case compared of
+              Nothing -> MovedOrRenamedOnly
+              Just FormattingOnly -> MovedOrRenamedOnly
+              Just c -> Compared c,
+            link = l
+          },
+      compared = compared
+    }
+  where
+    compared = compareUnits mode b.source h.source b.unit h.unit
+
+-- | Step 1 of Note [Moves and renames]: an id removed once and added
+-- once, in two modules.
+keyMoves :: Pair [Pooled] -> Pass
+keyMoves pools =
+  Pass
+    { links = [linkPair AsWritten ByKey b h | (b, h) <- found],
+      notices = [],
+      left =
+        Pair
+          { base = [p | p <- pools.base, not (IntSet.member p.slot usedB)],
+            head = [p | p <- pools.head, not (IntSet.member p.slot usedH)]
+          }
+    }
+  where
+    ids ps = Map.fromListWith (flip (<>)) [(p.ref.id, [p]) | p <- ps]
+    removed = ids pools.base
+    added = ids pools.head
+    found =
+      [ (b, h)
+      | (i, [b]) <- Map.toList removed,
+        Just [h] <- [Map.lookup i added],
+        b.ref.module_ /= h.ref.module_
+      ]
+    usedB = IntSet.fromList [b.slot | (b, _) <- found]
+    usedH = IntSet.fromList [h.slot | (_, h) <- found]
+
+-- | Step 2 of Note [Moves and renames]: the similarity pass, per kind.
+renamePass :: RenameThreshold -> Pair [Pooled] -> Pass
+renamePass t pools =
+  Pass
+    { links = map linkMatch matches,
+      notices = [RenamesSkipped k | Left k <- perKind],
+      left =
+        Pair
+          { base = [p | p <- pools.base, not (IntSet.member p.slot usedB)],
+            head = [p | p <- pools.head, not (IntSet.member p.slot usedH)]
+          }
+    }
+  where
+    -- Units pair only within one kind. The kinds left (types, classes,
+    -- methods, pattern synonyms, values) carry nothing else, so the
+    -- rank names the kind. Only kinds with a removed unit can pair.
+    kinds =
+      Set.toAscList (Set.fromList [kindRank p.ref.kind | p <- pools.base, renamable p])
+    renamable p = case p.ref.kind of
+      InstanceUnit _ -> False
+      FamInstUnit -> False
+      _ -> True
+    ofKind k ps = [p | p <- ps, renamable p, kindRank p.ref.kind == k]
+    perKind = [kindPass (ofKind k pools.base) (ofKind k pools.head) | k <- kinds]
+    kindPass rs as = case (rs, as) of
+      (r : _, _ : _) -> case pairCandidates t (map candidate rs) (map candidate as) of
+        OverCap ->
+          Left
+            SkippedKind
+              { kind = r.ref.kind,
+                count = Pair {base = length rs, head = length as}
+              }
+        Matches ms -> Right ms
+      _ -> Right []
+    matches = concat [ms | Right ms <- perKind]
+    candidate p =
+      Candidate
+        { item = p,
+          tie =
+            TieKey
+              { module_ = renderModuleId p.ref.module_,
+                id = renderDeclId p.ref.id
+              },
+          tokens = similarityTokens p.source p.unit
+        }
+    linkMatch m =
+      let mode
+            | m.base.ref.id == m.head.ref.id = AsWritten
+            | otherwise = OwnNameAsPlaceholder
+       in linkPair mode (Inferred m.score) m.base m.head
+    usedB = IntSet.fromList [m.base.slot | m <- matches]
+    usedH = IntSet.fromList [m.head.slot | m <- matches]
+
+-- | Step 3 of Note [Moves and renames]: whole modules moved.
+moduleMoves :: Pair (Map ModuleId Int) -> [Linked] -> ModuleMoves
+moduleMoves oneSided links =
+  ModuleMoves
+    { moved = [mv | Right mv <- groups],
+      kept = concat [ls | Left ls <- groups]
+    }
+  where
+    byModules =
+      Map.fromListWith
+        (flip (<>))
+        [((l.entry.base.module_, l.entry.head.module_), [l]) | l <- links]
+    groups = [check ms ls | (ms, ls) <- Map.toList byModules]
+    check (m, n) ls = case NonEmpty.nonEmpty ls of
+      Just ne
+        | Map.lookup m oneSided.base == Just (length ls),
+          Map.lookup n oneSided.head == Just (length ls),
+          all unchanged ls ->
+            Right
+              ModuleMove
+                { base = m,
+                  head = n,
+                  entries = NonEmpty.sortWith (entryKey . Changed) (fmap (.entry) ne)
+                }
+      _ -> Left ls
+    unchanged l = isNothing l.compared && l.entry.base.id == l.entry.head.id
 
 each :: (a -> ()) -> [a] -> ()
 each f = foldr (\x r -> f x `seq` r) ()

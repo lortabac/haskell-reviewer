@@ -100,6 +100,12 @@ warmUpConfig =
       "[ui]\ntheme = 1\nsidebar = \"nope\"\nexported-only = \"x\"\n\
       \single-key-shortcuts = 1\nchanged-only = \"x\"\ndiff-layout = \"wide\"\n\
       \sidebar-hidden = 1\n",
+      "[diff]\nrename-threshold = 0.7\nx = 1\n[diff.y]\n",
+      "[diff]\nrename-threshold = 1\n",
+      "[diff]\nrename-threshold = 2\n",
+      "[diff]\nrename-threshold = 0\n",
+      "[diff]\nrename-threshold = \"x\"\n",
+      "diff = 1\n",
       "ui = 1\n",
       "[ui]\ntheme = \"a\"\ntheme = \"b\"\n",
       "[ui]\ntheme = \x01\n",
