@@ -302,9 +302,9 @@ The UI has a fixed **frame** and one **main view** at a time.
     preference (`sidebarHidden`). With the sidebar hidden, main takes
     the whole width.
   - The project name (hidden below 80rem).
-  - The view switch, Docs / Source, and Diff in diff mode (D-298). On
-    every page; a view the page doesn't have is muted and read as
-    "(not available)".
+  - The view switch: Docs · Source, and in diff mode Changes · Diff
+    (Changes: M4; D-298, D-379). On every page; a view the page doesn't
+    have is muted and read as "(not available)".
   - Revisions, diff mode only (D-335): a button with the `--diff` text
     as typed (`main..feature`; with the working tree as head
     `HEAD..worktree`), cut when long. It opens a popover with the
@@ -546,8 +546,8 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
   local references bar open on a row of their own under the buttons, the
   hint under them. Keys are in the tips, not the labels. Previous file /
   Next file sit by the page heading (D-367).
-- In diff mode, changed lines carry gutter markers, and `3` (also the
-  header's Diff item) opens the diff view at the cursor's line on this
+- In diff mode, changed lines carry gutter markers, and `4` (M4; also the
+  header's Diff item, D-379) opens the diff view at the cursor's line on this
   side, `/diff/<path>#<side>-L<n>`; Back returns to the source line
   (D-348). The markers come from the plain diff (whitespace not
   ignored). A change block is a run of changed rows. On head: the added
@@ -560,7 +560,7 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
   `n`/`p` step between the blocks of this side, with the diff view's
   words ("No more changes."), and the toolbar has Previous and Next
   change buttons. The gutter has room for the sign from the start. Too
-  slow or not text: no markers, with a note. On an unchanged file `3`
+  slow or not text: no markers, with a note. On an unchanged file `4` (M4)
   says "No changes in this file." (D-366).
 - In diff mode `b` (and the header's base / head group) opens the
   same code on the other side, the line mapped through the diff (§5.1,
@@ -648,9 +648,11 @@ Available in diff mode only. It shows the textual diff file by file.
   change block; "No more changes." at the ends. "Previous change" and
   "Next change" toolbar buttons do the same as `p`/`n`, with focus kept
   on the button. `1`/`2` open the docs or source of the cursor's side
-  and line (D-342). `b` and the "Other side" toolbar button switch the
-  cursor's side (§5.1, D-349); the button keeps focus and says the
-  line.
+  and line (D-342). `3` opens the Changes view (§4.6) at the entry of
+  the declaration around the cursor's line, else at the top (M4,
+  D-379).
+  `b` and the "Other side" toolbar button switch the cursor's side
+  (§5.1, D-349); the button keeps focus and says the line.
   `]`/`[` and the "Next file" / "Previous file" buttons by the page
   heading go to the next or previous changed file (§5.3, D-350, D-367).
 
@@ -882,7 +884,7 @@ setting, **"single-key shortcuts: on/off"** (default on, toggle in the
 `?` overlay and the user config), turns them all off (D-45). Every action
 also has a UI control, so nothing is lost with shortcuts off. Keys match
 the character typed (`event.key`), so Shift is fine where a layout needs
-it for `?`, `/`, `1`, `2`, `3`; with Ctrl, Alt or Meta held no shortcut fires.
+it for `?`, `/`, `1`, `2`, `3`, `4`; with Ctrl, Alt or Meta held no shortcut fires.
 `g d` and `g r` are sequences: the second key within 1 second. The
 header's ⋯ menu has "Keyboard shortcuts", which opens the overlay (and
 its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
@@ -898,7 +900,7 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `g r` | Find references |
 | `s` | Toggle the inline source of the focused declaration |
 | `f` | Find in file (source and diff views) |
-| `1` `2` `3` `4` | Docs · Source · Diff · Expanded diff (`3`/`4` diff mode only; the header's view links). `3` goes to the diff at the cursor's line from the source view, and to the top of the diff from docs, Markdown and refs pages (at the line: M4) |
+| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `2` and `4` act on the focused entry: the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. Changes, `4` = Diff and the declaration landings: M4 (until then `3` is Diff) |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
 | `b` | View on the other side (base/head), at the same place (§5.1, D-349). Diff mode only |
 | `r` | Reload (§5.2, D-354): the Reload button in the header. Browse mode and `--diff REV` |

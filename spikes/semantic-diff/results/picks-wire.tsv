@@ -1,0 +1,10 @@
+wire-api:lib:Wire.API.OAuth	type:OAuthScope
+wire-api:lib:Wire.API.OAuth	inst:Bounded:OAuthScope
+wire-subsystems:lib:Wire.TeamJournal	val:journalEvent
+integration:lib:Test.Migration.Conversation	val:testMigrationToPostgresMLS
+hscim:lib:Web.Scim.Schema.User	val:filterTypeEq
+integration:lib:Test.One2OneTeamConv	val:testCreateOne2OneWithMembers
+integration:lib:Testlib.Run	val:deleteFederationV0AndV1Queues -> val:deleteFederationVQueues
+wire-subsystems:lib:Wire.BudgetStore.Cassandra	val:lookupBudget -> val:lookupBudgetC
+hscim:lib:Web.Scim.Schema.Common	inst:ToJSON:ScimBool
+wire-api:lib:Wire.API.OAuth

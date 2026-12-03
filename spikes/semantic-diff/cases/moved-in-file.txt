@@ -1,0 +1,12 @@
+== base A.hs
+module A where
+f :: Int
+f = 1
+g :: Int
+g = 2
+== head A.hs
+module A where
+g :: Int
+g = 2
+f :: Int
+f = 1

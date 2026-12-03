@@ -1,0 +1,41 @@
+cabal-version: 3.0
+name:          semantic-diff
+version:       0
+synopsis:      Throwaway M4 spike (T01): semantic diff rules and costs.
+license:       BSD-3-Clause
+build-type:    Simple
+
+executable semdiff
+  main-is:          Main.hs
+  hs-source-dirs:   src
+  other-modules:
+    Affected
+    Cases
+    Classify
+    Load
+    LineRule
+    Match
+    Rename
+    Render
+    Sample
+    Units
+  default-language: GHC2021
+  default-extensions:
+    DuplicateRecordFields
+    LambdaCase
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+  ghc-options:      -O1 -Wall -threaded -rtsopts
+  build-depends:
+    , async
+    , base
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , haskell-reviewer
+    , stm
+    , text
+    , time
+    , vector

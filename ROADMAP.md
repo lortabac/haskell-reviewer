@@ -320,6 +320,9 @@ EOL rules (D-75).
 **Goal**: the main promise of the tool. A change shown as declarations,
 API changes first.
 
+The Changes view is exploratory, the only novel feature of the tool: it
+may need more rounds after feedback (human, 2026-12-03).
+
 **In**
 - Expanded diff view (§4.6): "touched" by extent; one primary class per
   entry; flags *moved*, *renamed*, *docs also changed*; layout by class then
@@ -333,7 +336,9 @@ API changes first.
 - "Affected (not modified)" section, one level, syntactic tier (labelled
   heuristic).
 - Docs view badges and "Removed in this change" block (D-13).
-- `/changes` URLs, `4` key, `j k` in this view.
+- `/changes` URLs; header order Docs · Source · Changes · Diff, keys
+  `1` `2` `3` `4` (Changes is `3`, Diff moves to `4`, D-379); `j k` in
+  this view.
 - Changed modules indexed first on both sides (§10.2).
 
 **Done when**

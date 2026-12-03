@@ -1,0 +1,81 @@
+project: pandoc  range: 381230ee36d8fa871c28f8982e22579f1a8f723b..e51c9c6054c8f4ec5c3209d5abe10939dfe2963e
+load warm-up: 33.5 ms
+load list: 86.4 ms
+load project+changed: 175.0 ms
+load index-both-sides: 655.8 ms
+load pairing: 1.5 ms
+indexed: head 366 slots, 366 parsed; base 365 slots, 365 parsed
+changed modules: head 56, base 55, union 56
+slicing (units and streams of changed modules): min 136.0 ms, median 142.1 ms
+match+classify (t=0.8, renames included): min 7.9 ms, median 8.9 ms
+== counts per class
+  added	97
+  body	109
+  docs	1
+  removed	12
+  signature	21
+== counts per class and kind
+  added/instance	16
+  added/type	6
+  added/value	75
+  body/instance	1
+  body/value	108
+  docs/value	1
+  removed/value	12
+  signature/type	9
+  signature/value	12
+== flags
+  moved	0
+  renamed	0
+  docs-also	7
+  moved+signature	0
+  renamed short (identical, < 8 tokens)	0
+  renamed cross-module	0
+== reason bits
+  body	120
+  comments	19
+  docs	8
+  head	21
+  formatting with cpp-excluded-only	0
+  docs entries that are only a reflow (same words)	0
+== other changes (per module and area)
+  export-list	9
+  file-pragmas	1
+  imports	18
+  other	6
+  file-added	25
+  file-modified	73
+== data checks
+  text-only module sides	0
+  duplicate ids (per module side)	0
+  duplicate ids by kind: []
+  duplicate ids by class (summed over both sides): []
+  modules with duplicate ids: 0
+  module pairs with other parse settings	1
+  settings-only module pairs (same text)	0 (no entry: 0; units compared by tokens: 0, units with other tokens: 0)
+  modules moved unchanged	0 []
+  clause<->standalone misses (same class, add+remove, one module)	0
+  signature changes on unexported decls	17 of 21
+  same file in several components (head)	0
+== rename pass
+  t=0.7 R=12 A=81 RxA(same kind)=900 capHit=[] afterPrefilter=223 sharing>=1 bigram=223 pairs=0 time min 1.6 ms, median 1.6 ms
+    renamed entries 0, cross-module 0, short 0, by kind []
+  t=0.8 R=12 A=81 RxA(same kind)=900 capHit=[] afterPrefilter=148 sharing>=1 bigram=148 pairs=0 time min 1.5 ms, median 1.5 ms
+    renamed entries 0, cross-module 0, short 0, by kind []
+  t=0.9 R=12 A=81 RxA(same kind)=900 capHit=[] afterPrefilter=75 sharing>=1 bigram=75 pairs=0 time min 1.4 ms, median 1.4 ms
+    renamed entries 0, cross-module 0, short 0, by kind []
+== G2 vs line rule (matched units of module pairs parsed on both sides)
+  matched units: 2265
+  g2 yes, line yes: 131
+  g2 yes, line no:  0
+  g2 no,  line yes: 0
+  g2 no,  line no:  2134
+  line rule time (lineDiff + mapping): min 18.1 ms, median 18.2 ms
+  lineDiff alone on the changed module pairs (avoided by G2): min 13.9 ms, median 13.9 ms
+picked entries rendered: 4 of 4, other blocks 1
+uptime at end: see run.sh
+max mem in use: 825 MiB, max live 187 MiB
+== uptime
+uptime before:  09:55:31 up 35 days,  1:11,  0 user,  load average: 1,20, 0,90, 1,05
+uptime after:  09:55:33 up 35 days,  1:11,  0 user,  load average: 1,20, 0,90, 1,05
+files newer than the stamp in /home/lorenzo/Development/haskell-reviewer/.worktrees/.build/t18a1/projects/pandoc: 0

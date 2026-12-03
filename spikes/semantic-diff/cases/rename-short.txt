@@ -1,0 +1,6 @@
+== base A.hs
+module A where
+foo = 1
+== head A.hs
+module A where
+bar = 1

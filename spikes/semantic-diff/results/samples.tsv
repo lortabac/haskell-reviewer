@@ -1,0 +1,112 @@
+# pooled sample: 20 per class (fewer when the class has fewer), FNV-1a of project NUL module NUL decl NUL "t01", lowest first.
+# Checked by hand on the rendered per-decl diff (render dir, not committed).
+#	proj	module	decl	class	flags	kind	lines base	lines head	score	reason bits	verdict	note
+S1	wire-server	integration:lib:Test.MLS	val:testBackendRemoveProposalTeamConv	added		value	-	907-979			ok	
+S2	pandoc	pandoc:test:test-pandoc:Tests.Readers.ODT	val:fodtTestsComparingToNative	added		value	-	98-106			ok	
+S3	wire-server	wire-subsystems:lib:Wire.InvitationStore.Cassandra	val:lookupPendingScimUsersImpl	added		value	-	168-176			ok	
+S4	wire-server	integration:lib:Test.Migration.User	inst:ToJSON:PhaseUpdates	added		instance	-	900-900			ok	
+S5	wire-server	wire-api:test:wire-api-tests:Test.Wire.API.Routes.OAuthScopes	val:methodScopeTiers	added		value	-	170-181			ok	
+S6	wire-server	wire-api:test:wire-api-tests:Test.Wire.API.Meeting	val:toLegacyFromLegacy	added		value	-	119-127			ok	
+S7	wire-server	wire-api-federation:lib:Wire.API.Federation.API.Util	val:makeSystemMemberUpdateBundle	added		value	-	31-33			ok	
+S8	wire-server	wire-api-federation:lib:Wire.API.Federation.API.Galley.Notifications	inst:FromJSON:SystemMemberUpdateNotification	added		instance	-	230-230			ok	instance from a deriving via clause
+S9	wire-server	integration:lib:Test.One2OneTeamConv	inst:Eq:One2OneRole	added		instance	-	32-32			ok	
+S10	wire-server	brig:lib:Brig.Options	inst:Eq:SsoIdpChangeDetectionInputs	added		instance	-	584-584			ok	
+S11	wire-server	wire-subsystems:test:wire-subsystems-tests:Wire.TeamInvitationSubsystem.InterpreterSpec	type:InviteScenarioObservation	added		type	-	102-112			ok	
+S12	wire-server	hscim:lib:Web.Scim.Schema.User	val:filterTypeEq	added		value	-	503-508			ok	
+S13	wire-server	wire-api:lib:Wire.API.Meeting	inst:Generic:NewMeetingV16	added		instance	-	385-385			ok	
+S14	wire-server	wire-subsystems:lib:Wire.MeetingsSubsystem.Interpreter	val:mkApiMeeting	added		value	-	499-519			ok	
+S15	wire-server	integration:lib:Test.Migration.User	val:phase1Overrides	added		value	-	916-936			ok	shared sig of 6 names
+S16	wire-server	brig:exe:brig-integration:API.Provider	val:testWhitelistKickoutNotConvAdmin	added		value	-	914-972			ok	
+S17	wire-server	wire-subsystems:test:wire-subsystems-tests:Wire.TeamInvitationSubsystem.InterpreterSpec	type:InviteScenarioInput	added		type	-	114-123			ok	
+S18	pandoc	pandoc:lib:Text.Pandoc.Writers.Docx.StyleMap	type:TableStyleNameMap	added		type	-	37-37			ok	
+S19	wire-server	integration:lib:Test.Apps	val:testRemoveReAddExternalAppOne2OneConversation	added		value	-	696-724			ok	
+S20	wire-server	spar:exe:spar-integration:Util.Scim	val:scimRoleValues	added		value	-	79-81			ok	
+S21	wire-server	brig:lib:Brig.User.Template	val:loadUserTemplates	body		value	26-111	26-40		body	ok	
+S22	wire-server	hscim:test:spec:Test.Schema.ResourceSpec	val:genResource	body		value	44-49	70-76		body	ok	
+S23	pandoc	pandoc:lib:Text.Pandoc.Readers.ODT.ContentReader	val:read_span	body		value	530-546	543-545		body	ok	
+S24	wire-server	wire-subsystems:lib:Wire.AppSubsystem.Interpreter	val:createAppImpl	body		value	88-146	88-146		body	ok	
+S25	wire-server	integration:lib:API.Brig	val:deleteUser	body		value	157-162	157-159		body	ok	
+S26	wire-server	galley:lib:Galley.App	val:evalGalley	body		value	412-575	429-590		body,comments	ok	
+S27	wire-server	background-worker:lib:Wire.BackendNotificationPusher	val:pushNotification	body		value	77-226	77-239		body	ok	
+S28	wire-server	hscim:lib:Web.Scim.Server	val:siteServer	body		value	86-96	86-96		body	ok	
+S29	wire-server	spar:exe:spar-integration:Test.Spar.Scim.UserSpec	val:testPatchIvalidInput	body		value	2163-2182	2242-2269		body	ok	
+S30	wire-server	wire-subsystems:lib:Wire.ConversationStore.Migration	val:interpreter	body		value	134-147	134-147		body	ok	
+S31	pandoc	pandoc:lib:Text.Pandoc.Readers.Mdoc.Lex	val:regularText	body		value	135-136	135-138		body	ok	
+S32	pandoc	pandoc:lib:Text.Pandoc.Readers.Docx.Parse	val:stripCaptionLabel	body		value	1507-1521	1512-1529		body	ok	
+S33	wire-server	wire-subsystems:lib:Wire.AuthenticationSubsystem.Interpreter	val:verifyUserPasswordImpl	body		value	390-403	391-408		body	ok	
+S34	wire-server	wire-subsystems:lib:Wire.MeetingsStore	inst:PostgresMarshall:StoredMeetingTuple StoredMeeting	body		instance	93-109	108-126		body	ok	
+S35	pandoc	pandoc:lib:Text.Pandoc.Readers.Org.Inlines	val:inline	body		value	80-106	80-124		body,comments	ok	
+S36	wire-server	integration:lib:Test.Spar	val:testScimUpdateEmailAddressAndExternalId	body		value	1092-1238	1497-1643		body	ok	
+S37	pandoc	pandoc:lib:Text.Pandoc.XML	val:escapeStringForXML	body		value	50-56	68-85		body,comments	ok	
+S38	wire-server	wire-api:test:wire-api-tests:Test.Wire.API.Conversation	val:testIsCellsConversationEvent	body		value	62-88	62-89		body	ok	
+S39	pandoc	pandoc:lib:Text.Pandoc.Readers.Roff.Escape	val:quoteArg	body		value	221-222	221-222		body	ok	
+S40	wire-server	wire-subsystems:lib:Wire.TeamJournal	val:journalEvent	body		value	90-109	90-109		body	ok	
+S41	wire-server	wire-subsystems:lib:Wire.ConversationSubsystem.Util	val:ensureConnectedToLocalsOrSameTeam	docs		value	149-189	149-191		docs,comments	ok	docs and comments; body equal
+S42	wire-server	wire-subsystems:lib:Wire.MeetingsStore	val:effectiveEndTime	docs		value	63-75	76-88		docs	ok	
+S43	wire-server	wire-api:lib:Wire.API.Meeting	type:MeetingWithConversation	docs		type	101-112	266-275		docs	ok	docs on a type
+S44	pandoc	pandoc:lib:Text.Pandoc.Writers.ODT	val:fixInternalLinks	docs		value	73-86	82-96		docs	ok	
+S45	wire-server	galley:lib:Galley.API.Internal	val:rmUser	formatting		value	329-461	329-483		comments	ok	comment block only: formatting by the rule
+S46	wire-server	wire-subsystems:lib:Wire.MeetingNotifier.Interpreter	val:notifyMeetingMembersAddedImpl	formatting		value	54-83	54-87		comments	ok	comment lines only
+S47	wire-server	integration:lib:Test.Migration.Conversation	val:testMigrationToPostgresMLS	formatting		value	34-168	34-169		fmt	ok	one blank line in a where
+S48	wire-server	wire-subsystems:lib:Wire.BudgetStore	inst:Eq:Budgeted a	moved-or-renamed-only	moved	instance	44-44	46-46			ok	derived instance moved with its type
+S49	wire-server	wire-subsystems:lib:Wire.BudgetStore	type:Budgeted	moved-or-renamed-only	moved	type	41-44	43-46			ok	
+S50	wire-server	wire-subsystems:lib:Wire.BudgetStore.Cassandra	val:lookupBudget -> val:lookupBudgetC	moved-or-renamed-only	moved,renamed	value	82-85	39-42	1.000		ok	moved and renamed, equal streams after own name
+S51	wire-server	wire-subsystems:lib:Wire.VerdictFormatStore.Cassandra	type:VerdictFormatRow	moved-or-renamed-only	moved	type	47-47	43-43			ok	
+S52	wire-server	wire-subsystems:lib:Wire.ScimExternalIdStore.Mem	val:scimExternalIdStoreToMem	moved-or-renamed-only	moved	value	34-43	33-42			ok	
+S53	wire-server	wire-subsystems:lib:Wire.ScimExternalIdStore.Cassandra	val:lookupScimExternalId	moved-or-renamed-only	moved	value	61-66	74-79			ok	
+S54	wire-server	wire-subsystems:lib:Wire.ScimExternalIdStore.Cassandra	val:insertScimExternalId	moved-or-renamed-only	moved	value	49-59	62-72			ok	
+S55	wire-server	wire-api:lib:Wire.API.User.Scim	inst:Eq:ScimUserCreationStatus	moved-or-renamed-only	moved	instance	94-94	528-528			ok	
+S56	wire-server	wire-subsystems:lib:Wire.SFT	type:AllURLs	moved-or-renamed-only	moved	type	78-79	78-79			ok	
+S57	wire-server	wire-subsystems:lib:Wire.BudgetStore	type:Budget	moved-or-renamed-only	moved	type	35-39	37-41			ok	
+S58	wire-server	wire-subsystems:lib:Wire.SFT	val:runSftError	moved-or-renamed-only	moved	value	69-76	69-76			ok	
+S59	wire-server	wire-api:lib:Wire.API.User.Scim	type:ScimUserCreationStatus	moved-or-renamed-only	moved	type	93-94	527-528			ok	
+S60	wire-server	wire-subsystems:lib:Wire.SFT	type:SFTError	moved-or-renamed-only	moved	type	45-46	45-46			ok	
+S61	wire-server	wire-subsystems:lib:Wire.ScimExternalIdStore.Cassandra	val:insertScimExternalIdStatus	moved-or-renamed-only	moved	value	76-81	89-94			ok	
+S62	wire-server	types-common:lib:Data.Id	val:invitationIdToUserId	moved-or-renamed-only	moved	value	44-46	107-109			ok	
+S63	wire-server	wire-subsystems:lib:Wire.ScimUserMetaStore.Cassandra	val:deleteScimUserTimes -> val:deleteScimUserMeta	moved-or-renamed-only	moved,renamed	value	78-87	93-102	1.000		ok	moved and renamed, equal streams
+S64	wire-server	wire-subsystems:lib:Wire.ScimExternalIdStore.Cassandra	inst:Cql:ScimUserCreationStatus	moved-or-renamed-only	moved	instance	94-104	36-46			ok	
+S65	wire-server	wire-subsystems:lib:Wire.BudgetStore	type:BudgetKey	moved-or-renamed-only	moved	type	46-47	48-49			ok	
+S66	wire-server	wire-subsystems:lib:Wire.VerdictFormatStore.Cassandra	type:VerdictFormatCon	moved-or-renamed-only	moved	type	49-49	45-45			ok	
+S67	wire-server	wire-api:lib:Wire.API.User.Scim	inst:Generic:ScimUserCreationStatus	moved-or-renamed-only	moved	instance	94-94	528-528			ok	
+S68	pandoc	pandoc:lib:Text.Pandoc.Parsing.Math	val:mathDisplayWith	removed		value	82-86	-			ok	
+S69	wire-server	galley:exe:galley-integration:API.Util	val:createOne2OneTeamConv	removed		value	690-711	-			ok	
+S70	pandoc	pandoc:lib:Text.Pandoc.Writers.OpenDocument	val:when	removed		value	135-136	-			ok	local helper removed
+S71	wire-server	wire-subsystems:test:wire-subsystems-tests:Wire.ConversationSubsystem.InterpreterSpec	val:withOutOfScopeMetadata	removed		value	528-539	-			ok	
+S72	wire-server	brig:lib:Brig.Effects.PublicKeyBundle	val:interpretPublicKeyBundle	removed		value	34-37	-			ok	
+S73	wire-server	integration:lib:Test.MLS	val:testAddUserBareProposalCommit	removed		value	784-804	-			ok	
+S74	pandoc	pandoc:lib:Text.Pandoc.Readers.ODT.ContentReader	val:read_table_header	removed		value	733-736	-			ok	
+S75	pandoc	pandoc:lib:xml-light:Text.Pandoc.XML.Light	val:nodeToContent	removed		value	202-207	-			ok	
+S76	wire-server	wire-api:lib:Wire.API.Team.Feature	inst:ToObjectSchema:Versioned V17 PreventAdminlessGroupsConfig	removed		instance	1445-1446	-			ok	
+S77	wire-server	wire-subsystems:lib:Wire.ScimUserTimesStore	type:ScimUserTimesStore	removed		type	36-40	-			ok	
+S78	pandoc	pandoc:lib:Text.Pandoc.Parsing.Math	val:mathInlineWith	removed		value	34-80	-			ok	
+S79	wire-server	wire-api:lib:Wire.API.Meeting	val:meetingSchema	removed		value	89-93	-			ok	
+S80	wire-server	wire-api:lib:Wire.API.Meeting	inst:ToSchema:Versioned 'V15 Meeting	removed		instance	98-99	-			ok	
+S81	wire-server	galley:lib:Galley.App	val:meetingError	removed		value	585-590	-			ok	
+S82	wire-server	brig:lib:Brig.Effects.PublicKeyBundle	type:PublicKeyBundle	removed		type	29-30	-			ok	
+S83	wire-server	wire-api:lib:Wire.API.Meeting	inst:ToSchema:Versioned 'V16 [Meeting]	removed		instance	133-139	-			ok	
+S84	wire-server	wire-subsystems:lib:Wire.PasswordResetCodeStore.Cassandra	val:genPhoneCode	removed		value	89-92	-			ok	
+S85	wire-server	saml2-web-sso:lib:SAML2.WebSSO.Test.Util.Misc	val:base64theirs	removed		value	154-156	-			ok	shared sig f, g: both removed
+S86	wire-server	saml2-web-sso:lib:SAML2.WebSSO.Test.Util.Misc	val:base64ours	removed		value	154-155	-			ok	shared sig f, g: both removed
+S87	wire-server	wire-subsystems:lib:Wire.StoredUser	inst:Show:(UserId, UserType, Name, Maybe TextStatus, Pict, [Asset], Maybe EmailAddress, Maybe UserSSOId, ColourId, Maybe Password, Bool, AccountStatus, Maybe UTCTimeMillis, Language, Maybe Country, Maybe ProviderId, Maybe ServiceId, Maybe Handle, Maybe TeamId, ManagedBy, Set BaseProtocolTag, Bool)	removed		instance	222-246	-			ok	derived Show on a 22-tuple: long key
+S88	wire-server	integration:lib:Test.One2OneTeamConv	val:testCreateOne2OneWithMembers	signature	moved,docs-also	value	401-419	42-72		head,body,docs,comments	ok	test ported to another package: moved, new sig, docs
+S89	wire-server	hscim:lib:Web.Scim.Schema.Common	inst:ToJSON:ScimBool	signature		instance	69-69	72-72		head,form	ok	deriving newtype -> via: form
+S90	wire-server	wire-subsystems:lib:Wire.EmailSending.SES	val:emailViaSESInterpreter	signature		value	38-45	46-56		head	ok	
+S91	pandoc	pandoc:lib:Text.Pandoc.Writers.ODT	type:ODTState	signature		type	56-57	63-65		head	ok	
+S92	wire-server	spar:lib:Spar.API	val:api	signature		value	163-200	163-200		head	ok	
+S93	wire-server	wire-subsystems:lib:Wire.ConversationSubsystem.Update	val:adminlessTryAutopromote	signature		value	1342-1408	1396-1471		head,body,comments	ok	
+S94	wire-server	spar:test:spec:Test.Spar.Scim.UserSpec	type:EffsWithoutBrigAPIAccess	signature		type	108-116	108-116		head	ok	
+S95	wire-server	wire-subsystems:lib:Wire.MeetingsStore.Postgres	type:UpdateStoredMeetingWithoutRecurrenceTuple	signature		type	159-164	170-177		head,comments	ok	
+S96	wire-server	integration:lib:SetupHelpers	type:RandomScimUserParams	signature		type	425-429	430-436		head,comments	ok	
+S97	wire-server	hscim:lib:Web.Scim.Filter	type:ValuePath	signature		type	127-132	127-135		head	ok	
+S98	wire-server	wire-api:lib:Wire.API.Routes.Features	type:VersionedFeatureAPIDesc	signature		type	44-47	44-47		head	ok	closed family equations are head
+S99	wire-server	wire-subsystems:lib:Wire.ConversationSubsystem.MLS.Commit.InternalCommit	val:checkReferences	signature		value	332-356	356-377		head,body	ok	
+S100	wire-server	wire-api:lib:Wire.API.User.Scim	type:ValidScimUser	signature	docs-also	type	344-367	344-375		head,docs	ok	
+S101	wire-server	wire-subsystems:lib:Wire.ConversationStore.Migration	type:EffectStack	signature		type	83-94	83-94		head	ok	
+S102	wire-server	wire-api:lib:Wire.API.Routes.Public.Galley.Meetings	type:MeetingsAPI	signature		type	32-220	32-289		head	ok	
+S103	wire-server	wire-subsystems:test:wire-subsystems-tests:Wire.MockInterpreters.MeetingsStore	val:inMemoryMeetingsStoreInterpreter	signature		value	32-125	30-128		head,body	ok	
+S104	wire-server	wire-api:lib:Wire.API.OAuth	type:OAuthScope	signature		type	192-203	193-207		head	ok	
+S105	wire-server	wire-api:lib:Wire.API.Routes.Public.Galley.Conversation	type:ConversationAPI	signature		type	118-1638	118-1641		head	ok	type-level API: Until V17 -> V18
+S106	pandoc	pandoc:lib:Text.Pandoc.Readers.Docx.Parse.Styles	val:archiveToStyles'	signature		value	150-165	163-181		head,body	ok	
+S107	wire-server	wire-subsystems:lib:Wire.ConversationSubsystem	type:ConversationSubsystem	signature	docs-also	type	86-643	86-665		head,docs	ok	
+
+# verdicts: added 20/20 ok; body 20/20 ok; docs 4/4 ok; formatting 3/3 ok; moved-or-renamed-only 20/20 ok; removed 20/20 ok; signature 20/20 ok. 0 wrong, 0 unclear.

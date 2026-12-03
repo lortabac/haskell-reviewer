@@ -1,0 +1,14 @@
+== base A.hs
+{-# LANGUAGE MultiParamTypeClasses #-}
+module A where
+class C a b where
+  c :: a -> b
+instance C Int Bool where
+  c _ = True
+== head A.hs
+{-# LANGUAGE MultiParamTypeClasses #-}
+module A where
+class C a b where
+  c :: a -> b
+instance C Int Bool where
+  c _ = False

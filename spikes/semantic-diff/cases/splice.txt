@@ -1,0 +1,12 @@
+== base A.hs
+{-# LANGUAGE TemplateHaskell #-}
+module A where
+f :: Int
+f = 1
+makeLenses ''Int
+== head A.hs
+{-# LANGUAGE TemplateHaskell #-}
+module A where
+f :: Int
+f = 1
+makePrisms ''Int

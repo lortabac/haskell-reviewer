@@ -1,0 +1,8 @@
+== base A.hs
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving #-}
+module A where
+newtype N = N Int deriving stock (Eq)
+== head A.hs
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving #-}
+module A where
+newtype N = N Int deriving newtype (Eq)

@@ -1,0 +1,6 @@
+== base A.hs
+module A where
+data T = T Int
+== head A.hs
+module A where
+data T = T Int Int

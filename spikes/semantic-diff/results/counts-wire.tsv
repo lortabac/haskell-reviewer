@@ -1,0 +1,50 @@
+section	key	count
+counts per class	added	608
+counts per class	body	259
+counts per class	docs	3
+counts per class	formatting	3
+counts per class	moved-or-renamed-only	58
+counts per class	removed	31
+counts per class	signature	195
+counts per class and kind	added/faminst	1
+counts per class and kind	added/instance	215
+counts per class and kind	added/type	56
+counts per class and kind	added/value	336
+counts per class and kind	body/instance	23
+counts per class and kind	body/value	236
+counts per class and kind	docs/type	1
+counts per class and kind	docs/value	2
+counts per class and kind	formatting/value	3
+counts per class and kind	moved-or-renamed-only/instance	23
+counts per class and kind	moved-or-renamed-only/type	12
+counts per class and kind	moved-or-renamed-only/value	23
+counts per class and kind	removed/instance	6
+counts per class and kind	removed/type	2
+counts per class and kind	removed/value	23
+counts per class and kind	signature/class	1
+counts per class and kind	signature/instance	6
+counts per class and kind	signature/type	69
+counts per class and kind	signature/value	119
+flags	moved	90
+flags	renamed	6
+flags	docs-also	29
+flags	moved+signature	23
+flags	renamed short (identical, < 8 tokens)	0
+flags	renamed cross-module	4
+reason bits	body	342
+reason bits	comments	62
+reason bits	docs	32
+reason bits	fmt	1
+reason bits	form	3
+reason bits	head	194
+reason bits	sig-pragma	1
+reason bits	formatting with cpp-excluded-only	0
+reason bits	docs entries that are only a reflow (same words)	0
+other changes (per module and area)	export-list	26
+other changes (per module and area)	file-pragmas	47
+other changes (per module and area)	imports	110
+other changes (per module and area)	other	8
+other changes (per module and area)	settings-only	409
+other changes (per module and area)	file-added	27
+other changes (per module and area)	file-modified	88
+other changes (per module and area)	file-removed	50

@@ -1,0 +1,12 @@
+== base A.hs
+module A where
+-- | Add one to a number, and give
+-- it back.
+f :: Int -> Int
+f x = x + 1
+== head A.hs
+module A where
+-- | Add one to a number,
+-- and give it back.
+f :: Int -> Int
+f x = x + 1

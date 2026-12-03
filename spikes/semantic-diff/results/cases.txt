@@ -1,0 +1,207 @@
+# alpha-head
+# ambiguous-move
+#   val:helper	removed	
+#   val:helper	moved-or-renamed-only	moved
+#     bits val:helper: 
+# assoc-default
+#   class:C	signature	
+#     bits class:C: head
+# assoc-instance-only
+#   inst:C:Int	signature	
+#     bits inst:C:Int: head
+# assoc-instance
+#   inst:C:Int	signature	
+#     bits inst:C:Int: head,body
+# body-docs
+#   val:f	body	docs-also
+#     bits val:f: body,docs
+# body
+#   val:f	body	
+#     bits val:f: body
+# class-context
+#   class:C	signature	
+#     bits class:C: head
+# class-method-sig
+#   val:c	signature	
+#     bits val:c: head
+# clause-standalone
+#   inst:Show:T	signature	
+#   type:T	signature	
+#     bits inst:Show:T: head,form
+#     bits type:T: head
+# clause-standalone-unlisted
+#   inst:MyClass:P a b	signature	
+#   type:P	signature	
+#     bits inst:MyClass:P a b: head,form
+#     bits type:P: head
+# comment
+#   val:f	formatting	
+#     bits val:f: comments
+# cpp-excluded-in-extent
+#   type:T	formatting	
+#     bits type:T: cpp-excluded-only
+# cpp-excluded
+#   other:outside-units-no-token	other	
+# cross-module-move
+#   val:helper	moved-or-renamed-only	moved
+#     bits val:helper: 
+# data-instance
+#   inst:D:Int	signature	
+#     bits inst:D:Int: head
+# default-method
+#   val:c	body	
+#     bits val:c: body
+# deriving-added
+#   inst:Show:T	added	
+#   type:T	signature	
+#     bits type:T: head
+# fixity
+#   val:+++	signature	
+#     bits val:+++: head
+# gadt-con
+#   type:E	signature	
+#     bits type:E: head
+# haddock-reflow
+#   val:f	docs	
+#     bits val:f: docs,docs-reflow
+# haddock
+#   val:f	docs	
+#     bits val:f: docs
+# inline
+#   val:f	body	
+#     bits val:f: body-pragma
+# inst-context
+#   inst:Show:T a	signature	
+#     bits inst:Show:T a: head
+# minimal
+#   class:C	signature	
+#     bits class:C: head
+# moved-in-file
+# move-sig
+#   val:helper	signature	moved
+#     bits val:helper: head
+# mptc
+#   inst:C:Int Bool	body	
+#     bits inst:C:Int Bool: body
+# parse-error
+#   other:not-parsed:head	other	
+# pattern-synonym
+#   pat:Zero	body	
+#     bits pat:Zero: body
+# record-field
+#   type:R	signature	
+#     bits type:R: head
+# rename-075
+#   val:handle	added	
+#   val:process	removed	
+# rename-09
+#   val:process -> val:handle	body	renamed
+#     bits val:process -> val:handle: body
+# rename-haddock-body
+#   val:process -> val:handle	body	renamed
+#     bits val:process -> val:handle: body
+# rename-haddock
+#   val:process -> val:handle	moved-or-renamed-only	renamed
+#     bits val:process -> val:handle: 
+# rename-short
+#   val:foo -> val:bar	moved-or-renamed-only	renamed
+#     bits val:foo -> val:bar: 
+# rename-substring
+#   val:go -> val:run	moved-or-renamed-only	renamed
+#     bits val:go -> val:run: 
+# shared-sig
+#   val:f	signature	
+#   val:g	signature	
+#     bits val:f: head
+#     bits val:g: head
+# sig-docs
+#   val:f	signature	docs-also
+#     bits val:f: head,docs
+# sig
+#   val:f	signature	
+#     bits val:f: head
+# splice
+#   other:splice	other	
+# strategy
+#   inst:Eq:N	signature	
+#   type:N	signature	
+#     bits inst:Eq:N: form,alpha-only
+#     bits type:N: head
+# trailing-comment
+#   other:other	other	
+# two-on-one-line
+#   val:g	body	
+#     bits val:g: body
+# type-con-same-name
+#   type:T	signature	
+#     bits type:T: head
+# type-family-instance
+#   inst:G:Int	signature	
+#     bits inst:G:Int: head
+# warning
+#   val:f	signature	
+#     bits val:f: sig-pragma
+# whitespace
+#   val:f	formatting	
+#     bits val:f: fmt
+PASS	whitespace	val:f	formatting		formatting 
+PASS	comment	val:f	formatting		formatting 
+PASS	haddock	val:f	docs		docs 
+PASS	haddock-reflow	val:f	docs		docs 
+PASS	sig	val:f	signature		signature 
+PASS	body	val:f	body		body 
+PASS	sig-docs	val:f	signature	docs-also	signature docs-also
+PASS	body-docs	val:f	body	docs-also	body docs-also
+PASS	fixity	val:+++	signature		signature 
+PASS	inline	val:f	body		body 
+PASS	warning	val:f	signature		signature 
+PASS	record-field	type:R	signature		signature 
+PASS	gadt-con	type:E	signature		signature 
+PASS	deriving-added	type:T	signature		signature 
+PASS	deriving-added	inst:Show:T	added		added 
+PASS	strategy	type:N	signature		signature 
+PASS	strategy	inst:Eq:N	signature		signature 
+PASS	clause-standalone	type:T	signature		signature 
+PASS	clause-standalone	inst:Show:T	signature		signature 
+PASS	clause-standalone-unlisted	type:P	signature		signature 
+PASS	clause-standalone-unlisted	inst:MyClass:P a b	signature		signature 
+PASS	alpha-head	inst:Show:T a	none		none
+PASS	inst-context	inst:Show:T a	signature		signature 
+PASS	mptc	inst:C:Int Bool	body		body 
+PASS	class-method-sig	val:c	signature		signature 
+PASS	class-method-sig	class:C	none		none
+PASS	class-context	class:C	signature		signature 
+PASS	minimal	class:C	signature		signature 
+PASS	default-method	val:c	body		body 
+PASS	default-method	class:C	none		none
+PASS	assoc-default	class:C	signature		signature 
+PASS	assoc-instance	inst:C:Int	signature		signature 
+PASS	assoc-instance-only	inst:C:Int	signature		signature 
+PASS	type-family-instance	inst:G:Int	signature		signature 
+PASS	data-instance	inst:D:Int	signature		signature 
+PASS	pattern-synonym	pat:Zero	body		body 
+PASS	shared-sig	val:f	signature		signature 
+PASS	shared-sig	val:g	signature		signature 
+PASS	cpp-excluded	other:outside-units-no-token	other		other 
+PASS	cpp-excluded-in-extent	type:T	formatting		formatting 
+PASS	splice	other:splice	other		other 
+PASS	splice	val:f	none		none
+PASS	parse-error	other:not-parsed:head	other		other 
+PASS	moved-in-file	val:f	none		none
+PASS	moved-in-file	val:g	none		none
+PASS	two-on-one-line	val:g	body		body 
+PASS	two-on-one-line	val:f	none		none
+PASS	trailing-comment	other:other	other		other 
+PASS	trailing-comment	val:f	none		none
+PASS	cross-module-move	val:helper	moved-or-renamed-only	moved	moved-or-renamed-only moved
+PASS	move-sig	val:helper	signature	moved	signature moved
+PASS	ambiguous-move	val:helper	removed		removed 
+PASS	ambiguous-move	val:helper	moved-or-renamed-only	moved	moved-or-renamed-only moved
+PASS	rename-09	val:process -> val:handle	body	renamed	body renamed
+PASS	rename-075	val:process	removed		removed 
+PASS	rename-075	val:handle	added		added 
+PASS	rename-short	val:foo -> val:bar	moved-or-renamed-only	renamed	moved-or-renamed-only renamed
+PASS	type-con-same-name	type:T	signature		signature 
+PASS	rename-substring	val:go -> val:run	moved-or-renamed-only	renamed	moved-or-renamed-only renamed
+PASS	rename-haddock	val:process -> val:handle	moved-or-renamed-only	renamed	moved-or-renamed-only renamed
+PASS	rename-haddock-body	val:process -> val:handle	body	renamed	body renamed
