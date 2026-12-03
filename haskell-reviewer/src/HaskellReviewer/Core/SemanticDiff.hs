@@ -36,14 +36,16 @@ module HaskellReviewer.Core.SemanticDiff
   )
 where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.IntSet qualified as IntSet
 import Data.List (sortBy, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, isNothing)
+import Data.Maybe (catMaybes, fromMaybe, isNothing, mapMaybe)
 import Data.Ord (comparing)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import HaskellReviewer.Core.DeclSimilarity
@@ -59,8 +61,15 @@ import HaskellReviewer.Core.DeclSimilarity
 import HaskellReviewer.Core.Decls (Extent (..), Part (..))
 import HaskellReviewer.Core.ModuleModel (ParsedModule)
 import HaskellReviewer.Core.Modules (ModuleId, renderModuleId)
-import HaskellReviewer.Core.Names (DeclId, forceDeclId, renderDeclId)
+import HaskellReviewer.Core.Names
+  ( DeclId (..),
+    InstanceKey (..),
+    declName,
+    forceDeclId,
+    renderDeclId,
+  )
 import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser.InstanceKey (RenamedHead (..), isSym, renameKeyNames)
 import HaskellReviewer.Core.RelPath (RelPath)
 import HaskellReviewer.Core.SemanticDiff.Units
   ( Change (..),
@@ -72,8 +81,10 @@ import HaskellReviewer.Core.SemanticDiff.Units
     Unit (..),
     UnitKind (..),
     compareUnits,
+    followedNames,
     kindRank,
     moduleUnits,
+    ownNames,
     similarityTokens,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
@@ -215,6 +226,9 @@ data Link
     ByKey
   | -- | By the similarity pass, with its score.
     Inferred Score
+  | -- | An instance whose key names renamed types or classes: the
+    -- renames it follows, in key order. See Note [Moves and renames].
+    FollowsRenames (NonEmpty (Pair DeclRef))
   deriving (Eq, Show)
 
 -- | Now in another module.
@@ -284,12 +298,13 @@ semanticDiff t pairs =
         sortOn entryKey $
           concatMap (.entries) results
             <> [Changed l.entry | l <- kept]
-            <> [Removed p.ref | p <- renamed.left.base]
-            <> [Added p.ref | p <- renamed.left.head],
+            <> [Removed p.ref | p <- follows.pass.left.base]
+            <> [Added p.ref | p <- follows.pass.left.head],
       notices =
         sortBy noticeOrder $
-          concatMap (.notices) results
+          filter (not . replacedNotice) (concatMap (.notices) results)
             <> renamed.notices
+            <> follows.pass.notices
             <> map ModuleMoved moves.moved
     }
   where
@@ -306,12 +321,23 @@ semanticDiff t pairs =
         (sortOn (\u -> refKey u.ref) us)
     byKey = keyMoves pools
     renamed = renamePass t byKey.left
+    follows = followRenames sharedKeys (renames renamed.links) renamed.left
+    sharedKeys =
+      Map.fromList
+        [ (NoticeKey {module_ = k.module_, id = k.id}, k)
+        | r <- results,
+          SharedKeys k <- r.notices
+        ]
+    replacedNotice = \case
+      SharedKeys k ->
+        Set.member NoticeKey {module_ = k.module_, id = k.id} follows.replaced
+      _ -> False
     oneSided =
       Pair
         { base = Map.unions [r.oneSided.base | r <- results],
           head = Map.unions [r.oneSided.head | r <- results]
         }
-    moves = moduleMoves oneSided (byKey.links <> renamed.links)
+    moves = moduleMoves oneSided (byKey.links <> renamed.links <> follows.pass.links)
     kept = moves.kept
 
 -- | Force the whole result, so no thunk is shared with other threads
@@ -334,6 +360,8 @@ forceChanges c = each entry c.entries `seq` each notice c.notices
     link = \case
       ByKey -> ()
       Inferred s -> scoreValue s `seq` ()
+      FollowsRenames rs ->
+        each (\r -> declRef r.base `seq` declRef r.head) (NonEmpty.toList rs)
     declRef r =
       r.module_ `seq`
         r.path `seq`
@@ -370,7 +398,8 @@ sorted by their entry key, so the input order doesn't matter. Then:
 2. Renames, per unit kind (no instances or family instances): the
    similarity pass of "HaskellReviewer.Core.DeclSimilarity". Over the
    cap: a RenamesSkipped notice. A pair with two ids compares with each
-   own name as a placeholder: a code token equal to it, and the name as
+   own name as a placeholder: a code token equal to it (a qualified
+   M.go matches either side's name, see 'lookupName'), and the name as
    a whole word in comments and Haddock ('replaceOwnName'). String and
    char literals (also quasiquote bodies) stay as written: a message
    that names the function and changes with it is a body change, and
@@ -384,13 +413,35 @@ sorted by their entry key, so the input order doesn't matter. Then:
    with the type's own name (data Foo = Foo ... to data Bar = Bar ...)
    is part of the rename: like any rename of an exported name, it is
    an API change, and Affected lists the old name's users. Instances
-   never rename: the type's instances show as removed and added.
-3. Module moves: a module only on base and one only on head, both
+   are not in this pass: they follow their types (step 3).
+3. Instances follow renamed types and classes (D-383):
+   - the renames: step 2's pairs of types or classes with two names.
+     Left out: an old name renamed more than once, a new name reached
+     from two old ones (keys have no module, so both are ambiguous),
+     and an operator renamed to a plain name or back (keys print them
+     in other places);
+   - a removed instance or family instance whose key names an old name
+     (the class, the family or in the head) gets a new key, the names
+     replaced ('renameKeyNames', Note [Renamed keys]);
+   - in its module, it pairs with an added unit of the same kind rank
+     and that key, in order (shared keys pair as by-id matching does).
+     A shared-key notice of the old or the new key there is replaced
+     by one on the new key, with both counts, when the group holds
+     every unit it counts;
+   - left over: a new key removed once and added once over the whole
+     diff pairs too (the type moved and was renamed);
+   - one to one, in pool order;
+   - compared with each old name (base) and its new name (head) as one
+     placeholder, as in step 2, the via type too. Names match by
+     spelling, whatever the namespace: a constructor spelled like the
+     type gets the placeholder too;
+   - the link is FollowsRenames, with the type or class pairs.
+4. Module moves: a module only on base and one only on head, both
    parsed, with every unit of each in a pair between the two, same
    ids, each untouched ('compareUnits' says no change; moved by key or
    inferred). That's one ModuleMoved notice holding the entries, which
    leave the list.
-4. What is left: Removed and Added.
+5. What is left: Removed and Added.
 
 A linked pair that compares untouched or formatting only is
 MovedOrRenamedOnly (G4): moving or renaming is the change. Any other
@@ -671,12 +722,197 @@ renamePass t pools =
     linkMatch m =
       let mode
             | m.base.ref.id == m.head.ref.id = AsWritten
-            | otherwise = OwnNameAsPlaceholder
+            | otherwise = ownNames Pair {base = m.base.ref.id, head = m.head.ref.id}
        in linkPair mode (Inferred m.score) m.base m.head
     usedB = IntSet.fromList [m.base.slot | m <- matches]
     usedH = IntSet.fromList [m.head.slot | m <- matches]
 
--- | Step 3 of Note [Moves and renames]: whole modules moved.
+-- | The renamed types and classes, by old name. Instances follow them.
+-- See Note [Moves and renames].
+type Renames = Map Text Rename
+
+-- | One rename of a type or class. The names are those of the refs'
+-- ids, kept here so they aren't a Maybe.
+data Rename = Rename
+  { old :: Text,
+    new :: Text,
+    refs :: Pair DeclRef
+  }
+
+-- | The renames of types and classes the rename pass made, minus the
+-- ones left out (Note [Moves and renames], step 3).
+renames :: [Linked] -> Renames
+renames links = Map.filter (\r -> Map.lookup r.new newCount == Just 1) once
+  where
+    once = Map.mapMaybe one (Map.fromListWith (<>) found)
+    one = \case
+      [r] -> Just r
+      _ -> Nothing
+    newCount = Map.fromListWith (+) [(r.new, 1 :: Int) | r <- Map.elems once]
+    found =
+      [ (old, [Rename {old = old, new = new, refs = Pair {base = e.base, head = e.head}}])
+      | l <- links,
+        let e = l.entry,
+        typeOrClass e.base.kind,
+        Just old <- [declName e.base.id],
+        Just new <- [declName e.head.id],
+        old /= new,
+        isSym old == isSym new
+      ]
+    typeOrClass = \case
+      TypeUnit -> True
+      ClassUnit -> True
+      _ -> False
+
+-- | An instance whose key names renamed types or classes: the key with
+-- the new names, and the renames, in key order.
+data Followed = Followed
+  { unit :: Pooled,
+    key :: DeclId,
+    follows :: NonEmpty Rename
+  }
+
+-- | What step 3 gives.
+data FollowPass = FollowPass
+  { pass :: Pass,
+    -- | The shared-key notices its own notices replace.
+    replaced :: Set NoticeKey
+  }
+
+-- | Which shared-key notice.
+data NoticeKey = NoticeKey
+  { module_ :: ModuleId,
+    id :: DeclId
+  }
+  deriving (Eq, Ord)
+
+-- | Followed instances and added units with the same new key, in one
+-- module.
+data KeyGroup = KeyGroup
+  { module_ :: ModuleId,
+    key :: DeclId,
+    base :: [Followed],
+    head :: [Pooled]
+  }
+
+-- | Step 3 of Note [Moves and renames]: instances that follow renamed
+-- types and classes. It takes the shared-key notices of the per-module
+-- matching, to replace them.
+followRenames :: Map NoticeKey SharedKey -> Renames -> Pair [Pooled] -> FollowPass
+followRenames existing rs pools =
+  FollowPass
+    { pass =
+        Pass
+          { links = [followLink f h | (f, h) <- found],
+            notices =
+              [SharedKeys (groupNotice g) | g <- groups, shared g, newKeyFree g],
+            left =
+              Pair
+                { base = [p | p <- pools.base, not (IntSet.member p.slot usedB)],
+                  head = [p | p <- pools.head, not (IntSet.member p.slot usedH)]
+                }
+          },
+      replaced =
+        Set.fromList
+          [ nk
+          | g <- groups,
+            i <- nubOrd (g.key : [f.unit.ref.id | f <- g.base]),
+            let nk = NoticeKey {module_ = g.module_, id = i},
+            Just k <- [Map.lookup nk existing],
+            covered g k
+          ]
+    }
+  where
+    followed = mapMaybe (followKey rs) pools.base
+    added = [p | p <- pools.head, isInstanceKind p.ref.kind]
+    groups = sameModule followed added
+    inGroups = concat [zip g.base g.head | g <- groups]
+    groupedB = IntSet.fromList [f.unit.slot | (f, _) <- inGroups]
+    groupedH = IntSet.fromList [h.slot | (_, h) <- inGroups]
+    across =
+      acrossModules
+        [f | f <- followed, not (IntSet.member f.unit.slot groupedB)]
+        [p | p <- added, not (IntSet.member p.slot groupedH)]
+    found = inGroups <> across
+    usedB = IntSet.fromList [f.unit.slot | (f, _) <- found]
+    usedH = IntSet.fromList [h.slot | (_, h) <- found]
+    shared g = length g.base > 1 || length g.head > 1
+    -- A notice is replaced only when the group holds every unit it
+    -- counts. Else it stays, and the group adds none for its new key.
+    covered g k =
+      k.count.base == length [() | f <- g.base, f.unit.ref.id == k.id]
+        && k.count.head == length [() | h <- g.head, h.ref.id == k.id]
+    newKeyFree g =
+      let nk = NoticeKey {module_ = g.module_, id = g.key}
+       in maybe True (covered g) (Map.lookup nk existing)
+    groupNotice g =
+      SharedKey
+        { module_ = g.module_,
+          id = g.key,
+          count = Pair {base = length g.base, head = length g.head}
+        }
+
+-- | The new key of a removed instance or family instance, if its key
+-- names an old name.
+followKey :: Renames -> Pooled -> Maybe Followed
+followKey rs p = case p.ref.id of
+  Inst k | isInstanceKind p.ref.kind -> do
+    let newNames = Map.map (\r -> r.new) rs
+        cls = Map.lookup k.name newNames
+        renamedHead = renameKeyNames newNames k.head
+        inHead = foldMap (\r -> NonEmpty.toList r.hits) renamedHead
+        olds = [k.name | Just _ <- [cls]] <> inHead
+    fs <- NonEmpty.nonEmpty (mapMaybe (`Map.lookup` rs) (nubOrd olds))
+    let key =
+          InstanceKey
+            { name = fromMaybe k.name cls,
+              head = maybe k.head (\r -> r.head) renamedHead
+            }
+    Just Followed {unit = p, key = Inst key, follows = fs}
+  _ -> Nothing
+
+-- | Same module: by kind rank and key. Only groups with both sides.
+sameModule :: [Followed] -> [Pooled] -> [KeyGroup]
+sameModule fs ps =
+  [ KeyGroup {module_ = m, key = k, base = bs, head = hs}
+  | ((m, r, k), bs) <- Map.toList (inOrder followedKey fs),
+    Just hs <- [Map.lookup (m, r, k) heads]
+  ]
+  where
+    followedKey f = (f.unit.ref.module_, kindRank f.unit.ref.kind, f.key)
+    heads = inOrder (\p -> (p.ref.module_, kindRank p.ref.kind, p.ref.id)) ps
+
+-- | Across modules: a new key removed once and added once.
+acrossModules :: [Followed] -> [Pooled] -> [(Followed, Pooled)]
+acrossModules fs ps =
+  [ (f, h)
+  | (k, [f]) <- Map.toList (inOrder (\f -> (kindRank f.unit.ref.kind, f.key)) fs),
+    Just [h] <- [Map.lookup k heads]
+  ]
+  where
+    heads = inOrder (\p -> (kindRank p.ref.kind, p.ref.id)) ps
+
+-- | Group by a key, each group in list order.
+inOrder :: (Ord k) => (a -> k) -> [a] -> Map k [a]
+inOrder f xs = Map.fromListWith (flip (<>)) [(f x, [x]) | x <- xs]
+
+-- | Link a followed instance and its added unit.
+followLink :: Followed -> Pooled -> Linked
+followLink f h =
+  linkPair
+    (followedNames (fmap (\r -> Pair {base = r.old, head = r.new}) f.follows))
+    (FollowsRenames (fmap (\r -> r.refs) f.follows))
+    f.unit
+    h
+
+-- | An instance or a family instance.
+isInstanceKind :: UnitKind -> Bool
+isInstanceKind = \case
+  InstanceUnit _ -> True
+  FamInstUnit -> True
+  _ -> False
+
+-- | Step 4 of Note [Moves and renames]: whole modules moved.
 moduleMoves :: Pair (Map ModuleId Int) -> [Linked] -> ModuleMoves
 moduleMoves oneSided links =
   ModuleMoves

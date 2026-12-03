@@ -1,0 +1,6 @@
+{"entries": [
+{"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"type:Foo","kind":"type","parts":["head 4:1-4:30"]},"head":{"module":"A.hs","path":"A.hs","id":"type:Bar","kind":"type","parts":["head 4:1-4:30"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Semigroup:Foo","kind":"instance standalone via","parts":["head 6:1-6:54"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Semigroup:Bar","kind":"instance standalone via","parts":["head 6:1-6:54"]}}
+],
+"notices": [
+]}

@@ -678,7 +678,10 @@ have no name: see Other changes.
 id as in URLs (§4.1); instances by their instance key (below). A key seen
 twice in one module side pairs by order. When such a key gives an entry,
 the view shows a notice ("n instances share a key; paired in order"); a
-shared key whose instances are all untouched gives none.
+shared key whose instances are all untouched gives none. Instances that
+follow a renamed type (below) give one notice, on the new key, with the
+count of each side (when they hold every instance the old notices
+counted).
 
 **Touched**: a matched declaration is touched when the text of its extent
 (§4.3, each part as written, in order) differs between the sides, or its
@@ -735,8 +738,10 @@ Flags:
   as removed + added" override. The pass can also pair two declarations
   with the same name (an ambiguous move): flagged *moved* only, still
   "inferred" with the score. A renamed pair is classified with its own
-  name replaced by a placeholder: the own name is normalised in code,
-  comments and Haddock (whole word; in Haddock also as `'name'`), so a
+  name replaced by a placeholder: the own name is normalised in code
+  (a qualified `M.go` matches either name on either side, so an unchanged
+  `Map.lookup` in a renamed `lookup` still matches), comments and Haddock (whole word; in Haddock
+  also as `'name'`; a possessive `name's` too), so a
   rename alone lands in "Moved or renamed only". String and char literals
   (also quasiquote bodies) keep it as written: a string edit
   (`"process: bad"` → `"handle: bad"`) is a body change, and in a
@@ -744,6 +749,8 @@ Flags:
   constructor with the type's own name (`data Foo = Foo …` →
   `data Bar = Bar …`) is part of the rename: like any rename of an
   exported name, it is an API change, and Affected covers its users.
+  The instances of a renamed type or class follow it (D-383): see
+  Instances and deriving.
 - **docs also changed**: the primary class is Signature or Body and the
   docs changed too.
 - **inferred type changed** (precise tier, both sides): a body change that
@@ -776,13 +783,33 @@ for the type, since its `deriving` clause is part of its head, and (b) an
 strategy (`stock` → `newtype` → `anyclass` → `via T`) counts as a
 *signature change* of the instance.
 
+When a type or class is paired as *renamed*, its instances follow it
+(D-383). A removed instance (or family instance) whose key names the old
+name, as the class, the family or anywhere in the head, gets the key with
+the new name; it pairs with an added one of that key, in the same module
+(by order, if several share it) or, when that key is removed once and
+added once over the whole diff, in another. The pair is flagged
+*renamed* (and *moved* if the module changed) and linked to the rename it
+follows. It is classified with the old and the new name as one
+placeholder, as for a renamed pair: in code, comments and Haddock (also
+as `Foo's`), never in strings. A qualified name matches either name on
+either side: `M.Foo` and `M.Bar` match, and so does an unchanged
+`Api.Foo` (the cost: a real change `Api.Foo` → `Api.Bar` is missed).
+Names match by spelling, whatever the namespace: a constructor spelled
+like the type is replaced too. So an instance that only follows the
+rename lands in "Moved or renamed only", and one whose body also changed
+is *body changed*. Not followed (keys have no module, so these are
+ambiguous): a name renamed twice in the diff, or two names renamed to
+one; also an operator renamed to a plain name or back.
+
 #### 4.6.1 Similarity metric
 
 (D-28, D-380.) Used for renames, and for moves when the id is not unique.
 Runs after move pairing, on the removed and added declarations left.
 1. Same unit kind only (type with type, class with class, value with
    value, method with method, pattern synonym with pattern synonym).
-   Instances and family instances are never paired here.
+   Instances and family instances are never paired here: they follow
+   their renamed type or class (§4.6, D-383).
 2. Tokens: all tokens of the extent (after CPP), comments and Haddock left
    out. Each token that is the declaration's **own name** (also in
    recursive calls) is one placeholder; a longer name that contains it

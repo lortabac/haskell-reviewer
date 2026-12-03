@@ -1,0 +1,8 @@
+{"entries": [
+{"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"type:Foo","kind":"type","parts":["head 6:1-6:30"]},"head":{"module":"A.hs","path":"A.hs","id":"type:Bar","kind":"type","parts":["head 6:1-6:30"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:Foo","kind":"instance written","parts":["head 8:1-8:24"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:Bar","kind":"instance written","parts":["head 8:1-8:24"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:Foo","kind":"instance written","parts":["head 10:1-11:3","body 11:3-11:36"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:Bar","kind":"instance written","parts":["head 10:1-11:3","body 11:3-11:36"]}}
+],
+"notices": [
+{"notice":"shared-keys","module":"A.hs","id":"inst:ToSchema:Bar","base":2,"head":2}
+]}
