@@ -1,0 +1,6 @@
+{"entries": [
+{"class":"signature","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"type:P","kind":"type","parts":["head 3:1-3:38"]},"head":{"module":"A.hs","path":"A.hs","id":"type:P","kind":"type","parts":["head 3:1-3:19"]}},
+{"class":"signature","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:MyClass:P a b","kind":"instance clause","parts":["head 3:30-3:37"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:MyClass:P a b","kind":"instance standalone","parts":["head 4:1-4:34"]}}
+],
+"notices": [
+]}

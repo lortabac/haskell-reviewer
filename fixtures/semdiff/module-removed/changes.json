@@ -1,0 +1,8 @@
+{"entries": [
+{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"type:T","kind":"type","parts":["head 3:1-4:18"]}},
+{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"inst:Show:T","kind":"instance clause","parts":["head 4:13-4:17"]}},
+{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"inst:Semigroup:T","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:25"]}},
+{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"val:f","kind":"value","parts":["head 9:1-9:12","body 10:1-10:13"]}}
+],
+"notices": [
+]}

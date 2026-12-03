@@ -1,0 +1,6 @@
+{"entries": [
+{"class":"body","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:T","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:23"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:T","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:23"]}}
+],
+"notices": [
+{"notice":"shared-keys","module":"A.hs","id":"inst:ToSchema:T","base":2,"head":2}
+]}

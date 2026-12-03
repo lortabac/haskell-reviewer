@@ -77,6 +77,8 @@ import HaskellReviewer.Core.RevspecTest qualified
 import HaskellReviewer.Core.RichTextGoldenTest qualified
 import HaskellReviewer.Core.RootTest qualified
 import HaskellReviewer.Core.SearchTest qualified
+import HaskellReviewer.Core.SemanticDiffGoldenTest qualified
+import HaskellReviewer.Core.SemanticDiffTest qualified
 import HaskellReviewer.Core.SimilarityTest qualified
 import HaskellReviewer.Core.SourceLinksTest qualified
 import HaskellReviewer.Core.SourceTextTest qualified
@@ -322,6 +324,8 @@ main = do
                 HaskellReviewer.Core.ResolveTest.tests,
                 HaskellReviewer.Core.ResolveTest.linearTests,
                 HaskellReviewer.Core.RichTextGoldenTest.tests,
+                HaskellReviewer.Core.SemanticDiffGoldenTest.tests,
+                HaskellReviewer.Core.SemanticDiffTest.tests,
                 HaskellReviewer.Core.SourceLinksTest.tests,
                 HaskellReviewer.Core.SourceLinksTest.linearTests,
                 HaskellReviewer.Core.SourceTextTest.tests,

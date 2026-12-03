@@ -1,0 +1,5 @@
+{"entries": [
+{"class":"formatting","base":{"module":"A.hs","path":"A.hs","id":"inst:Show:T a","kind":"instance written","parts":["head 3:1-4:3","body 4:3-4:22"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Show:T a","kind":"instance written","parts":["head 3:1-4:3","body 4:3-4:22"]}}
+],
+"notices": [
+]}

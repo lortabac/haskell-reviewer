@@ -1,0 +1,365 @@
+{-# LANGUAGE StrictData #-}
+
+-- | The units of the semantic diff (SPEC §4.6) and how two matched
+-- units compare. See Note [Semantic diff] in
+-- "HaskellReviewer.Core.SemanticDiff".
+module HaskellReviewer.Core.SemanticDiff.Units
+  ( -- * Units
+    UnitKind (..),
+    kindRank,
+    Unit (..),
+    FormKey (..),
+    StrategyKey (..),
+    SideSource (..),
+    moduleUnits,
+
+    -- * Comparing
+    Change (..),
+    DocsAlso (..),
+    compareUnits,
+  )
+where
+
+import Data.List (sortOn)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import HaskellReviewer.Core.Decls
+  ( ClassDecl (..),
+    Decl (..),
+    DeclInfo (..),
+    DerivStrategy (..),
+    Derived (..),
+    Extent (..),
+    FamInstDecl (..),
+    InstanceDecl (..),
+    InstanceForm (..),
+    MethodDecl (..),
+    Part (..),
+    PartRole (..),
+    PatSynDecl (..),
+    TypeDecl (..),
+    ValueDecl (..),
+    WarningText (..),
+    mkExtent,
+  )
+import HaskellReviewer.Core.ModuleModel (ParsedModule (..))
+import HaskellReviewer.Core.Names (DeclId)
+import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.SourceText (SourceLines, sliceSpan)
+import HaskellReviewer.Core.Span (Col, Line, Span (..))
+import HaskellReviewer.Core.Tokens (Token (..), TokenClass (..), Tokens, tokensIn)
+
+-- * Units
+
+-- | What a unit is. An instance also says how it is written.
+data UnitKind
+  = TypeUnit
+  | ClassUnit
+  | MethodUnit
+  | FamInstUnit
+  | InstanceUnit FormKey
+  | PatSynUnit
+  | ValueUnit
+  deriving (Eq, Show)
+
+-- | The order of entries inside a group of the view: types first.
+kindRank :: UnitKind -> Int
+kindRank = \case
+  TypeUnit -> 0
+  ClassUnit -> 1
+  MethodUnit -> 2
+  FamInstUnit -> 3
+  InstanceUnit _ -> 4
+  PatSynUnit -> 5
+  ValueUnit -> 6
+
+-- | One thing the view can list: a top-level declaration, a class
+-- method, an instance or a top-level family instance.
+data Unit = Unit
+  { id :: DeclId,
+    kind :: UnitKind,
+    -- | A class's extent has its methods cut out.
+    extent :: Extent,
+    -- | Where its @WARNING@ or @DEPRECATED@ pragma is.
+    warning :: Maybe Span
+  }
+  deriving (Eq, Show)
+
+-- | How an instance is written. Another form is a signature change.
+data FormKey
+  = WrittenForm
+  | StandaloneForm StrategyKey
+  | ClauseForm StrategyKey
+  deriving (Eq, Show)
+
+-- | A deriving strategy. A via type is its token texts, its variables
+-- renamed (see 'alphaMap').
+data StrategyKey
+  = NoStrategyKey
+  | StockKey
+  | NewtypeKey
+  | AnyclassKey
+  | ViaKey [Text]
+  deriving (Eq, Show)
+
+-- | One side of a module, as the units need it.
+data SideSource = SideSource
+  { lines :: SourceLines,
+    parsed :: ParsedModule,
+    settings :: ParseSettings
+  }
+
+-- | The units of a module, in source order. A class comes before its
+-- methods. Splices have no name: they're not units.
+moduleUnits :: SideSource -> [Unit]
+moduleUnits side = concatMap units side.parsed.declarations
+  where
+    units = \case
+      TypeD t -> [plain TypeUnit t.info]
+      ClassD c ->
+        unit ClassUnit c.info (classExtent side c)
+          : [plain MethodUnit m.info | m <- c.methods]
+      ValueD v -> [plain ValueUnit v.info]
+      PatSynD p -> [plain PatSynUnit p.info]
+      InstanceD i -> [plain (InstanceUnit (formKey side i.form)) i.info]
+      FamInstD f -> [plain FamInstUnit f.info]
+      SpliceD _ -> []
+    plain k info = unit k info info.extent
+    unit k (info :: DeclInfo) e =
+      Unit
+        { id = info.id,
+          kind = k,
+          extent = e,
+          warning = fmap (\(w :: WarningText) -> w.span) info.warning
+        }
+
+-- * Comparing
+
+-- | How a matched pair changed (SPEC §4.6): the primary class, and if
+-- the docs changed too.
+data Change
+  = SignatureChanged DocsAlso
+  | BodyChanged DocsAlso
+  | DocsChanged
+  | FormattingOnly
+  deriving (Eq, Show)
+
+-- | Did the docs change too?
+data DocsAlso = DocsSame | DocsChangedToo
+  deriving (Eq, Show)
+
+-- | Compare a base unit with a head unit. 'Nothing': untouched. See
+-- Note [Semantic diff] in "HaskellReviewer.Core.SemanticDiff".
+compareUnits :: SideSource -> SideSource -> Unit -> Unit -> Maybe Change
+compareUnits bs hs b h
+  | sameText && sameForm && (sameSettings || asWritten sb == asWritten sh) = Nothing
+  | sameForm
+      && instances
+      && asWritten sb /= asWritten sh
+      && asCompared sb == asCompared sh =
+      Nothing
+  | not sameForm || sb.head /= sh.head || sb.sigPragma /= sh.sigPragma =
+      Just (SignatureChanged docsAlso)
+  | sb.body /= sh.body || sb.bodyPragma /= sh.bodyPragma = Just (BodyChanged docsAlso)
+  | docsDiffer = Just DocsChanged
+  | otherwise = Just FormattingOnly
+  where
+    sameText = partTexts bs b == partTexts hs h
+    sameForm = formOf b.kind == formOf h.kind
+    sameSettings = bs.settings == hs.settings
+    instances = isInstance b.kind && isInstance h.kind
+    -- Lazy: when the text and form are the same (and the settings too),
+    -- no stream is built.
+    sb = streams bs b
+    sh = streams hs h
+    asWritten s = map (.token) s.allTokens
+    asCompared s = map (.renamed) s.allTokens
+    docsDiffer = sb.docs /= sh.docs
+    docsAlso = if docsDiffer then DocsChangedToo else DocsSame
+
+-- * Internal
+
+-- | The form, for instances.
+formOf :: UnitKind -> Maybe FormKey
+formOf = \case
+  InstanceUnit f -> Just f
+  _ -> Nothing
+
+-- | Written and standalone instances bind their own variables, so the
+-- head can be renamed. A deriving clause's are the type's: not renamed.
+renamesHead :: UnitKind -> Bool
+renamesHead = \case
+  InstanceUnit (ClauseForm _) -> False
+  InstanceUnit _ -> True
+  _ -> False
+
+isInstance :: UnitKind -> Bool
+isInstance = \case
+  InstanceUnit _ -> True
+  _ -> False
+
+-- | The class minus its methods' parts: context, fundeps, associated
+-- types, MINIMAL and the like. Each piece is cut down to its tokens, and
+-- a piece with none goes: the space between methods is no one's.
+classExtent :: SideSource -> ClassDecl -> Extent
+classExtent side c =
+  -- Never empty: the class starts with @class@ (or its docs), and no
+  -- method part starts before that. The fallback is for the types.
+  maybe c.info.extent mkExtent (NonEmpty.nonEmpty pieces)
+  where
+    cuts =
+      sortOn
+        start
+        [p.span | m <- c.methods, p <- NonEmpty.toList m.info.extent.parts]
+    pieces =
+      [ Part {span = s, role = p.role}
+      | p <- NonEmpty.toList c.info.extent.parts,
+        piece <- cutSpan cuts p.span,
+        Just s <- [toTokens piece]
+      ]
+    toTokens s = case tokensIn s side.parsed.tokens of
+      [] -> Nothing
+      t : ts ->
+        let lastEnd = end (last (t : ts)).span
+         in Just (between (start t.span) (min lastEnd (end s)))
+
+-- | What is left of a span after cutting out others (sorted by start).
+cutSpan :: [Span] -> Span -> [Span]
+cutSpan cuts s = [x | x <- go (start s) inside, start x < end x]
+  where
+    inside = [c | c <- cuts, start c < end s, end c > start s]
+    go from = \case
+      [] -> [between from (end s)]
+      c : cs -> between from (start c) : go (max from (end c)) cs
+
+start :: Span -> (Line, Col)
+start s = (s.startLine, s.startCol)
+
+end :: Span -> (Line, Col)
+end s = (s.endLine, s.endCol)
+
+between :: (Line, Col) -> (Line, Col) -> Span
+between (l1, c1) (l2, c2) =
+  Span {startLine = l1, startCol = c1, endLine = l2, endCol = c2}
+
+formKey :: SideSource -> InstanceForm -> FormKey
+formKey side = \case
+  ExplicitInstance _ -> WrittenForm
+  StandaloneDeriving s -> StandaloneForm (strategy alpha s)
+  -- A clause's variables are the type's: renaming them is no α.
+  DerivedInstance d -> ClauseForm (strategy id d.strategy)
+  where
+    alpha ts = map (rename (alphaMap ts)) ts
+    strategy renamed = \case
+      NoStrategy -> NoStrategyKey
+      StockStrategy -> StockKey
+      NewtypeStrategy -> NewtypeKey
+      AnyclassStrategy -> AnyclassKey
+      ViaStrategy s ->
+        let ts = [stream side t | t <- tokensIn s side.parsed.tokens, code t]
+         in ViaKey [t.text | t <- renamed ts]
+
+-- | Each part's text, in order.
+partTexts :: SideSource -> Unit -> [Text]
+partTexts side u = [sliceSpan side.lines p.span | p <- NonEmpty.toList u.extent.parts]
+
+-- | A token's class and text.
+data StreamToken = StreamToken
+  { kind :: TokenClass,
+    text :: Text
+  }
+  deriving (Eq)
+
+-- | A token as it is, and as compared: in an instance's head, with the
+-- variables renamed.
+data Renamed = Renamed
+  { token :: StreamToken,
+    renamed :: StreamToken
+  }
+
+-- | What two units compare by, after the text. Instance heads are
+-- renamed (see 'alphaMap'); all else is as written.
+data Streams = Streams
+  { -- | Head tokens, no comments or Haddock.
+    head :: [StreamToken],
+    -- | The @WARNING@ or @DEPRECATED@ pragma's tokens.
+    sigPragma :: [StreamToken],
+    -- | Body tokens, no comments or Haddock.
+    body :: [StreamToken],
+    -- | Other pragmas' tokens (@INLINE@, @SPECIALISE@, ...).
+    bodyPragma :: [StreamToken],
+    -- | Haddock tokens and the doc parts' texts.
+    docs :: [Text],
+    -- | Every token, comments too. Kind and text: an extension can make
+    -- a name a keyword (@forall@, @pattern@).
+    allTokens :: [Renamed]
+  }
+
+streams :: SideSource -> Unit -> Streams
+streams side u =
+  Streams
+    { head = [rename names (stream side t) | (HeadPart, t) <- toks, code t],
+      sigPragma = [stream side t | (PragmaPart, t) <- toks, code t, inWarning t],
+      body = [stream side t | (BodyPart, t) <- toks, code t],
+      bodyPragma =
+        [stream side t | (PragmaPart, t) <- toks, code t, not (inWarning t)],
+      docs =
+        [sliceSpan side.lines t.span | (_, t) <- toks, t.kind == Haddock]
+          <> [sliceSpan side.lines p.span | p <- parts, p.role == DocPart],
+      allTokens =
+        [ Renamed {token = stream side t, renamed = renameIn r t}
+        | (r, t) <- toks
+        ]
+    }
+  where
+    parts = NonEmpty.toList u.extent.parts
+    toks = [(p.role, t) | p <- parts, t <- tokensIn p.span tokens]
+    tokens :: Tokens
+    tokens = side.parsed.tokens
+    -- Instances: head tokens with the variables renamed.
+    names
+      | renamesHead u.kind = alphaMap [stream side t | (HeadPart, t) <- toks, code t]
+      | otherwise = Map.empty
+    renameIn r t
+      | r == HeadPart = rename names (stream side t)
+      | otherwise = stream side t
+    inWarning (t :: Token) = case u.warning of
+      Just w -> start t.span >= start w && start t.span < end w
+      Nothing -> False
+
+stream :: SideSource -> Token -> StreamToken
+stream side t = StreamToken {kind = t.kind, text = sliceSpan side.lines t.span}
+
+-- | Not a comment or Haddock.
+code :: Token -> Bool
+code t = t.kind `notElem` [Comment, Haddock]
+
+-- | New names for the variables of an instance line (the tokens before
+-- the first @where@): @v0@, @v1@... by first use, so
+-- @Show a => Show (T a)@ and @Show b => Show (T b)@ are equal (D-20,
+-- D-381). The rest of the head (associated instances, instance
+-- signatures) uses the same names; the body is as written. Value-level
+-- names in the head equal to a variable (a field of an associated data
+-- instance, a method in an instance signature) are renamed too: rare,
+-- and the same on both sides. The new
+-- names start with a NUL, so they can't clash with a real one.
+alphaMap :: [StreamToken] -> Map Text Text
+alphaMap = go Map.empty
+  where
+    go seen = \case
+      [] -> seen
+      t : ts
+        | t.kind == Keyword && t.text == "where" -> seen
+        | t.kind == VarId,
+          not (Map.member t.text seen) ->
+            go (Map.insert t.text ("\0v" <> Text.pack (show (Map.size seen))) seen) ts
+        | otherwise -> go seen ts
+
+-- | A variable's new name, if it has one.
+rename :: Map Text Text -> StreamToken -> StreamToken
+rename names t
+  | t.kind == VarId, Just n <- Map.lookup t.text names = t {text = n}
+  | otherwise = t
