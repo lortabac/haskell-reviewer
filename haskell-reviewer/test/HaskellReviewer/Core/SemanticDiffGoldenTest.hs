@@ -121,6 +121,7 @@ cases =
     "rename-other-kind",
     "rename-instance",
     "rename-string",
+    "rename-comment",
     "rename-operator",
     "rename-type-con",
     "rename-type-instances",

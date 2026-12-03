@@ -163,8 +163,9 @@ data NameMode
   = -- | As written.
     AsWritten
   | -- | For a renamed pair: each side's own name is one placeholder, in
-    -- code tokens, and as a whole word in strings, comments and docs.
-    -- The text step is skipped, since the texts differ.
+    -- code tokens, and as a whole word in comments and docs. String and
+    -- char literals stay as written. The text step is skipped, since
+    -- the texts differ.
     OwnNameAsPlaceholder
   deriving (Eq, Show)
 
@@ -361,10 +362,12 @@ streams mode side u =
       Nothing -> False
 
 -- | The own name as the placeholder: a token equal to it, or the name
--- as a whole word in a string or comment.
+-- as a whole word in a comment or Haddock. String and char literals
+-- (also quasiquote bodies) stay as written: changing one is a change.
 ownName :: Text -> StreamToken -> StreamToken
 ownName n t
-  | t.kind `elem` [StringLit, Comment, Haddock] = t {text = replaceOwnName n t.text}
+  | t.kind `elem` [Comment, Haddock] = t {text = replaceOwnName n t.text}
+  | t.kind `elem` [StringLit, CharLit] = t
   | t.text == n = t {text = selfName}
   | otherwise = t
 
@@ -423,8 +426,9 @@ similarityTokens side u =
       | Just x == declName u.id = OwnName
       | otherwise = Word x
 
--- | Put the placeholder for a name where it is a whole word of a text:
--- the characters next to it can't be part of a name of its kind
+-- | Put the placeholder for a name where it is a whole word of a text
+-- (a comment, Haddock or a doc part; never a string literal): the
+-- characters next to it can't be part of a name of its kind
 -- (letters, digits, @_@ and @'@ for a name; symbols for an operator,
 -- Unicode ones too). So @goal@ and @go'@ keep @go@, and @<+>>@ keeps
 -- @<+>@. Haddock's @'go'@ quotes are fine, and so is @end.go@. Two

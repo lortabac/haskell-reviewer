@@ -736,8 +736,11 @@ Flags:
   with the same name (an ambiguous move): flagged *moved* only, still
   "inferred" with the score. A renamed pair is classified with its own
   name replaced by a placeholder: the own name is normalised in code,
-  strings and comments (whole word; in Haddock also as `'name'`), so a
-  rename alone lands in "Moved or renamed only". A renamed type's
+  comments and Haddock (whole word; in Haddock also as `'name'`), so a
+  rename alone lands in "Moved or renamed only". String and char literals
+  (also quasiquote bodies) keep it as written: a string edit
+  (`"process: bad"` → `"handle: bad"`) is a body change, and in a
+  `WARNING` or `DEPRECATED` pragma's message a signature change. A renamed type's
   constructor with the type's own name (`data Foo = Foo …` →
   `data Bar = Bar …`) is part of the rename: like any rename of an
   exported name, it is an API change, and Affected covers its users.

@@ -1,5 +1,5 @@
 {"entries": [
-{"class":"moved-or-renamed","renamed":true,"inferred":"0.902 (37/41)","base":{"module":"A.hs","path":"A.hs","id":"val:process","kind":"value","parts":["head 3:1-3:24","body 4:1-5:74"]},"head":{"module":"A.hs","path":"A.hs","id":"val:handle","kind":"value","parts":["head 3:1-3:23","body 4:1-5:73"]}}
+{"class":"body","docsAlso":false,"renamed":true,"inferred":"0.902 (37/41)","base":{"module":"A.hs","path":"A.hs","id":"val:process","kind":"value","parts":["head 3:1-3:24","body 4:1-5:74"]},"head":{"module":"A.hs","path":"A.hs","id":"val:handle","kind":"value","parts":["head 3:1-3:23","body 4:1-5:73"]}}
 ],
 "notices": [
 ]}

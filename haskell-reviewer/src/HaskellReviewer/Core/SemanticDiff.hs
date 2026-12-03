@@ -371,7 +371,11 @@ sorted by their entry key, so the input order doesn't matter. Then:
    similarity pass of "HaskellReviewer.Core.DeclSimilarity". Over the
    cap: a RenamesSkipped notice. A pair with two ids compares with each
    own name as a placeholder: a code token equal to it, and the name as
-   a whole word in strings, comments and Haddock ('replaceOwnName').
+   a whole word in comments and Haddock ('replaceOwnName'). String and
+   char literals (also quasiquote bodies) stay as written: a message
+   that names the function and changes with it is a body change, and
+   in a WARNING or DEPRECATED pragma a signature change (human,
+   2026-12-03).
    It skips the text step, so it is never untouched: its 'compared' is
    always Just (formatting only at least). A local name spelled like
    the own name (a shadowing binding) becomes the placeholder too. A
