@@ -1,0 +1,5 @@
+{"entries": [
+{"class":"moved-or-renamed","moved":true,"base":{"module":"A.hs","path":"A.hs","id":"inst:Show:T","kind":"instance written","parts":["head 5:1-6:3","body 6:3-6:30"]},"head":{"module":"B.hs","path":"B.hs","id":"inst:Show:T","kind":"instance written","parts":["head 5:1-6:3","body 6:3-6:30"]}}
+],
+"notices": [
+]}

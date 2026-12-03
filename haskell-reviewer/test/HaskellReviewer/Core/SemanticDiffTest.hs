@@ -5,10 +5,15 @@ module HaskellReviewer.Core.SemanticDiffTest (tests) where
 import Control.Monad (forM_, unless)
 import Data.ByteString qualified as BS
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.Cpp (CppEnv (..), FlagSource (..), macroFlag)
+import HaskellReviewer.Core.DeclSimilarity
+  ( defaultRenameThreshold,
+    renameThreshold,
+  )
 import HaskellReviewer.Core.Decls (Extent (..), Part (..))
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
 import HaskellReviewer.Core.Names (renderDeclId)
@@ -25,12 +30,19 @@ import HaskellReviewer.Core.SemanticDiff
     DeclRef (..),
     DocsAlso (..),
     Entry (..),
+    EntryChange (..),
+    Link (..),
+    ModuleMove (..),
     ModulePair (..),
     ModuleSide (..),
+    Notice (..),
     PairSides (..),
     SideContent (..),
+    SkippedKind (..),
     UnitKind (..),
     forceChanges,
+    isMoved,
+    isRenamed,
     semanticDiff,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
@@ -60,6 +72,7 @@ import SemanticDiffSupport
     looseModule,
     mainLineChanged,
     moduleSide,
+    pairSides,
     renameVars,
     renderModule,
   )
@@ -82,18 +95,26 @@ tests =
       testCase "the class unit doesn't overlap its methods" classCut,
       testCase "shared keys, both untouched: no notice" sharedUntouched,
       testCase "shared keys, 2 on base, 1 on head: removed and a notice" sharedRemoved,
+      testCase "over the cap: no renames, a notice" overCap,
+      testCase "the threshold reaches the rename pass" thresholdUsed,
+      testCase "forceChanges forces moves, renames and notices" forcedMoves,
       testProperty "same module on both sides: nothing" propSame,
       testProperty "whitespace edits: formatting only" propWhitespace,
       testProperty "comment edits: formatting only" propComments,
       testProperty "other instance variables: nothing" propRename,
-      testProperty "the order of the modules doesn't matter" propOrder
+      testProperty "the order of the modules doesn't matter" propOrder,
+      testProperty "a value renamed: moved or renamed only" propRenameValue,
+      testProperty "a declaration moved: moved or renamed only" propMoveDecl,
+      testProperty "a whole module moved: one notice" propMoveModule
     ]
 
 -- * Helpers
 
 -- | One module, A.hs, on both sides.
 diffA :: Pair ModuleSide -> Changes
-diffA p = semanticDiff [ModulePair (looseModule "A.hs").id (BothSides p)]
+diffA p = semanticDiff t [ModulePair (looseModule "A.hs").id (BothSides p)]
+  where
+    t = defaultRenameThreshold
 
 -- | A.hs on both sides, each text with its settings.
 diffOne :: Pair (ParseSettings, Text) -> Changes
@@ -119,12 +140,16 @@ summary c = map one c.entries
     one = \case
       Added r -> ("added", renderDeclId r.id)
       Removed r -> ("removed", renderDeclId r.id)
-      Changed e -> (changeName e.change, renderDeclId e.head.id)
+      Changed e -> (changeName e.change <> flags e, renderDeclId e.head.id)
     changeName = \case
-      SignatureChanged d -> "signature" <> also d
-      BodyChanged d -> "body" <> also d
-      DocsChanged -> "docs"
-      FormattingOnly -> "formatting"
+      Compared (SignatureChanged d) -> "signature" <> also d
+      Compared (BodyChanged d) -> "body" <> also d
+      Compared DocsChanged -> "docs"
+      Compared FormattingOnly -> "formatting"
+      MovedOrRenamedOnly -> "moved-or-renamed"
+    flags e =
+      (if isMoved e then " moved" else "")
+        <> (if isRenamed e then " renamed" else "")
     also = \case
       DocsSame -> ""
       DocsChangedToo -> " +docs"
@@ -174,7 +199,8 @@ settingsOnly =
     t = Text.unlines ["{-# LANGUAGE CPP #-}", "module A where", "f :: Int", "f = 1"]
 
 notParsed :: Assertion
-notParsed = summary (semanticDiff [broken, fine]) @?= [("body", "val:f")]
+notParsed =
+  summary (semanticDiff defaultRenameThreshold [broken, fine]) @?= [("body", "val:f")]
   where
     aId = (looseModule "A.hs").id
     b = looseModule "B.hs"
@@ -226,7 +252,10 @@ classCut = do
   text <- Text.Encoding.decodeUtf8Lenient <$> BS.readFile (declsDir <> "classes.hs")
   r <- parseGuarded defaultParseSettings text
   let side = moduleSide aPath defaultParseSettings text r
-      added = semanticDiff [ModulePair (looseModule "A.hs").id (HeadOnly side)]
+      added =
+        semanticDiff
+          defaultRenameThreshold
+          [ModulePair (looseModule "A.hs").id (HeadOnly side)]
       refs = [x | Added x <- added.entries]
       spans k =
         [ (renderDeclId x.id, p.span)
@@ -271,6 +300,87 @@ sharedRemoved = do
       t = Text.unlines ["module A where", "data T = T", "instance M.ToSchema T"]
   summary c @?= [("removed", "inst:ToSchema:T")]
   length c.notices @?= 1
+
+overCap :: Assertion
+overCap = do
+  let names p n = [p <> Text.pack (show i) | i <- [0 .. n - 1 :: Int]]
+      decl x = x <> " = " <> x <> " + 1 :: Int"
+      text ns = Text.unlines ("module A where" : map decl ns)
+      c =
+        diffOne
+          Pair
+            { base = withText (text (names "f" 1000)),
+              head = withText (text (names "g" 1001))
+            }
+  length [() | Removed _ <- c.entries] @?= 1000
+  length [() | Added _ <- c.entries] @?= 1001
+  [(k.kind, k.count) | RenamesSkipped k <- c.notices]
+    @?= [(ValueUnit, Pair {base = 1000, head = 1001})]
+
+-- | The spike's rename-075 case. It scores 0.59 (23/39): under 0.8, over
+-- 0.5.
+rename075 :: Pair (ParseSettings, Text)
+rename075 =
+  Pair
+    { base = withText (body "process" "sum" "x" "even"),
+      head = withText (body "handle" "product" "y" "odd")
+    }
+  where
+    body n f v p =
+      Text.unlines
+        [ "module A where",
+          n <> " :: [Int] -> Int",
+          n
+            <> " xs = "
+            <> f
+            <> " (map (\\"
+            <> v
+            <> " -> "
+            <> v
+            <> " * 2 + 1) (filter "
+            <> p
+            <> " xs)) + length xs"
+        ]
+
+thresholdUsed :: Assertion
+thresholdUsed = do
+  summary (diffOne rename075) @?= [("added", "val:handle"), ("removed", "val:process")]
+  let low = fromMaybe (error "0.5") (renameThreshold 0.5)
+      c =
+        semanticDiff
+          low
+          [ModulePair (looseModule "A.hs").id (BothSides (fmap side rename075))]
+      side (s, t) = moduleSide aPath s t (parseSource s t)
+  summary c @?= [("body renamed", "val:handle")]
+  assertBool "inferred" (not (null [l | Changed e <- c.entries, Inferred l <- [e.link]]))
+
+forcedMoves :: Assertion
+forcedMoves = do
+  let helper = "helper x = x * 2 + 1\n"
+      a = "module A where\n"
+      b = "module B where\n"
+      c =
+        semanticDiff
+          defaultRenameThreshold
+          [ unitPair "A.hs" (Just (a <> helper)) (Just a),
+            unitPair "B.hs" (Just b) (Just (b <> helper)),
+            unitPair "M.hs" (Just "module M where\nf = 1\n") Nothing,
+            unitPair "N.hs" Nothing (Just "module N where\nf = 1\n")
+          ]
+  forceChanges c @?= ()
+  summary c @?= [("moved-or-renamed moved", "val:helper")]
+  [NonEmpty.length m.entries | ModuleMoved m <- c.notices] @?= [1]
+
+-- | A loose module with its text on each side, if it is there.
+unitPair :: Text -> Maybe Text -> Maybe Text -> ModulePair
+unitPair file b h =
+  ModulePair
+    { module_ = m.id,
+      sides = fromMaybe (error "no side") (pairSides (fmap side b) (fmap side h))
+    }
+  where
+    m = looseModule file
+    side t = moduleSide m.path defaultParseSettings t (parseSource defaultParseSettings t)
 
 -- * Properties
 
@@ -338,9 +448,9 @@ propOrder = property $ do
   oneSided <- forAll (Gen.element [1 .. n])
   pairs <- mapM (build oneSided) ms
   shuffled <- forAll (Gen.shuffle [0 .. n - 1])
-  let c = semanticDiff pairs
+  let c = semanticDiff defaultRenameThreshold pairs
   forceChanges c === ()
-  c === semanticDiff (map (pairs !!) shuffled)
+  c === semanticDiff defaultRenameThreshold (map (pairs !!) shuffled)
   where
     modulePair :: Int -> Gen (Int, GenModule, GenModule)
     modulePair i = do
@@ -357,3 +467,69 @@ propOrder = property $ do
             | even i = HeadOnly hs
             | otherwise = BaseOnly bs
       pure (ModulePair (looseModule file).id sides)
+
+-- | Parse the modules and diff them: each (file, base, head), a
+-- missing side as 'Nothing'.
+diffModules :: [(Text, Maybe Text, Maybe Text)] -> PropertyT IO Changes
+diffModules ms = semanticDiff defaultRenameThreshold <$> mapM one ms
+  where
+    one (file, b, h) = do
+      bs <- mapM (parsedGen file) b
+      hs <- mapM (parsedGen file) h
+      let sides = fromMaybe (error "no side") (pairSides bs hs)
+      pure (ModulePair (looseModule file).id sides)
+
+-- | A value long enough to pair (8 tokens or more), with a generated
+-- body.
+genValue :: Gen [Text]
+genValue = do
+  ops <- Gen.list (Range.linear 3 8) (Gen.element ["+", "*", "-"])
+  ns <- mapM (const (Gen.int (Range.linear 0 99))) ops
+  pure (concat [[o, Text.pack (show k)] | (o, k) <- zip ops ns])
+
+valueText :: Text -> [Text] -> Text
+valueText name rest =
+  Text.unlines
+    [ name <> " :: Int -> Int",
+      name <> " x = x " <> Text.unwords rest
+    ]
+
+propRenameValue :: Property
+propRenameValue = property $ do
+  rest <- forAll genValue
+  others <- forAll (genModule "A")
+  let text n = renderModule others <> valueText n rest
+  c <- diffModules [("A.hs", Just (text "oldName"), Just (text "newName"))]
+  summary c === [("moved-or-renamed renamed", "val:newName")]
+
+propMoveDecl :: Property
+propMoveDecl = property $ do
+  rest <- forAll genValue
+  name <- forAll (Gen.element ["f", "go", "helper"])
+  let v = valueText name rest
+  c <-
+    diffModules
+      [ ("A.hs", Just ("module A where\n" <> v), Just "module A where\n"),
+        ("B.hs", Just "module B where\n", Just ("module B where\n" <> v))
+      ]
+  summary c === [("moved-or-renamed moved", "val:" <> name)]
+  [() | Changed e <- c.entries, ByKey <- [e.link]] === [()]
+
+propMoveModule :: Property
+propMoveModule = property $ do
+  m <- forAll (genModule "Old")
+  let new = m {name = "New"}
+  c <-
+    diffModules
+      [ ("Old.hs", Just (renderModule m), Nothing),
+        ("New.hs", Nothing, Just (renderModule new))
+      ]
+  c.entries === []
+  [ (mm.base, mm.head, NonEmpty.length mm.entries)
+    | ModuleMoved mm <- c.notices
+    ]
+    === [ ( (looseModule "Old.hs").id,
+            (looseModule "New.hs").id,
+            length (concatMap (.ids) m.decls)
+          )
+        ]

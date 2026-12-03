@@ -1,16 +1,18 @@
 -- | The user config file, config.toml (SPEC §7). Pure: the caller reads
--- the file. Only the @[ui]@ table for now.
+-- the file. The @[ui]@ and @[diff]@ tables.
 module HaskellReviewer.Core.Config
   ( -- * Types
     Theme (..),
     SidebarView (..),
     DiffLayout (..),
     UiDefaults (..),
+    DiffDefaults (..),
     ParsedConfig (..),
     ConfigWarning (..),
 
     -- * Defaults
     builtinDefaults,
+    builtinDiffDefaults,
 
     -- * Parsing
     parseConfig,
@@ -39,6 +41,12 @@ import Data.Maybe (fromMaybe)
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.DeclSimilarity
+  ( RenameThreshold,
+    defaultRenameThreshold,
+    renameThreshold,
+    thresholdValue,
+  )
 import HaskellReviewer.Core.Span (Col (..), Line (..))
 import Numeric (showHex)
 import Toml.Semantics
@@ -53,8 +61,8 @@ import Toml.Syntax (Located (..), Position (..), parseRawToml)
 
 {- Note [Config file]
 
-D-199. config.toml is read once at start and never written. Today it
-has one table:
+D-199. config.toml is read once at start and never written. It has
+two tables:
 
   [ui]
   theme = "system"        # system, light or dark
@@ -65,7 +73,11 @@ has one table:
   diff-layout = "unified" # unified or split (side by side)
   sidebar-hidden = false  # hide the sidebar
 
-These are defaults: what the user picks in the page (ui.json) wins.
+  [diff]
+  rename-threshold = 0.8  # in (0, 1]; 1 may be written as an integer
+
+The [ui] keys are defaults: what the user picks in the page (ui.json)
+wins. [diff] is for the Changes view (SPEC §4.6.1, D-382).
 
 A bad file is never fatal. Each problem is a warning with line and
 column, and the program goes on:
@@ -121,9 +133,18 @@ data UiDefaults = UiDefaults
   }
   deriving (Eq, Show)
 
+-- | The @[diff]@ table.
+newtype DiffDefaults = DiffDefaults
+  { -- | How alike a removed and an added declaration must be to pair
+    -- as a rename. SPEC §4.6.1.
+    renameThreshold :: RenameThreshold
+  }
+  deriving (Eq, Show)
+
 -- | What a config file gives.
 data ParsedConfig = ParsedConfig
   { defaults :: !UiDefaults,
+    diff :: !DiffDefaults,
     -- | In file order.
     warnings :: ![ConfigWarning]
   }
@@ -150,12 +171,19 @@ builtinDefaults =
       sidebarHidden = False
     }
 
+-- | The @[diff]@ table with no config file.
+builtinDiffDefaults :: DiffDefaults
+builtinDiffDefaults = DiffDefaults {renameThreshold = defaultRenameThreshold}
+
 -- | The defaults from a config file, and its problems. See Note
 -- [Config file].
 parseConfig :: Text -> ParsedConfig
-parseConfig = uncurry ParsedConfig . walkToml builtinDefaults walk
+parseConfig text =
+  ParsedConfig {defaults = found.uiTable, diff = found.diffTable, warnings = ws}
   where
-    walk (MkTable top) = Map.foldlWithKey' topKey (builtinDefaults, []) top
+    (found, ws) = walkToml builtin walk text
+    builtin = Found {uiTable = builtinDefaults, diffTable = builtinDiffDefaults}
+    walk (MkTable top) = Map.foldlWithKey' topKey (builtin, []) top
 
 -- | A problem and where it is, before we fix the column.
 type Warn = (Position, Text)
@@ -242,18 +270,27 @@ diffLayoutFromName = \case
 
 -- * Internal
 
--- | The defaults so far, and the warnings, in no order.
-type Acc = (UiDefaults, [Warn])
+-- | Both tables. Own field names: @diff@ would clash with
+-- 'ParsedConfig' in record updates.
+data Found = Found
+  { uiTable :: UiDefaults,
+    diffTable :: DiffDefaults
+  }
+
+-- | The values so far, and the warnings, in no order.
+type Acc = (Found, [Warn])
 
 topKey :: Acc -> Text -> (Position, Value' Position) -> Acc
 topKey acc key (keyPos, value) = case (key, value) of
   ("ui", Table' _ (MkTable ui)) -> Map.foldlWithKey' uiKey acc ui
   ("ui", _) -> warn acc keyPos ("ui must be a table, got " <> typeName value)
+  ("diff", Table' _ (MkTable d)) -> Map.foldlWithKey' diffKey acc d
+  ("diff", _) -> warn acc keyPos ("diff must be a table, got " <> typeName value)
   (_, Table' _ _) -> warn acc keyPos ("unknown table [" <> key <> "]")
   _ -> warn acc keyPos ("unknown key " <> quoted key)
 
 uiKey :: Acc -> Text -> (Position, Value' Position) -> Acc
-uiKey acc@(d, ws) key (keyPos, value) = case key of
+uiKey acc@(found, ws) key (keyPos, value) = case key of
   "theme" -> enum themeFromName "system, light or dark" (\t -> d {theme = t})
   "sidebar" -> enum sidebarFromName "auto, modules or files" (\s -> d {sidebar = s})
   "exported-only" -> bool (\b -> d {exportedOnly = b})
@@ -266,20 +303,42 @@ uiKey acc@(d, ws) key (keyPos, value) = case key of
     Table' _ _ -> warn acc keyPos ("unknown table [ui." <> key <> "]")
     _ -> warn acc keyPos ("unknown key " <> quoted ("ui." <> key))
   where
+    d = found.uiTable
     enum :: (Text -> Maybe a) -> Text -> (a -> UiDefaults) -> Acc
     enum fromName expected set = case value of
       Text' pos t -> case fromName t of
-        Just x -> (set x, ws)
+        Just x -> (found {uiTable = set x}, ws)
         Nothing ->
           warn acc pos $
             "ui." <> key <> ": unknown value " <> quoted t <> ", expected " <> expected
       _ -> wrongType "a string"
     bool set = case value of
-      Bool' _ b -> (set b, ws)
+      Bool' _ b -> (found {uiTable = set b}, ws)
       _ -> wrongType "a boolean"
     wrongType expected =
       warn acc (valueAnn value) $
         "ui." <> key <> ": expected " <> expected <> ", got " <> typeName value
+
+diffKey :: Acc -> Text -> (Position, Value' Position) -> Acc
+diffKey acc@(found, ws) key (keyPos, value) = case key of
+  "rename-threshold" -> case value of
+    Double' pos x -> threshold pos x (Text.pack (show x))
+    Integer' pos n -> threshold pos (fromInteger n) (Text.pack (show n))
+    _ ->
+      warn acc (valueAnn value) $
+        "diff.rename-threshold: expected a number, got " <> typeName value
+  _ -> case value of
+    Table' _ _ -> warn acc keyPos ("unknown table [diff." <> key <> "]")
+    _ -> warn acc keyPos ("unknown key " <> quoted ("diff." <> key))
+  where
+    threshold pos x shown = case renameThreshold x of
+      Just t -> (found {diffTable = DiffDefaults {renameThreshold = t}}, ws)
+      Nothing ->
+        warn acc pos $
+          "diff.rename-threshold: "
+            <> shown
+            <> " is out of range, expected a number in (0, 1]; keeping "
+            <> Text.pack (show (thresholdValue defaultRenameThreshold))
 
 warn :: Acc -> Position -> Text -> Acc
 warn (d, ws) pos msg = (d, (pos, msg) : ws)

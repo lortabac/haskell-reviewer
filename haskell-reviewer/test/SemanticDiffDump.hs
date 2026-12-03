@@ -6,7 +6,10 @@ import Data.Aeson (Series, pairs, (.=))
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, pair)
 import Data.ByteString.Lazy qualified as LBS
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Ratio (denominator, numerator)
 import Data.Text (Text)
+import Data.Text qualified as Text
+import HaskellReviewer.Core.DeclSimilarity (Score, scoreValue)
 import HaskellReviewer.Core.Decls (Extent (..), Part (..), PartRole (..))
 import HaskellReviewer.Core.Modules (renderModuleId)
 import HaskellReviewer.Core.Names (renderDeclId)
@@ -18,14 +21,21 @@ import HaskellReviewer.Core.SemanticDiff
     DeclRef (..),
     DocsAlso (..),
     Entry (..),
+    EntryChange (..),
     FormKey (..),
+    Link (..),
+    ModuleMove (..),
     Notice (..),
     SharedKey (..),
+    SkippedKind (..),
     StrategyKey (..),
     UnitKind (..),
+    isMoved,
+    isRenamed,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (renderSpan)
+import Numeric (showFFloat)
 
 -- | The entries, then the notices.
 dumpChanges :: Changes -> LBS.ByteString
@@ -43,14 +53,41 @@ entry :: Entry -> LBS.ByteString
 entry = \case
   Added r -> obj ("class" .= ("added" :: Text) <> pair "head" (ref r))
   Removed r -> obj ("class" .= ("removed" :: Text) <> pair "base" (ref r))
-  Changed e ->
-    obj $
-      changeFields e.change
-        <> pair "base" (ref e.base)
-        <> pair "head" (ref e.head)
+  Changed e -> obj (changed e)
 
-changeFields :: Change -> Series
+-- | Moved, renamed and inferred only when set, so older dumps don't
+-- change.
+changed :: ChangedEntry -> Series
+changed e =
+  changeFields e.change
+    <> (if isMoved e then "moved" .= True else mempty)
+    <> (if isRenamed e then "renamed" .= True else mempty)
+    <> ( case e.link of
+           ByKey -> mempty
+           Inferred s -> "inferred" .= scoreText s
+       )
+    <> pair "base" (ref e.base)
+    <> pair "head" (ref e.head)
+
+-- | Like @0.906 (29/32)@.
+scoreText :: Score -> Text
+scoreText s =
+  Text.pack (showFFloat (Just 3) (fromRational r :: Double) "")
+    <> " ("
+    <> Text.pack (show (numerator r))
+    <> "/"
+    <> Text.pack (show (denominator r))
+    <> ")"
+  where
+    r = scoreValue s
+
+changeFields :: EntryChange -> Series
 changeFields = \case
+  Compared c -> compared c
+  MovedOrRenamedOnly -> "class" .= ("moved-or-renamed" :: Text)
+
+compared :: Change -> Series
+compared = \case
   SignatureChanged d -> "class" .= ("signature" :: Text) <> docsAlso d
   BodyChanged d -> "class" .= ("body" :: Text) <> docsAlso d
   DocsChanged -> "class" .= ("docs" :: Text)
@@ -103,13 +140,27 @@ roleText = \case
   DocPart -> "doc"
 
 notice :: Notice -> LBS.ByteString
-notice (SharedKeys k) =
-  obj $
-    "notice" .= ("shared-keys" :: Text)
-      <> "module" .= renderModuleId k.module_
-      <> "id" .= renderDeclId k.id
-      <> "base" .= k.count.base
-      <> "head" .= k.count.head
+notice = \case
+  SharedKeys k ->
+    obj $
+      "notice" .= ("shared-keys" :: Text)
+        <> "module" .= renderModuleId k.module_
+        <> "id" .= renderDeclId k.id
+        <> "base" .= k.count.base
+        <> "head" .= k.count.head
+  RenamesSkipped k ->
+    obj $
+      "notice" .= ("renames-skipped" :: Text)
+        <> "kind" .= kindText k.kind
+        <> "base" .= k.count.base
+        <> "head" .= k.count.head
+  -- The entries as ids: they are moved or renamed only, by definition.
+  ModuleMoved m ->
+    obj $
+      "notice" .= ("module-moved" :: Text)
+        <> "base" .= renderModuleId m.base
+        <> "head" .= renderModuleId m.head
+        <> "ids" .= [renderDeclId e.head.id | e <- NonEmpty.toList m.entries]
 
 obj :: Series -> LBS.ByteString
 obj = encodingToLazyByteString . pairs

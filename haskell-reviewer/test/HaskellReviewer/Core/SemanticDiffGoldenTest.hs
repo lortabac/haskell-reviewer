@@ -1,7 +1,9 @@
 -- | Golden tests for the semantic diff: each case is a dir in
 -- fixtures/semdiff with base.hs and head.hs (a missing one: the module
--- is on one side only), loaded as the loose module A.hs. The result is
--- dumped to changes.json next to them.
+-- is on one side only), loaded as the loose module A.hs. Or, for more
+-- modules, dirs base and head (a missing one: no module on that side):
+-- each X.hs in them is the loose module X.hs. The result is dumped to
+-- changes.json next to them.
 --
 -- Tests run from the package dir, so fixtures/semdiff is one level up.
 module HaskellReviewer.Core.SemanticDiffGoldenTest (tests) where
@@ -9,22 +11,25 @@ module HaskellReviewer.Core.SemanticDiffGoldenTest (tests) where
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (sort)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
+import HaskellReviewer.Core.DeclSimilarity (defaultRenameThreshold)
 import HaskellReviewer.Core.Parser (defaultParseSettings)
 import HaskellReviewer.Core.SemanticDiff
   ( ModulePair (..),
     ModuleSide,
-    PairSides (..),
     semanticDiff,
   )
-import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Effects.Parser (parseGuarded)
 import SemanticDiffDump (dumpChanges)
-import SemanticDiffSupport (Loose (..), looseModule, moduleSide)
+import SemanticDiffSupport (Loose (..), looseModule, moduleSide, pairSides)
 import System.Directory qualified as Dir
+import System.FilePath (takeExtension)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Golden (goldenVsString)
-import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (testCase, (@?=))
 
 tests :: TestTree
 tests =
@@ -94,6 +99,32 @@ cases =
     "removed",
     "module-added",
     "module-removed",
+    "module-only-added",
+    -- Moves and renames (the first nine from the spike).
+    "cross-module-move",
+    "move-sig",
+    "ambiguous-move",
+    "rename-09",
+    "rename-075",
+    "rename-short",
+    "rename-substring",
+    "rename-haddock",
+    "rename-haddock-body",
+    "module-moved",
+    "module-moved-edited",
+    "module-moved-split",
+    "move-instance",
+    "move-docs",
+    "move-and-rename",
+    "rename-short-differs",
+    "rename-tie",
+    "rename-other-kind",
+    "rename-instance",
+    "rename-string",
+    "rename-comment",
+    "rename-operator",
+    "rename-type-con",
+    "rename-type-instances",
     -- No entry: unchanged, or text outside every unit.
     "unchanged",
     "moved-in-file",
@@ -108,28 +139,50 @@ fixtureDir = "../fixtures/semdiff/"
 
 run :: FilePath -> IO LBS.ByteString
 run c = do
-  b <- side "base.hs"
-  h <- side "head.hs"
-  sides <- case (b, h) of
-    (Just x, Just y) -> pure (BothSides Pair {base = x, head = y})
-    (Just x, Nothing) -> pure (BaseOnly x)
-    (Nothing, Just y) -> pure (HeadOnly y)
-    (Nothing, Nothing) -> assertFailure ("no side in " <> c)
-  pure (dumpChanges (semanticDiff [ModulePair {module_ = a.id, sides = sides}]))
+  multiBase <- Dir.doesDirectoryExist (dir <> "/base")
+  multiHead <- Dir.doesDirectoryExist (dir <> "/head")
+  pairs <- if multiBase || multiHead then modules else oneModule
+  pure (dumpChanges (semanticDiff defaultRenameThreshold pairs))
   where
-    a = looseModule "A.hs"
-    side :: FilePath -> IO (Maybe ModuleSide)
-    side f = do
-      let file = fixtureDir <> c <> "/" <> f
+    dir = fixtureDir <> c
+    -- base.hs and head.hs: the module A.hs.
+    oneModule = do
+      b <- side "A.hs" (dir <> "/base.hs")
+      h <- side "A.hs" (dir <> "/head.hs")
+      pure [pairOf "A.hs" b h]
+    -- base/X.hs and head/X.hs: the module X.hs.
+    modules = do
+      bs <- hsFiles (dir <> "/base")
+      hs <- hsFiles (dir <> "/head")
+      mapM
+        ( \f -> do
+            b <- side f (dir <> "/base/" <> f)
+            h <- side f (dir <> "/head/" <> f)
+            pure (pairOf f b h)
+        )
+        (Map.keys (Map.fromList [(f, ()) | f <- bs <> hs]))
+    hsFiles d = do
+      there <- Dir.doesDirectoryExist d
+      if there
+        then filter (\f -> takeExtension f == ".hs") <$> Dir.listDirectory d
+        else pure []
+    pairOf f b h =
+      ModulePair
+        { module_ = (looseModule (Text.pack f)).id,
+          sides = fromMaybe (error ("no side in " <> c)) (pairSides b h)
+        }
+    side :: FilePath -> FilePath -> IO (Maybe ModuleSide)
+    side f file = do
       there <- Dir.doesFileExist file
       if there
         then do
           text <- Text.Encoding.decodeUtf8Lenient <$> BS.readFile file
-          Just . moduleSide a.path defaultParseSettings text
+          Just . moduleSide (looseModule (Text.pack f)).path defaultParseSettings text
             <$> parseGuarded defaultParseSettings text
         else pure Nothing
 
--- | Fail if a dir has no case, or holds something else.
+-- | Fail if a dir has no case, or holds something else. A case has
+-- base.hs and head.hs, or the dirs base and head, never both.
 noStale :: IO ()
 noStale = do
   dirs <- Dir.listDirectory fixtureDir
@@ -138,5 +191,9 @@ noStale = do
   where
     files d = do
       fs <- Dir.listDirectory (fixtureDir <> d)
-      let extra = [f | f <- fs, f `notElem` ["base.hs", "head.hs", "changes.json"]]
+      let multi = any (`elem` ["base", "head"]) fs
+          allowed
+            | multi = ["base", "head", "changes.json"]
+            | otherwise = ["base.hs", "head.hs", "changes.json"]
+          extra = [f | f <- fs, f `notElem` allowed]
       (d, extra) @?= (d, [])

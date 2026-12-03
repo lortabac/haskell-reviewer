@@ -16,16 +16,23 @@ module HaskellReviewer.Core.SemanticDiff.Units
     -- * Comparing
     Change (..),
     DocsAlso (..),
+    NameMode (..),
     compareUnits,
+
+    -- * Renames
+    similarityTokens,
+    replaceOwnName,
   )
 where
 
+import Data.Char (isAlpha, isAlphaNum, isAscii, isPunctuation, isSymbol, isUpper)
 import Data.List (sortOn)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.DeclSimilarity (SimToken (..))
 import HaskellReviewer.Core.Decls
   ( ClassDecl (..),
     Decl (..),
@@ -46,7 +53,7 @@ import HaskellReviewer.Core.Decls
     mkExtent,
   )
 import HaskellReviewer.Core.ModuleModel (ParsedModule (..))
-import HaskellReviewer.Core.Names (DeclId)
+import HaskellReviewer.Core.Names (DeclId, declName)
 import HaskellReviewer.Core.Parser (ParseSettings)
 import HaskellReviewer.Core.SourceText (SourceLines, sliceSpan)
 import HaskellReviewer.Core.Span (Col, Line, Span (..))
@@ -151,11 +158,26 @@ data Change
 data DocsAlso = DocsSame | DocsChangedToo
   deriving (Eq, Show)
 
+-- | How names compare.
+data NameMode
+  = -- | As written.
+    AsWritten
+  | -- | For a renamed pair: each side's own name is one placeholder, in
+    -- code tokens, and as a whole word in comments and docs. String and
+    -- char literals stay as written. The text step is skipped, since
+    -- the texts differ.
+    OwnNameAsPlaceholder
+  deriving (Eq, Show)
+
 -- | Compare a base unit with a head unit. 'Nothing': untouched. See
 -- Note [Semantic diff] in "HaskellReviewer.Core.SemanticDiff".
-compareUnits :: SideSource -> SideSource -> Unit -> Unit -> Maybe Change
-compareUnits bs hs b h
-  | sameText && sameForm && (sameSettings || asWritten sb == asWritten sh) = Nothing
+compareUnits :: NameMode -> SideSource -> SideSource -> Unit -> Unit -> Maybe Change
+compareUnits mode bs hs b h
+  | mode == AsWritten
+      && sameText
+      && sameForm
+      && (sameSettings || asWritten sb == asWritten sh) =
+      Nothing
   | sameForm
       && instances
       && asWritten sb /= asWritten sh
@@ -173,8 +195,8 @@ compareUnits bs hs b h
     instances = isInstance b.kind && isInstance h.kind
     -- Lazy: when the text and form are the same (and the settings too),
     -- no stream is built.
-    sb = streams bs b
-    sh = streams hs h
+    sb = streams mode bs b
+    sh = streams mode hs h
     asWritten s = map (.token) s.allTokens
     asCompared s = map (.renamed) s.allTokens
     docsDiffer = sb.docs /= sh.docs
@@ -259,7 +281,7 @@ formKey side = \case
       NewtypeStrategy -> NewtypeKey
       AnyclassStrategy -> AnyclassKey
       ViaStrategy s ->
-        let ts = [stream side t | t <- tokensIn s side.parsed.tokens, code t]
+        let ts = [plainStream side t | t <- tokensIn s side.parsed.tokens, code t]
          in ViaKey [t.text | t <- renamed ts]
 
 -- | Each part's text, in order.
@@ -298,8 +320,8 @@ data Streams = Streams
     allTokens :: [Renamed]
   }
 
-streams :: SideSource -> Unit -> Streams
-streams side u =
+streams :: NameMode -> SideSource -> Unit -> Streams
+streams mode side u =
   Streams
     { head = [rename names (stream side t) | (HeadPart, t) <- toks, code t],
       sigPragma = [stream side t | (PragmaPart, t) <- toks, code t, inWarning t],
@@ -307,8 +329,11 @@ streams side u =
       bodyPragma =
         [stream side t | (PragmaPart, t) <- toks, code t, not (inWarning t)],
       docs =
-        [sliceSpan side.lines t.span | (_, t) <- toks, t.kind == Haddock]
-          <> [sliceSpan side.lines p.span | p <- parts, p.role == DocPart],
+        map
+          ownInText
+          ( [sliceSpan side.lines t.span | (_, t) <- toks, t.kind == Haddock]
+              <> [sliceSpan side.lines p.span | p <- parts, p.role == DocPart]
+          ),
       allTokens =
         [ Renamed {token = stream side t, renamed = renameIn r t}
         | (r, t) <- toks
@@ -319,6 +344,12 @@ streams side u =
     toks = [(p.role, t) | p <- parts, t <- tokensIn p.span tokens]
     tokens :: Tokens
     tokens = side.parsed.tokens
+    stream = case (mode, declName u.id) of
+      (OwnNameAsPlaceholder, Just n) -> \s t -> ownName n (plainStream s t)
+      _ -> plainStream
+    ownInText = case (mode, declName u.id) of
+      (OwnNameAsPlaceholder, Just n) -> replaceOwnName n
+      _ -> id
     -- Instances: head tokens with the variables renamed.
     names
       | renamesHead u.kind = alphaMap [stream side t | (HeadPart, t) <- toks, code t]
@@ -330,8 +361,18 @@ streams side u =
       Just w -> start t.span >= start w && start t.span < end w
       Nothing -> False
 
-stream :: SideSource -> Token -> StreamToken
-stream side t = StreamToken {kind = t.kind, text = sliceSpan side.lines t.span}
+-- | The own name as the placeholder: a token equal to it, or the name
+-- as a whole word in a comment or Haddock. String and char literals
+-- (also quasiquote bodies) stay as written: changing one is a change.
+ownName :: Text -> StreamToken -> StreamToken
+ownName n t
+  | t.kind `elem` [Comment, Haddock] = t {text = replaceOwnName n t.text}
+  | t.kind `elem` [StringLit, CharLit] = t
+  | t.text == n = t {text = selfName}
+  | otherwise = t
+
+plainStream :: SideSource -> Token -> StreamToken
+plainStream side t = StreamToken {kind = t.kind, text = sliceSpan side.lines t.span}
 
 -- | Not a comment or Haddock.
 code :: Token -> Bool
@@ -363,3 +404,110 @@ rename :: Map Text Text -> StreamToken -> StreamToken
 rename names t
   | t.kind == VarId, Just n <- Map.lookup t.text names = t {text = n}
   | otherwise = t
+
+-- * Renames
+
+-- | The placeholder for the own name. Starts with a NUL, so it can't
+-- clash with a real name.
+selfName :: Text
+selfName = "\0self"
+
+-- | The tokens the similarity pass compares (SPEC §4.6.1): the extent's
+-- tokens, no comments or Haddock, the own name as 'OwnName'.
+similarityTokens :: SideSource -> Unit -> [SimToken]
+similarityTokens side u =
+  [ simToken (sliceSpan side.lines t.span)
+  | p <- NonEmpty.toList u.extent.parts,
+    t <- tokensIn p.span side.parsed.tokens,
+    code t
+  ]
+  where
+    simToken x
+      | Just x == declName u.id = OwnName
+      | otherwise = Word x
+
+-- | Put the placeholder for a name where it is a whole word of a text
+-- (a comment, Haddock or a doc part; never a string literal): the
+-- characters next to it can't be part of a name of its kind
+-- (letters, digits, @_@ and @'@ for a name; symbols for an operator,
+-- Unicode ones too). So @goal@ and @go'@ keep @go@, and @<+>>@ keeps
+-- @<+>@. Haddock's @'go'@ quotes are fine, and so is @end.go@. Two
+-- special cases for qualified names: @M.go@ (a dot after a word that
+-- starts upper case) is another module's @go@, and @Foo.lookup@ (a dot
+-- and a name after it) uses @Foo@ as a module, not the type: both stay.
+-- Known limit: @go's@ stays too, since @'@ can be part of a name.
+-- Linear in the text: one walk with 'Text.breakOn'.
+replaceOwnName :: Text -> Text -> Text
+replaceOwnName n t
+  | Text.null n = t
+  | otherwise = Text.concat (go noContext t)
+  where
+    len = Text.length n
+    go ctx rest = case Text.breakOn n rest of
+      (pre, match)
+        | Text.null match -> [rest]
+        | otherwise ->
+            let before = feed ctx pre
+                after = Text.drop len match
+                new = if wholeWord before after then selfName else n
+             in pre : new : go (feed before n) after
+    wholeWord ctx after =
+      let -- Haddock's quote: a @'@ that doesn't end a name.
+          quoted = ctx.last == Just '\'' && not (maybe False nameChar ctx.beforeLast)
+          okBefore =
+            quoted || (not (qualifiedBy ctx) && not (maybe False nameChar ctx.last))
+          okAfter = case Text.unpack (Text.take 2 after) of
+            '\'' : _ | quoted -> True
+            '.' : c : _ | not symbolic && (isAlpha c || c == '_') -> False
+            c : _ -> not (nameChar c)
+            [] -> True
+       in okBefore && okAfter
+    -- Right after a dot that follows a word starting upper case.
+    qualifiedBy ctx =
+      not symbolic && ctx.last == Just '.' && maybe False isUpper ctx.qualifier
+    symbolic = maybe False (\(c, _) -> not (isAlphaNum c || c == '_')) (Text.uncons n)
+    nameChar c
+      | symbolic = operatorChar c
+      | otherwise = wordChar c
+
+-- | What 'replaceOwnName' needs to know of the text before a match.
+data Context = Context
+  { last :: Maybe Char,
+    beforeLast :: Maybe Char,
+    -- | The first character of the word the text ends with.
+    word :: Maybe Char,
+    -- | If the text ends with a dot: the first character of the word
+    -- before it.
+    qualifier :: Maybe Char
+  }
+
+noContext :: Context
+noContext =
+  Context {last = Nothing, beforeLast = Nothing, word = Nothing, qualifier = Nothing}
+
+-- | The context after some more text.
+feed :: Context -> Text -> Context
+feed = Text.foldl' step
+  where
+    step ctx c =
+      Context
+        { last = Just c,
+          beforeLast = ctx.last,
+          word = wordStart ctx c,
+          qualifier = if c == '.' then ctx.word else Nothing
+        }
+    wordStart ctx c
+      | not (wordChar c) = Nothing
+      | maybe False wordChar ctx.last = ctx.word
+      | otherwise = Just c
+
+-- | Part of a name: letters, digits, @_@ and @'@.
+wordChar :: Char -> Bool
+wordChar c = isAlphaNum c || c == '_' || c == '\''
+
+-- | Part of an operator, as GHC's lexer says: ASCII symbols, and
+-- Unicode symbols and punctuation.
+operatorChar :: Char -> Bool
+operatorChar c
+  | isAscii c = c `elem` ("!#$%&*+./<=>?@\\^|-~:" :: String)
+  | otherwise = isSymbol c || isPunctuation c

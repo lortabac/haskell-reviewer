@@ -24,7 +24,7 @@ implementation, except where a finding says so.
   has gaps); B-1, B-4, I-7 and I-8 got a "Re-check" note. N-6 was only
   re-run on identical sides.
 
-Totals: **4 bugs, 6 spec inconsistencies, 6 nits.**
+Totals: **5 bugs (B-5 found later, in M4), 6 spec inconsistencies, 6 nits.**
 
 ## How to reproduce
 
@@ -241,6 +241,31 @@ the re-check note).
   so the file is clean. The repro now gives `files: []` and `status:
   "unchanged"`. With CRLF in the blob the readings still differ: dirty,
   as `git status` says.
+
+## B-5. Resolve property: an exact answer changes once all modules are ready
+
+**Harm: a link or reference can point to one declaration while modules
+load, then to another one.** Not found by the QA pass above: the 9.12 test
+loop hit it during M4/T02 (2026-12-03). It reproduces on master, so it
+predates M4.
+
+- test: `ResolveTest.hs:1119`, "exact stays exact once modules are ready"
+  (Hedgehog). It says an `Exact` answer given while some modules are
+  pending stays the same once all are ready.
+- repro (any GHC, from `haskell-reviewer/`):
+
+  ```sh
+  TASTY_NO_CREATE=true $TEST_BIN -p '/exact stays exact once modules are ready/' \
+    --hedgehog-replay '64:c2Ba10CbAcBeK5lBdEd3 Seed 3111897838184912406 6264038605346730155'
+  ```
+
+- observed: while one module is pending, a name resolves `Exact` to
+  `con:T0` in M2. Once all modules are ready it resolves `Exact` to
+  `type:T0` in M0. Fails every time with this seed; random runs pass
+  (5 × 1000 clean).
+- expected: the same exact answer, or no exact answer while pending.
+- Not known yet: a real bug in Resolve (an exact answer given too early),
+  or a gap in the property's generator. No fix yet.
 
 ---
 

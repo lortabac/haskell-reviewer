@@ -11,7 +11,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.Config
-  ( ParsedConfig (..),
+  ( DiffDefaults (..),
+    ParsedConfig (..),
     UiDefaults (..),
     diffLayoutName,
     parseConfig,
@@ -19,6 +20,7 @@ import HaskellReviewer.Core.Config
     sidebarName,
     themeName,
   )
+import HaskellReviewer.Core.DeclSimilarity (thresholdValue)
 import System.Directory qualified as Dir
 import System.FilePath (dropExtension, takeExtension)
 import Test.Tasty (TestTree, testGroup)
@@ -41,6 +43,13 @@ cases =
     "bom",
     "comments-only",
     "control-chars",
+    "diff-integer-one",
+    "diff-not-table",
+    "diff-out-of-range",
+    "diff-unknown-key",
+    "diff-valid",
+    "diff-wrong-type",
+    "diff-zero",
     "dotted-keys",
     "duplicate-key",
     "duplicate-table",
@@ -64,6 +73,7 @@ dump f = do
   bytes <- BS.readFile f
   let parsed = parseConfig (Text.Encoding.decodeUtf8 bytes)
       d = parsed.defaults
+      threshold = Text.pack (show (thresholdValue parsed.diff.renameThreshold))
   pure . LBS.fromStrict . Text.Encoding.encodeUtf8 . Text.unlines $
     [ "theme: " <> themeName d.theme,
       "exported-only: " <> bool d.exportedOnly,
@@ -72,6 +82,7 @@ dump f = do
       "changed-only: " <> bool d.changedOnly,
       "diff-layout: " <> diffLayoutName d.diffLayout,
       "sidebar-hidden: " <> bool d.sidebarHidden,
+      "rename-threshold: " <> threshold,
       "== warnings"
     ]
       <> map (renderConfigWarning "config.toml") parsed.warnings

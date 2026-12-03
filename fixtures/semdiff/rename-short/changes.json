@@ -1,0 +1,5 @@
+{"entries": [
+{"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"val:foo","kind":"value","parts":["body 2:1-2:8"]},"head":{"module":"A.hs","path":"A.hs","id":"val:bar","kind":"value","parts":["body 2:1-2:8"]}}
+],
+"notices": [
+]}

@@ -32,6 +32,7 @@ import HaskellReviewer.Core.CommitFilesTest qualified
 import HaskellReviewer.Core.ConfigGoldenTest qualified
 import HaskellReviewer.Core.CppGoldenTest qualified
 import HaskellReviewer.Core.CppTest qualified
+import HaskellReviewer.Core.DeclSimilarityTest qualified
 import HaskellReviewer.Core.DeclsGoldenTest qualified
 import HaskellReviewer.Core.DeclsTest qualified
 import HaskellReviewer.Core.DiffTargetTest qualified
@@ -209,6 +210,8 @@ main = do
         HaskellReviewer.Core.CabalFileTest.tests,
         HaskellReviewer.Core.ChangedTest.tests,
         HaskellReviewer.Core.CodeColourTest.tests,
+        HaskellReviewer.Core.DeclSimilarityTest.tests,
+        HaskellReviewer.Core.DeclSimilarityTest.linearTests,
         -- toml-parser's and aeson's shared values, built before the
         -- tests use them in parallel (Q-RTS-BLACKHOLE).
         withResource (warmUpConfig >> warmUpPrefs >> warmUpLangs) (const (pure ())) $ \_ ->

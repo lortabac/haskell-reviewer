@@ -1,0 +1,6 @@
+{"entries": [
+{"class":"added","head":{"module":"A.hs","path":"A.hs","id":"inst:Show:Bar","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:58"]}},
+{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"inst:Show:Foo","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:58"]}}
+],
+"notices": [
+]}

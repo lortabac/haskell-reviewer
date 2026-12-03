@@ -5,6 +5,7 @@ single-key-shortcuts: true
 changed-only: false
 diff-layout: unified
 sidebar-hidden: false
+rename-threshold: 0.8
 == warnings
 config.toml:2:9: ui.theme: expected a string, got an integer
 config.toml:3:17: ui.exported-only: expected a boolean, got a string
