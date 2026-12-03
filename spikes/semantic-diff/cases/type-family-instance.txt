@@ -1,0 +1,10 @@
+== base A.hs
+{-# LANGUAGE TypeFamilies #-}
+module A where
+type family G a
+type instance G Int = Bool
+== head A.hs
+{-# LANGUAGE TypeFamilies #-}
+module A where
+type family G a
+type instance G Int = Char

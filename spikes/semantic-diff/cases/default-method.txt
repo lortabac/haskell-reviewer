@@ -1,0 +1,10 @@
+== base A.hs
+module A where
+class C a where
+  c :: a -> Int
+  c _ = 1
+== head A.hs
+module A where
+class C a where
+  c :: a -> Int
+  c _ = 2

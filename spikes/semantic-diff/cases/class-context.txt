@@ -1,0 +1,8 @@
+== base A.hs
+module A where
+class C a where
+  c :: a -> Int
+== head A.hs
+module A where
+class Eq a => C a where
+  c :: a -> Int

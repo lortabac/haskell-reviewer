@@ -1,0 +1,6 @@
+== base A.hs
+module A where
+data T = T Int deriving (Eq)
+== head A.hs
+module A where
+data T = T Int deriving (Eq, Show)

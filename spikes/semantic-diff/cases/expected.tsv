@@ -1,0 +1,62 @@
+# case	decl	class	flags (comma list; empty = none). class none = no entry.
+whitespace	val:f	formatting	
+comment	val:f	formatting	
+haddock	val:f	docs	
+haddock-reflow	val:f	docs	
+sig	val:f	signature	
+body	val:f	body	
+sig-docs	val:f	signature	docs-also
+body-docs	val:f	body	docs-also
+fixity	val:+++	signature	
+inline	val:f	body	
+warning	val:f	signature	
+record-field	type:R	signature	
+gadt-con	type:E	signature	
+deriving-added	type:T	signature	
+deriving-added	inst:Show:T	added	
+strategy	type:N	signature	
+strategy	inst:Eq:N	signature	
+clause-standalone	type:T	signature	
+clause-standalone	inst:Show:T	signature	
+clause-standalone-unlisted	type:P	signature	
+clause-standalone-unlisted	inst:MyClass:P a b	signature	
+alpha-head	inst:Show:T a	none	
+inst-context	inst:Show:T a	signature	
+mptc	inst:C:Int Bool	body	
+class-method-sig	val:c	signature	
+class-method-sig	class:C	none	
+class-context	class:C	signature	
+minimal	class:C	signature	
+default-method	val:c	body	
+default-method	class:C	none	
+assoc-default	class:C	signature	
+assoc-instance	inst:C:Int	signature	
+assoc-instance-only	inst:C:Int	signature	
+type-family-instance	inst:G:Int	signature	
+data-instance	inst:D:Int	signature	
+pattern-synonym	pat:Zero	body	
+shared-sig	val:f	signature	
+shared-sig	val:g	signature	
+cpp-excluded	other:outside-units-no-token	other	
+cpp-excluded-in-extent	type:T	formatting	
+splice	other:splice	other	
+splice	val:f	none	
+parse-error	other:not-parsed:head	other	
+moved-in-file	val:f	none	
+moved-in-file	val:g	none	
+two-on-one-line	val:g	body	
+two-on-one-line	val:f	none	
+trailing-comment	other:other	other	
+trailing-comment	val:f	none	
+cross-module-move	val:helper	moved-or-renamed-only	moved
+move-sig	val:helper	signature	moved
+ambiguous-move	val:helper	removed	
+ambiguous-move	val:helper	moved-or-renamed-only	moved
+rename-09	val:process -> val:handle	body	renamed
+rename-075	val:process	removed	
+rename-075	val:handle	added	
+rename-short	val:foo -> val:bar	moved-or-renamed-only	renamed
+type-con-same-name	type:T	signature	
+rename-substring	val:go -> val:run	moved-or-renamed-only	renamed
+rename-haddock	val:process -> val:handle	moved-or-renamed-only	renamed
+rename-haddock-body	val:process -> val:handle	body	renamed

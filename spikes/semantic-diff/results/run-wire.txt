@@ -1,0 +1,127 @@
+project: wire-server  range: 3f7f621992b9d73057d090307e640c4132c1e740..7568f595e42ece6f0791682336014853a9dfcac4
+load warm-up: 59.6 ms
+load list: 154.5 ms
+load project+changed: 549.7 ms
+load index-both-sides: 1920.4 ms
+load pairing: 13.1 ms
+indexed: head 1972 slots, 1961 parsed; base 1941 slots, 1930 parsed
+changed modules: head 711, base 680, union 726
+slicing (units and streams of changed modules): min 787.9 ms, median 866.5 ms
+match+classify (t=0.8, renames included): min 96.8 ms, median 97.2 ms
+== counts per class
+  added	608
+  body	259
+  docs	3
+  formatting	3
+  moved-or-renamed-only	58
+  removed	31
+  signature	195
+== counts per class and kind
+  added/faminst	1
+  added/instance	215
+  added/type	56
+  added/value	336
+  body/instance	23
+  body/value	236
+  docs/type	1
+  docs/value	2
+  formatting/value	3
+  moved-or-renamed-only/instance	23
+  moved-or-renamed-only/type	12
+  moved-or-renamed-only/value	23
+  removed/instance	6
+  removed/type	2
+  removed/value	23
+  signature/class	1
+  signature/instance	6
+  signature/type	69
+  signature/value	119
+== flags
+  moved	90
+  renamed	6
+  docs-also	29
+  moved+signature	23
+  renamed short (identical, < 8 tokens)	0
+  renamed cross-module	4
+== reason bits
+  body	342
+  comments	62
+  docs	32
+  fmt	1
+  form	3
+  head	194
+  sig-pragma	1
+  formatting with cpp-excluded-only	0
+  docs entries that are only a reflow (same words)	0
+== other changes (per module and area)
+  export-list	26
+  file-pragmas	47
+  imports	110
+  other	8
+  settings-only	409
+  file-added	27
+  file-modified	88
+  file-removed	50
+== data checks
+  text-only module sides	4
+    text only: base extended:test:extended-tests:Main (same text on both sides: True)
+    text only: head extended:test:extended-tests:Main (same text on both sides: True)
+    text only: base saml2-web-sso:test:saml2-web-sso-tests:Main (same text on both sides: True)
+    text only: head saml2-web-sso:test:saml2-web-sso-tests:Main (same text on both sides: True)
+  duplicate ids (per module side)	1107
+  duplicate ids by kind: [("inst",1107)]
+  duplicate ids by class (summed over both sides): [("Generic",72),("ToSchema",1035)]
+  modules with duplicate ids: 116
+    head hscim:lib:Web.Scim.Schema.User.Entitlement inst:ToSchema:Entitlement
+    head hscim:lib:Web.Scim.Schema.User.Role inst:ToSchema:Role
+    base saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:IdPConfig a
+    base saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:IdPId
+    base saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:IdPMetadata
+    base saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:Issuer
+    head saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:IdPConfig a
+    head saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:IdPId
+    head saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:IdPMetadata
+    head saml2-web-sso:lib:SAML2.WebSSO.Types inst:ToSchema:Issuer
+    base stern:lib:Stern.API.Routes inst:ToSchema:UserConnectionGroups
+    head stern:lib:Stern.API.Routes inst:ToSchema:UserConnectionGroups
+    base wire-api:lib:Wire.API.Push.V2.Token inst:Generic:AddTokenError
+    head wire-api:lib:Wire.API.Push.V2.Token inst:Generic:AddTokenError
+    base wire-api:lib:Wire.API.Routes.Public.Brig inst:Generic:ActivationRespWithStatus
+  module pairs with other parse settings	486
+  settings-only module pairs (same text)	409 (no entry: 409; units compared by tokens: 10000, units with other tokens: 0)
+  modules moved unchanged	5 [("brig:lib:Brig.Effects.SFT","wire-subsystems:lib:Wire.SFT",13),("spar:lib:Spar.Sem.ScimExternalIdStore","wire-subsystems:lib:Wire.ScimExternalIdStore",2),("spar:lib:Spar.Sem.ScimExternalIdStore.Mem","wire-subsystems:lib:Wire.ScimExternalIdStore.Mem",1),("spar:lib:Spar.Sem.VerdictFormatStore","wire-subsystems:lib:Wire.VerdictFormatStore",1),("spar:lib:Spar.Sem.VerdictFormatStore.Mem","wire-subsystems:lib:Wire.VerdictFormatStore.Mem",1)]
+  clause<->standalone misses (same class, add+remove, one module)	0
+  signature changes on unexported decls	66 of 195
+  same file in several components (head)	0
+== rename pass
+  t=0.7 R=32 A=399 RxA(same kind)=10402 capHit=[] afterPrefilter=2461 sharing>=1 bigram=2419 pairs=7 time min 21.5 ms, median 21.6 ms
+    renamed entries 6, cross-module 4, short 0, by kind [("value",6)]
+  t=0.8 R=32 A=399 RxA(same kind)=10402 capHit=[] afterPrefilter=1581 sharing>=1 bigram=1546 pairs=7 time min 20.2 ms, median 20.5 ms
+    renamed entries 6, cross-module 4, short 0, by kind [("value",6)]
+  t=0.9 R=32 A=399 RxA(same kind)=10402 capHit=[] afterPrefilter=766 sharing>=1 bigram=743 pairs=4 time min 18.7 ms, median 18.9 ms
+    renamed entries 4, cross-module 3, short 0, by kind [("value",4)]
+== G2 vs line rule (matched units of module pairs parsed on both sides)
+  matched units: 17396
+  g2 yes, line yes: 426
+  g2 yes, line no:  0
+  g2 no,  line yes: 12
+  g2 no,  line no:  16958
+  cause moved-in-file	7
+  cause shared-line	5
+  line rule time (lineDiff + mapping): min 78.8 ms, median 79.2 ms
+  lineDiff alone on the changed module pairs (avoided by G2): min 52.2 ms, median 55.0 ms
+picked entries rendered: 9 of 9, other blocks 1
+== Affected (batched scan)
+  sig-changed ids (head): targets 195, candidates 421, resolved 421, matches 1905 (heuristic 0), entries 540 (under cap 1000), drops: import/export 133, self 485, touched 602, no unit 19; cold scan 224.3 ms, users 6.4 ms, warm scan 155.3 ms
+  sig-changed + cons/fields/methods (head): targets 822, candidates 810, resolved 810, matches 6673 (heuristic 1067), entries 1003 (cap 1000 hit), drops: import/export 164, self 485, touched 3775, no unit 19; cold scan 397.7 ms, users 12.2 ms, warm scan 338.5 ms
+  removed (base): targets 31, candidates 45, resolved 45, matches 133 (heuristic 0), entries 0 (under cap 1000), drops: import/export 14, self 53, touched 64, no unit 2; cold scan 78.8 ms, users 0.9 ms, warm scan 20.4 ms
+  removed + moved/renamed old names (base): targets 123, candidates 78, resolved 78, matches 515 (heuristic 0), entries 29 (under cap 1000), drops: import/export 66, self 186, touched 222, no unit 5; cold scan 98.9 ms, users 11.1 ms, warm scan 31.4 ms
+  after scans: max mem in use: 2295 MiB, max live 948 MiB
+  baseline vs batched as sets (module, span, target), 822 targets with all results: batched 6673, findReferences 6673, only batched 0, only findReferences 0
+  baseline findReferences loop (sig-changed + nested, head): 822 of 822 targets in 3894.7 ms, refs 6673
+uptime at end: see run.sh
+max mem in use: 2295 MiB, max live 948 MiB
+== uptime
+uptime before:  09:55:18 up 35 days,  1:10,  0 user,  load average: 0,55, 0,76, 1,00
+uptime after:  09:55:31 up 35 days,  1:11,  0 user,  load average: 1,20, 0,90, 1,05
+files newer than the stamp in /home/lorenzo/Development/haskell-reviewer/.worktrees/.build/t18a1/projects/wire-server: 0

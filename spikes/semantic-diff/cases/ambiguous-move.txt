@@ -1,0 +1,18 @@
+== base A.hs
+module A where
+helper :: Int -> Int
+helper x = x * 2 + 1
+== base B.hs
+module B where
+helper :: Int -> Int
+helper x = x * 3 + 1
+== base C.hs
+module C where
+== head A.hs
+module A where
+== head B.hs
+module B where
+== head C.hs
+module C where
+helper :: Int -> Int
+helper x = x * 2 + 1

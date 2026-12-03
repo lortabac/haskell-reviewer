@@ -1,0 +1,10 @@
+== base A.hs
+{-# LANGUAGE PatternSynonyms #-}
+module A where
+pattern Zero :: Int
+pattern Zero = 0
+== head A.hs
+{-# LANGUAGE PatternSynonyms #-}
+module A where
+pattern Zero :: Int
+pattern Zero = 1

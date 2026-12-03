@@ -1,0 +1,10 @@
+== base A.hs
+module A where
+go :: [Int] -> Int
+go xs = goal + sum (map (\x -> x * 2) xs) + go (drop 1 xs)
+  where goal = 3
+== head A.hs
+module A where
+run :: [Int] -> Int
+run xs = goal + sum (map (\x -> x * 2) xs) + run (drop 1 xs)
+  where goal = 3

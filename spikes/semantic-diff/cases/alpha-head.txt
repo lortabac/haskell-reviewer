@@ -1,0 +1,10 @@
+== base A.hs
+module A where
+data T a = T a
+instance Show a => Show (T a) where
+  show (T x) = show x
+== head A.hs
+module A where
+data T a = T a
+instance Show b => Show (T b) where
+  show (T x) = show x

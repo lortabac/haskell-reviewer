@@ -1,0 +1,51 @@
+G2 (extent text differs) against the line rule (a line of the extent is
+in the line diff: lineDiff, whitespace kept). Matched units of module
+pairs parsed on both sides (same key on both sides). Every run gives the
+same table. Times: median of the 3 process runs' medians (range).
+
+wire-server (726 changed modules, 17,396 matched units)
+                 line yes   line no
+  G2 yes            426         0
+  G2 no              12    16,958
+
+pandoc (56 changed modules, 2,265 matched units)
+                 line yes   line no
+  G2 yes            131         0
+  G2 no               0     2,134
+
+The line rule finds every unit G2 finds. Its 12 extra units are false
+positives: units whose own text did not change.
+
+Causes of the 12 (all on wire-server; all 12 checked by hand, reading
+the lines with git show on both commits):
+
+  cause                                   n   verdict
+  same line text (move / diff alignment)  7   Wire.API.Meeting: the lines of
+      the Meeting type's deriving clauses (base 52-54, head 162-164) are
+      the same text on both sides; the diff paired them as deleted +
+      inserted because the type around them grew by 110 lines. No change.
+  shared line                             5   a deriving clause got another
+      class on the same line (Wire.API.OAuth line 202 -> 206: two classes
+      added; Galley.Types.Error line 45: one class added). The instances
+      already on the line did not change; the type (signature) and the
+      new instances (added) carry the change.
+  text outside span on extent line        0
+  CRLF / BOM                              0
+  module path changed                     0 (pairs are by module id; the
+      line diff here is on the module's two texts)
+
+Ids (out/wire1/linerule-offdiag.tsv):
+  same line text: Wire.API.Meeting inst:Show/Eq/Generic/ToJSON/FromJSON/
+    ToSchema/Arbitrary:Meeting
+  shared line: Wire.API.OAuth inst:Show/Ord/Eq/Generic:OAuthScope,
+    Galley.Types.Error inst:Eq:InternalError
+
+So: 12 of 17,396 (0.07%) and 0 of 2,265 differ, all derived instances
+whose one-token extent sits on a moved or edited deriving line.
+
+Line diff time G2 avoids (all changed module pairs, both parsed):
+  wire-server: lineDiff alone 52.9 ms (52.5-53.1); with the mapping to
+               units 79.8 ms (79.6-81.3)
+  pandoc:      lineDiff alone 14.1 ms (14.0-21.1); with mapping 18.8 ms
+               (18.2-25.6; the high values are the first run after a build)
+Small either way: G2 is chosen for the answer, not the time.

@@ -1,0 +1,51 @@
+Rename pass (G7, G8). Runs after move pairing on the removed and added
+units left; same unit kind only; no instances or family instances.
+Times: median of the 3 process runs' medians (range).
+The first version built each added unit's bigrams once per removed unit:
+190 ms on wire-server; building them once per kind gives 20 ms.
+
+                         wire-server            pandoc
+removed R                32                     12
+added A                  399                    81
+R x A (same kind)        10,402                 900
+cap (1000^2 per kind)    not hit                not hit
+after size prefilter
+  t=0.7                  2,461                  223
+  t=0.8                  1,581                  148
+  t=0.9                  766                    75
+pairs sharing >=1 bigram (of the prefiltered, scored)
+  t=0.7                  2,419                  223
+  t=0.8                  1,546                  148
+  t=0.9                  743                    75
+pairs found
+  t=0.7                  7                      0
+  t=0.8                  7                      0
+  t=0.9                  4                      0
+of which cross-module    4 (0.8)                0
+of which same name       1 (0.8): an ambiguous move (val:spec), flagged moved
+short (< 8 tokens)       0                      0
+time (whole pass)        20.5 (20.0-21.0) ms    1.6 (1.5-2.3) ms
+
+Hand check: all 7 pairs found at 0.7 (= the 0.8 set) read on the
+rendered per-decl diff. All correct, 0 false positives.
+
+  score  pair                                                         verdict
+  1.000  BudgetStore.Cassandra lookupBudget -> lookupBudgetC (moved)  ok, code moved and renamed
+  1.000  BudgetStore.Cassandra insertBudget -> insertBudgetC (moved)  ok
+  1.000  ScimUserMetaStore.Cassandra deleteScimUserTimes ->
+         deleteScimUserMeta (moved)                                  ok
+  0.933  Test.FeatureFlags.PreventAdminlessGroups
+         testPreventAdminlessGroupsPutV17... -> ...V18...            ok, body: 17 -> 18
+  0.893  Wire.Migration handleRegistrationErrors ->
+         handleLockAndDBErrors (moved)                               ok, signature: State -> AtomicState
+  0.857  Wire.ScimExternalIdStore.MemSpec val:spec (moved, same name;
+         many test modules have a removed/added spec)                ok, reflowed body
+  0.811  Testlib.Run deleteFederationV0AndV1Queues ->
+         deleteFederationVQueues                                     ok, body: V2 queues added
+
+At 0.9 the last three are missed (they become removed + added). 0.7
+finds nothing more than 0.8 here. Keep 0.8.
+
+Few renames on both projects (pandoc none): the sample is small. The
+risk of false positives is not measured well here: a fixture with small
+look-alike functions (T06) should cover it.

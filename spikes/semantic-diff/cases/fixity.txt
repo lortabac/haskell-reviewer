@@ -1,0 +1,10 @@
+== base A.hs
+module A where
+infixl 6 +++
+(+++) :: Int -> Int -> Int
+a +++ b = a + b
+== head A.hs
+module A where
+infixr 6 +++
+(+++) :: Int -> Int -> Int
+a +++ b = a + b

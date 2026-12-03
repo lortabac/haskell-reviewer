@@ -1,0 +1,6 @@
+== base A.hs
+module A where
+data R = R { a :: Int }
+== head A.hs
+module A where
+data R = R { a :: Int, b :: Bool }

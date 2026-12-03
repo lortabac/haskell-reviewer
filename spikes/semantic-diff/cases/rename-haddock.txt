@@ -1,0 +1,10 @@
+== base A.hs
+module A where
+-- | 'process' adds one to each and sums: see 'process' for the details.
+process :: [Int] -> Int
+process xs = sum (map (\x -> x * 2 + 1) (filter even xs)) + length xs * 3
+== head A.hs
+module A where
+-- | 'handle' adds one to each and sums: see 'handle' for the details.
+handle :: [Int] -> Int
+handle xs = sum (map (\x -> x * 2 + 1) (filter even xs)) + length xs * 3

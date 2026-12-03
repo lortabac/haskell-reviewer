@@ -1,0 +1,189 @@
+SPEC draft from M4/T01 (D-380). NOT applied to SPEC.md: the human
+confirms first. Replaces the text of §4.6 (up to "Layout:"), §4.6.1 and
+§11.4.8, and edits §7, ROADMAP.md and the other places that name the
+view. Marked [new] where it adds to today's text, [proposed] where D-380
+only proposes the rule (the human confirms at hand-off).
+
+=== §4.6 Changes view (semantic diff) ===
+
+Available in diff mode only (header item "Changes", key `3`, D-379).
+Instead of hunks it shows **the declarations that the diff touches**,
+rendered the way the docs view renders them.
+
+**Units** [new]. An entry is one of: a top-level declaration, a class
+method, an instance (written, standalone `deriving`, or from a `deriving`
+clause), a top-level `type`/`data instance`. Constructors, fields,
+associated types and pattern synonym fields are part of their parent. An
+associated `type`/`data instance` inside an instance is part of the
+instance. A method's signature, default signature, default equations and
+pragmas are the method's; the class entry is the rest of the class
+(context, fundeps, kind signature, associated types and defaults,
+MINIMAL). Top-level splices have no name: see Other changes.
+
+**Matching**. Declarations are matched across sides by *(module, id)*,
+the id as in URLs (§4.1); instances by their instance key (below). A key
+seen twice in one module side pairs by order, and the view shows a notice
+("n instances share a key; paired in order") [proposed].
+
+**Touched** [new: was "any line of its extent changed"]: a matched
+declaration is touched when the text of its extent (§4.3, each part as
+written, in order) differs between the sides, or its instance form
+differs. In a module whose parse settings differ (a `.cabal` change), a
+declaration with the same text is touched when its tokens differ (CPP
+flags or extensions can change them); moved and renamed pairs too
+[proposed]. A declaration on one side only is
+touched. A declaration moved
+within its file with no edit is not touched. Hunks are not used to find
+touched declarations; only Other changes and the per-declaration diff use
+a line diff.
+
+Each touched declaration gets exactly **one primary class** (D-40). When
+several apply, the first one in this order wins:
+1. **Added / Removed**: it exists on one side only.
+2. **Signature changed**: its head tokens differ (comments and Haddock
+   left out). The head is the type-level part: a type signature, a
+   standalone kind signature, data constructors and fields, `deriving`
+   clauses, fixity, a class's context, fundeps, associated types and
+   MINIMAL (a method's signature is the method's own entry), an instance's
+   `instance ... where` line, instance signatures and associated
+   instances, the equations of a closed type family. Also: a `WARNING` or
+   `DEPRECATED` pragma on it differs, or the instance form or deriving
+   strategy differs. A change to an associated instance alone is a
+   signature change of the instance [proposed]. Instance heads compare
+   up to a renaming of type variables: `Show a => Show (T a)` and
+   `Show b => Show (T b)` are equal (no entry if nothing else changed)
+   [proposed].
+3. **Body changed**: the body tokens differ (equations, a pattern
+   synonym's definition), or another pragma differs (`INLINE`,
+   `SPECIALISE`, ...).
+4. **Docs changed**: a Haddock comment differs (any Haddock token, line
+   breaks and spaces too).
+5. **Formatting only**: only whitespace, plain comments, or lines CPP
+   leaves out changed. Listed collapsed, at the bottom.
+
+A pair flagged *moved* or *renamed* whose token streams are equal (own
+name aside) fits none of 2-5: it goes to a collapsed group **"Moved or
+renamed only"**, before "Formatting only" [new, G4]. A module gone on
+head whose declarations all moved, unchanged, to one module new on head
+shows as one line: "Module A is now B, n declarations, unchanged" [new].
+
+Flags:
+- **moved**: now in a different module. Pairing: a removed and an added
+  declaration with the same id (instances: the same key) in different
+  modules, when that id is removed once and added once over the whole
+  diff. Otherwise they go to the similarity pass.
+- **renamed** (D-19): paired by the similarity pass (§4.6.1) and the
+  names differ. The pass can also pair two declarations with the same
+  name (an ambiguous move): flagged *moved* only, still "inferred" with
+  the score [proposed]. A renamed pair is classified with its own name
+  replaced by a placeholder (also where its Haddock names it, as
+  `'name'`), so a rename alone lands in "Moved or renamed only".
+- **docs also changed**: the primary class is Signature or Body and the
+  docs changed too.
+- **inferred type changed**: unchanged (precise tier, later milestone).
+
+Unparsed code [new]: a module text only on either side shows no entries;
+its change is in Other changes ("Not parsed on head: see the file
+diff"). A changed top-level splice is in Other changes with its line.
+Lines CPP leaves out inside a part of a declaration: formatting. Lines
+CPP leaves out between the parts of a declaration (or between
+declarations) belong to no extent: Other changes, "text outside
+declarations" [proposed; the approved G17 said formatting].
+
+Other changes [new detail]: per Haskell file, by area: file pragmas,
+module header, export list, imports, other (text outside every
+declaration: top-level comments, a comment after a declaration's last
+token [proposed], the Pragmas block). Text with no token at all (blank
+lines, lines CPP leaves out between declarations) shows as "Other: text
+outside declarations". Module pairs with the same text and other parse
+settings (a `.cabal` change) and no touched declaration give one line
+per component: "Settings changed: n modules, no declaration changed"
+[proposed]. Non-Haskell and `.cabal` files from the file pairing, with
+their sign.
+
+(Instances and deriving: as today, D-20. Layout, navigation: as today,
+with the group "Moved or renamed only" before "Formatting only".)
+
+Affected (not modified) [new detail]: computed when the section is first
+expanded, one batched scan per side over all targets. Targets on head:
+the signature-changed declarations (their ids only; constructors and
+fields are not separate targets [proposed]). Targets on base: the removed ones, and
+the old names of moved and renamed ones. Each use goes to its enclosing
+entry unit; uses in import and export lists, uses inside the target
+itself and touched units are dropped; a base user must exist untouched
+on head. At most 1000 entries, with the count.
+
+=== §4.6.1 Similarity metric ===
+
+(D-28, D-380.) Used for renames, and for moves when the id is not unique.
+Runs after move pairing, on the removed and added declarations left.
+1. Same unit kind only (type with type, class with class, value with
+   value, method with method, pattern synonym with pattern synonym)
+   [proposed; the approved G7 said the same namespace, which would let a
+   method pair with a value]. Instances and family instances are never
+   paired here.
+2. Tokens: all tokens of the extent (after CPP), comments and Haddock
+   left out. Each token that is the declaration's **own name** (also in
+   recursive calls) is one placeholder; a longer name that contains it
+   (`goal` for `go`) stays. Other names stay as they are.
+3. Similarity is the **multiset Jaccard index over token bigrams**:
+   Σ min / Σ max of the bigram counts.
+4. A pair is a candidate when similarity ≥ the threshold, **0.8** by
+   default, config `[diff] rename-threshold` (a float in (0, 1]; a bad
+   value is a warning and keeps 0.8). Declarations of fewer than **8
+   tokens** pair only when their streams are equal.
+5. Size prefilter: a pair whose bigram counts differ by more than the
+   threshold allows (smaller / larger < threshold) is not scored.
+6. Cap: if removed × added is over 1000², the pass is skipped, with a
+   notice ("Too many removed and added declarations to look for
+   renames"). [proposed: count and skip per unit kind, since pairs are
+   only made within a kind.]
+7. Pairing is greedy, from the highest score down, one to one. Ties:
+   base module, base id, head module, head id, compared as rendered text
+   in code point order.
+8. The score is shown in the "inferred" label's tooltip.
+
+=== §11.4.8 Semantic diff ===
+
+Computed once per generation, in the background, when every changed
+module on both sides is indexed (§10.2). Units come from the module
+model of each side (extents with part roles, tokens after CPP), so it
+needs no new parse. Order: match by (module, id) and instance keys,
+compare extent texts (touched), compare token streams (class), pair
+moves, then the similarity pass (§4.6.1). Other changes need the line
+diff of changed Haskell files; touched declarations do not. Sandbox
+costs on wire-server (726 changed modules, 1,157 entries): units and
+streams of the changed modules ~0.9 s, match and classify (with renames)
+~0.1 s, one Affected scan 0.1-0.4 s.
+
+=== §7 Configuration ===
+
+In the first item, after the `[ui]` keys: "and the diff defaults
+(`[diff]`: `rename-threshold`, a float in (0, 1], default 0.8; a bad
+value is a warning and keeps 0.8; D-380)". §4.6.1 step 4 says
+`[diff] rename-threshold` instead of `diff.rename_threshold` (SPEC.md
+~725).
+
+=== ROADMAP.md ===
+
+ROADMAP.md:333: "`diff.rename_threshold` in the config" becomes
+"`[diff] rename-threshold` in the config".
+
+=== The view's name: "Changes" (D-379) ===
+
+§4.6 heading: "4.6 Changes view (semantic diff)". Other places that say
+"expanded diff" become "Changes view":
+  SPEC.md ~893  (§5.3, `j` / `k` row: "docs, source, Changes view")
+  SPEC.md ~1128 (LLM tool `list_changed_declarations()`: "the data behind
+                 the Changes view")
+  SPEC.md ~1519 (§10.2: "the Changes view is ready as early as possible")
+  SPEC.md ~2076 (pages with their inline source, full source, diff,
+                 Changes view)
+  SPEC.md ~1001 (it applies to the full-source, inline-source, diff and
+                 Changes views)
+  SPEC.md ~1105 (the "ask" action in the docs and Changes views)
+  ROADMAP.md ~58  (M4 row: "Changes view grouped by API impact")
+  ROADMAP.md ~327 (M4 "In": "Changes view (§4.6)")
+  ROADMAP.md ~580 (§4.6 row: "Changes view")
+  DECISIONS.md D-40 ("Each Changes entry has one primary class"): an
+                 Amended-by note, the row itself stays

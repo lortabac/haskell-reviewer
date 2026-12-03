@@ -1,0 +1,54 @@
+Affected (G15) on wire-server: one batched scan per target set, whole
+sides indexed (1,972 head / 1,941 base slots), resolution with a fresh
+memo ("cold"), then again with the memo the first scan left ("warm").
+The scan: candidates are the parsed modules whose occKeys hold any
+target's name (plus the targets' own modules); each is resolved once
+with resolveModuleOnly for all target names; matching is a copy of
+moduleMatches with a target set. Each use maps to its enclosing unit
+(smallest extent part holding it). Dropped: uses in import and export
+lists, uses inside the target itself (exact match only: the user unit is
+the target; uses in the target's own class or type are not dropped),
+touched users (head), users not untouched on head (base). Cap 1000
+entries.
+
+Times in ms: median of the 3 process runs (range). Load average 0.9-1.6
+on 24 cores (uptime in run-wire.txt).
+
+set (side)                       targets cand. matches heur. entries cap  cold                 warm
+sig-changed ids (head)               195   421   1,905     0     540  no   226.3 (224.4-263.9)  155.8 (154.9-158.2)
+sig-changed + cons/fields/methods    822   810   6,673 1,067   1,003  hit  424.6 (403.9-546.5)  346.0 (341.5-374.3)
+  (head)
+removed (base)                        31    45     133     0       0  no    78.1 (77.8-78.7)     21.1 (20.9-21.6)
+removed + old names of moved and     123    78     515     0      29  no   100.3 (99.6-101.2)    32.2 (32.1-32.9)
+  renamed (base)
+
+Drops (same in every run):
+  sig-changed ids:     import/export 133, self 485, touched 602, no unit 19
+  + nested:            import/export 164, self 485, touched 3,775, no unit 19
+  removed:             import/export 14, self 53, touched 64, no unit 2
+  removed + old names: import/export 66, self 186, touched 222, no unit 5
+"no unit": a use outside every unit (in a splice, a RULES pragma, ...).
+Mapping matches to users: 1-20 ms.
+
+Baseline: findReferences (Session.Resolve) once per target, the 822
+targets of the second set, on head, the memo kept between calls: 3,848
+ms (3,789-3,947). Compared as sets of (module, span, target), all 822
+targets under findReferences' 1,000-result limit: 6,673 in both, 0 only
+in the batched scan, 0 only in findReferences. The batched scan finds
+the same references about 9x faster (425 ms).
+
+Memory (GHC RTS, whole process: both sides indexed, units of the changed
+modules, scans): max in use 2,285-2,291 MiB, max live 940-944 MiB. The
+scans' own share is not split out; M3's peak live for wire-server's two
+sides was 944 MiB, so the sides dominate.
+
+Checked by hand (6 random users of the sig-changed set, 5 of the base
+set): plausible each time, e.g. Brig.Calling.API getCallsConfig on base
+uses type:SFT of Brig.Effects.SFT, which moved to Wire.SFT; the user is
+unchanged on head (only its imports changed), so it is listed.
+
+What the numbers say:
+- One scan is cheap enough to run on request (G15): 0.1-0.4 s cold.
+- With constructors, fields and methods as targets the list hits the cap
+  (1,003 users, 1,067 heuristic matches) on this one change. With the
+  type ids only: 540 users. See D-380, proposals.

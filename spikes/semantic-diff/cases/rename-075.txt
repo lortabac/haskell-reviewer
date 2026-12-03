@@ -1,0 +1,8 @@
+== base A.hs
+module A where
+process :: [Int] -> Int
+process xs = sum (map (\x -> x * 2 + 1) (filter even xs)) + length xs
+== head A.hs
+module A where
+handle :: [Int] -> Int
+handle xs = product (map (\y -> y * 2 + 1) (filter odd xs)) + length xs

@@ -1,0 +1,131 @@
+M4/T01 spike: semantic diff rules and costs. Summary.
+
+Sandbox, GHC 9.14.1, -O1, +RTS -N -maxN8 -A64m, 24 cores, load average
+0.9-2.0 (uptime in run-*.txt). Numbers are for decisions, not reference.
+Projects: .worktrees/.build/t18a1/projects (read only; find -newer: 0
+files changed after every run).
+  wire-server 3f7f6219..7568f595: 726 changed modules (711 head, 680 base)
+  pandoc      381230ee..e51c9c60:  56 changed modules (56 head, 55 base)
+
+Files here:
+  counts-wire.tsv, counts-pandoc.tsv  counts per class, kind, flag, bit, Other area
+  run-wire.txt, run-pandoc.txt        the spike's own output (last run 1) + uptime
+  samples.tsv                         107 pooled samples, verdicts
+  linerule.txt                        G2 vs line rule
+  rename.txt                          rename pass table, hand check
+  affected.txt                        Affected scans, baseline
+  cases.txt                           hand-made cases (61 checks: 61 PASS)
+  picks-wire.tsv, picks-pandoc.tsv    the entries rendered for the human (ids only)
+  spec-draft.txt                      §4.6, §4.6.1, §7, §11.4.8 draft (not applied)
+
+== Entries (threshold 0.8)
+                          wire-server   pandoc
+  signature                   195          21
+  added                       608          97
+  removed                      31          12
+  body                        259         109
+  docs                          3           1
+  formatting                    3           0
+  moved or renamed only        58           0
+  total                     1,157         240
+  flags: moved                 90           0   (23 with a signature change)
+         renamed                6           0   (4 also moved)
+         docs-also             29           7
+  modules moved unchanged       5           0   (18 decls; base module gone on
+                                                 head, head module new; e.g.
+                                                 Brig.Effects.SFT -> Wire.SFT, 13)
+  Other: imports              110          18
+         file pragmas          47           1
+         export list           26           9
+         other (outside units)  8           6
+         settings only        409           0   (one line per module here)
+         files added/modified/removed (not modules) 27/88/50   25/73/0
+
+Data checks:
+  text-only module sides       4 (2 modules, same text both sides: no entry)   0
+  duplicate ids, summed over both sides  1,107 (116 modules), all instances:
+                               ToSchema 1,035, Generic 72                      0
+  module pairs, other parse settings  486                                     1
+    of which same text         409: 10,000 units compared by tokens, 0 with
+                               other tokens                                    0
+  same file in 2 components    0                                               0
+  clause<->standalone misses   0 (same class and type, add + remove)           0
+  splice changes               0                                               0
+  CPP-excluded-only            0                                               0
+  docs that are only a reflow  0                                               0
+  sig changes, unexported      66 of 195 (34%)                                17 of 21 (81%)
+
+Duplicate ids: two classes with the same name from different modules on
+one type, both instances in one module. Examples seen: OpenApi's
+ToSchema (a deriving-via clause) next to Data.Schema's ToSchema (an
+instance); GHC.Generics' Generic (a deriving clause) next to
+generics-sop's Generic (an instance). Instance keys drop qualifiers
+(D-20), so both get the same key. Pairing by order works while the order
+holds.
+
+== Samples (results/samples.tsv)
+20 per class, pooled over both projects (all of docs and formatting):
+added 20/20 ok, removed 20/20, signature 20/20, body 20/20, docs 4/4,
+formatting 3/3, moved or renamed only 20/20. 0 wrong, 0 unclear. Rule
+changes after reading them: none. Rule changes from the hand cases (before
+the samples): instance heads up to α-renaming; CPP check on text without
+spaces; a pair from the similarity pass with the same name is moved, not
+renamed; a module whose text changed with no unit, area or splice changed
+gets "Other: outside units" (CPP-excluded lines between parts). After
+review r1: any Haddock change is docs again (G3; reflow only counted);
+own-name normalising by whole token; settings-only pairs compared by
+tokens; whole-module moves need the base module gone and the head module
+new. After review r2: the own name is also normalised in Haddock
+(`'name'` too); a settings-only Other line only for a pair with no
+entry; moved and renamed pairs token-compare when settings differ. No
+committed number changed with r2 (entries, others, samples, line rule
+byte-equal). The samples did not change (same entries, same bits).
+
+== Times (ms; median of the 3 process runs' in-process medians, range)
+                                         wire-server            pandoc
+  index both sides (8 workers, whole)    1,927 (1,904-1,951)    599 (584-605)
+  units + streams of changed modules     920 (886-946)          148 (143-239)
+  match + classify (renames included)    95.2 (93.9-95.3)       9.0 (8.9-11.8)
+  rename pass alone                      20.5 (20.0-21.0)       1.6 (1.5-2.3)
+  line rule (lineDiff + mapping)         79.8 (79.6-81.3)       18.8 (18.2-25.6)
+  lineDiff alone (avoided by G2)         52.9 (52.5-53.1)       14.1 (14.0-21.1)
+  Affected, sig-changed ids (cold)       226.3 (224.4-263.9)    -
+  Affected, + cons/fields/methods        424.6 (403.9-546.5)    -
+  Affected, removed + old names (base)   100.3 (99.6-101.2)     -
+  findReferences loop, 822 targets       3,848 (3,789-3,947)    -
+  max mem in use / max live (MiB)        2,285-2,291 / 940-944  830 / 185-187
+pandoc's high values are the first run after a build. Match + classify
+grew from 70 to 95 ms on wire-server: the 409 settings-only pairs are now
+compared by tokens. The units step builds the area streams of every
+changed module side too (a token walk); it is the biggest part and can
+be made lazier in T02.
+
+== Hand cases (cases/*.txt, cases/expected.tsv): 48 files, 61 checks, 61 PASS.
+The checker also fails on any entry or Other line a case does not
+expect: none. Plan §4 cases all in, plus assoc-instance-only (only the
+associated instance changes: signature) and rename-substring (own name
+`go` next to `goal`: the rename alone is moved-or-renamed-only),
+rename-haddock (a pure rename whose Haddock says 'process' -> 'handle':
+moved-or-renamed-only) and rename-haddock-body (the same plus a body
+change: body, renamed, no docs-also). Notes:
+  - comment: an inline {- -} comment in the body is formatting; a trailing
+    "-- c" after the last token is outside the extent, so Other (other).
+  - CPP-excluded edit between parts of a decl: no unit text changes;
+    Other (outside units). Inside a part (a data decl): formatting,
+    bit cpp-excluded-only.
+  - Haddock reflow: docs (G3).
+  - clause -> standalone with a class not in the arity table (MyClass on
+    P a b): the keys still match here (signature + form).
+
+== Determinism
+Reversed module order: entries.tsv and others.tsv byte-equal
+(wire-server, pandoc). Two process runs: byte-equal.
+
+== Renderings
+13 picked entries (a type signature from a deriving clause with its
+added instance, another signature, an instance strategy change
+newtype -> via, 2 body, docs, formatting, another added, removed, moved
++ signature, renamed 0.81, moved and renamed only 1.00) and 2 Other
+blocks, as HTML and text, plus all 107 samples, in .worktrees/.build/
+t01-semdiff/render/ (wire-server-picked.*, pandoc-picked.*,
+*-samples.*). Not committed: AGPL / GPL code.

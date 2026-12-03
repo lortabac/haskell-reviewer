@@ -1,0 +1,5 @@
+pandoc:lib:Text.Pandoc.Readers.Docx.Parse.Styles	val:archiveToStyles'
+pandoc:lib:Text.Pandoc.Readers.ODT.ContentReader	val:read_span
+pandoc:lib:Text.Pandoc.Writers.ODT	val:fixInternalLinks
+pandoc:lib:Text.Pandoc.Parsing.Math	val:mathDisplayWith
+pandoc:lib:Text.Pandoc.Readers.Docx.Parse.Styles
