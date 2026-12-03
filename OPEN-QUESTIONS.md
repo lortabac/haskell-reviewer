@@ -146,3 +146,16 @@ is updated if needed (§10.3).
   a link). The source view works around it by hand (CodeView
   `onMouseDown`, `linkDrag`). Move that code to a shared helper
   and use it in the diff grid too? Out of scope for T14b (D-347).
+- **Q-SETTINGS-NOISE**: ⚙︎ shows up on modules whose parse can't
+  change. Seen on a work project: a branch dropped one package from a
+  library's `build-depends`, and every module in that library got ⚙︎,
+  with no text change and no CPP. The cause: `CppEnv.buildDepends` is
+  part of `ParseSettings`, which the markers compare (D-324), but it
+  only matters for `defined(MIN_VERSION_pkg)` (D-84). Options: (1)
+  leave `buildDepends` out of the compare when CPP is off. Catch: a
+  `LANGUAGE CPP` or `OPTIONS_GHC -cpp` pragma can turn CPP on, so we
+  only know after reading the file, and the keys are built before
+  that (D-320). (2) Say in the UI what changed (e.g. "build-depends:
+  −regex-tdfa"), as ⚙︎ alone gives no hint. The same compare also
+  puts these modules in the Changed priority (D-317) and the parse
+  key (D-320): should (1) touch those too, or only the markers?
