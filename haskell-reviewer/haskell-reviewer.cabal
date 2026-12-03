@@ -110,6 +110,8 @@ library
     HaskellReviewer.Core.RichText
     HaskellReviewer.Core.Root
     HaskellReviewer.Core.Search
+    HaskellReviewer.Core.SemanticDiff
+    HaskellReviewer.Core.SemanticDiff.Units
     HaskellReviewer.Core.Sides
     HaskellReviewer.Core.Similarity
     HaskellReviewer.Core.SourceLinks
@@ -337,6 +339,8 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Core.RichTextGoldenTest
     HaskellReviewer.Core.RootTest
     HaskellReviewer.Core.SearchTest
+    HaskellReviewer.Core.SemanticDiffGoldenTest
+    HaskellReviewer.Core.SemanticDiffTest
     HaskellReviewer.Core.SimilarityTest
     HaskellReviewer.Core.SourceLinksTest
     HaskellReviewer.Core.SourceTextTest
@@ -392,6 +396,8 @@ test-suite haskell-reviewer-test
     RenamesSupport
     ResolveDump
     RichDump
+    SemanticDiffDump
+    SemanticDiffSupport
     TestSupport
 
   -- -N: tasty >= 1.5.5 no longer turns it on by itself, and tests must

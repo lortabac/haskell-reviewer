@@ -1,0 +1,5 @@
+{"entries": [
+{"class":"signature","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:C:Int","kind":"instance written","parts":["head 6:1-8:3","body 8:3-8:13"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:C:Int","kind":"instance written","parts":["head 6:1-8:3","body 8:3-8:10"]}}
+],
+"notices": [
+]}

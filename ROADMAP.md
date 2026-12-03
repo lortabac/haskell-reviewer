@@ -55,7 +55,7 @@ Sizes are relative (S < M < L). There are no dates.
 | M1 | Docs view | L | Hackage-like pages for every module, with search |
 | M2 | Navigation | M | Source view, links, highlighting, references, keyboard |
 | M3 | Diff mode, textual | L | Review a branch: diff view, two sides, change markers |
-| M4 | Semantic diff | L | **Reviewer beta**: expanded diff grouped by API impact |
+| M4 | Semantic diff | L | **Reviewer beta**: Changes view grouped by API impact |
 | M5 | Real-world projects | M | Full CPP, dependency links, odd setups |
 | M6 | LLM, API backends | L | Ask questions about code and changes |
 | M7 | `claude-cli` backend | M | Same, with the user's Claude subscription |
@@ -324,13 +324,13 @@ The Changes view is exploratory, the only novel feature of the tool: it
 may need more rounds after feedback (human, 2026-12-03).
 
 **In**
-- Expanded diff view (§4.6): "touched" by extent; one primary class per
+- Changes view (§4.6): "touched" by extent; one primary class per
   entry; flags *moved*, *renamed*, *docs also changed*; layout by class then
   module, types before functions; old/new heads with intra-line
   highlighting; per-declaration diff, even across files; "Other changes".
 - Instances and deriving (D-20): instance keys with α-renaming, deriving
   clause vs standalone, strategy changes.
-- Rename detection (§4.6.1): bigram Jaccard, `diff.rename_threshold` in
+- Rename detection (§4.6.1): bigram Jaccard, `[diff] rename-threshold` in
   the config (default 0.8), min 8 tokens, greedy deterministic pairing,
   score in the tooltip, "show as removed + added" override.
 - "Affected (not modified)" section, one level, syntactic tier (labelled
@@ -577,7 +577,7 @@ Every section of SPEC.md and the milestone(s) that deliver it.
 | §4.3 | Inline source | M1 (highlighting M2) |
 | §4.4 | Full-source view | plain text M0; M2; diff markers M3 |
 | §4.5 | Diff view | M3 |
-| §4.6 | Expanded diff | M4 (inferred-type flag M8) |
+| §4.6 | Changes view | M4 (inferred-type flag M8) |
 | §4.6.1 | Similarity metric | M4 |
 | §4.7 | Global search | M1; head side by default M3 |
 | §5.1 | Sides in navigation | M3 |
