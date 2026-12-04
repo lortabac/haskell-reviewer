@@ -78,6 +78,9 @@ import HaskellReviewer.Core.RevspecTest qualified
 import HaskellReviewer.Core.RichTextGoldenTest qualified
 import HaskellReviewer.Core.RootTest qualified
 import HaskellReviewer.Core.SearchTest qualified
+import HaskellReviewer.Core.SemanticDiff.DeclDiff (warmUpDeclDiff)
+import HaskellReviewer.Core.SemanticDiff.HeadMarks (warmUpHeadMarks)
+import HaskellReviewer.Core.SemanticDiffDeclTest qualified
 import HaskellReviewer.Core.SemanticDiffGoldenTest qualified
 import HaskellReviewer.Core.SemanticDiffOtherTest qualified
 import HaskellReviewer.Core.SemanticDiffTest qualified
@@ -176,6 +179,9 @@ main = do
   warmUpLineDiff
   -- And the file pairing's.
   warmUpRenames
+  -- And the declaration diff's and head marks'.
+  warmUpDeclDiff
+  warmUpHeadMarks
   -- Tests run in parallel: share expensive values through withResource.
   -- See Note [Shared values in tests] in HaskellReviewer.Core.PackageGlobTest.
   defaultMain $
@@ -328,6 +334,7 @@ main = do
                 HaskellReviewer.Core.ResolveTest.tests,
                 HaskellReviewer.Core.ResolveTest.linearTests,
                 HaskellReviewer.Core.RichTextGoldenTest.tests,
+                HaskellReviewer.Core.SemanticDiffDeclTest.tests,
                 HaskellReviewer.Core.SemanticDiffGoldenTest.tests,
                 HaskellReviewer.Core.SemanticDiffOtherTest.tests,
                 HaskellReviewer.Core.SemanticDiffTest.tests,

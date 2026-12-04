@@ -34,6 +34,7 @@ module HaskellReviewer.Core.LineDiff
 
     -- * Diff
     lineDiff,
+    diffLines,
     warmUpLineDiff,
 
     -- * For tests
@@ -44,7 +45,6 @@ module HaskellReviewer.Core.LineDiff
     GitRule (..),
     lineDiffStats,
     lineDiffStatsAs,
-    diffLines,
     warmUpPairs,
   )
 where

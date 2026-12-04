@@ -24,7 +24,7 @@ implementation, except where a finding says so.
   has gaps); B-1, B-4, I-7 and I-8 got a "Re-check" note. N-6 was only
   re-run on identical sides.
 
-Totals: **5 bugs (B-5 found later, in M4), 6 spec inconsistencies, 6 nits.**
+Totals: **6 bugs (B-5 and B-6 found later, in M4), 6 spec inconsistencies, 6 nits.**
 
 ## How to reproduce
 
@@ -266,6 +266,30 @@ predates M4.
 - expected: the same exact answer, or no exact answer while pending.
 - Not known yet: a real bug in Resolve (an exact answer given too early),
   or a gap in the property's generator. No fix yet.
+- Seen again in M4/T04a's 9.12 loop (2026-12-04) with another seed:
+  `--hedgehog-replay '99:bA2cBa3CbAd2EfDgFhCbEd3B6 Seed 174617114959773618 8368065708378723343'`.
+
+## B-6. Haddock parser crash on a CRLF next to a table
+
+**Harm: a doc comment can crash the parse of its page.** Not found by the
+QA pass above: the 9.12 test loop hit it during M4/T04a (2026-12-04). It
+reproduces on master, so it predates M4.
+
+- test: `HaddockTest.hs:82`, "any text: no crash, every link http(s)"
+  (Hedgehog).
+- repro (any GHC, from `haskell-reviewer/`):
+
+  ```sh
+  TASTY_NO_CREATE=true $TEST_BIN -p '/any text: no crash, every link http/' \
+    --hedgehog-replay '100:bDeDe3GfEgU Seed 15024542393479719512 9948186093760881623'
+  ```
+
+- observed: `parseDoc` on `"@\r\n+---+\n@+---+\n|a|\n"` throws
+  `Data.Text.index: index 4 is too large`. The input mixes a CRLF line
+  ending with a grid table.
+- expected: no crash: the text is rendered somehow.
+- Not known yet: where the index goes wrong (likely the table code, after
+  the `\r` is counted in a line's length). No fix yet.
 
 ---
 

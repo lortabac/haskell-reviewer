@@ -1,0 +1,358 @@
+-- | Tests for the per-declaration diff and the head marks. The fixture
+-- cases are in "HaskellReviewer.Core.SemanticDiffGoldenTest"
+-- (decl-diffs.txt).
+module HaskellReviewer.Core.SemanticDiffDeclTest (tests) where
+
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Vector.Unboxed qualified as VU
+import HaskellReviewer.Core.DeclSimilarity (defaultRenameThreshold)
+import HaskellReviewer.Core.Decls (Extent, Part (..), PartRole (..), mkExtent)
+import HaskellReviewer.Core.LineDiff
+  ( LineDiff (..),
+    Op (..),
+    Run (..),
+    Whitespace (..),
+    lineDiff,
+  )
+import HaskellReviewer.Core.LineDiff.Myers (MyersResult (..), myersCore)
+import HaskellReviewer.Core.ModuleModel (ModuleParse (..), ParsedModule (..))
+import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
+import HaskellReviewer.Core.RelPath (relPathText)
+import HaskellReviewer.Core.SemanticDiff
+  ( ChangedEntry (..),
+    Changes (..),
+    DeclRef (..),
+    Entry (..),
+    ModulePair (..),
+  )
+import HaskellReviewer.Core.SemanticDiff.DeclDiff
+  ( CodeLineAt (..),
+    DeclDiff (..),
+    DeclLine (..),
+    ElidedLines (..),
+    declDiff,
+    declLines,
+  )
+import HaskellReviewer.Core.SemanticDiff.HeadMarks
+  ( HeadSource (..),
+    TokenKey (..),
+    TokenMark (..),
+    headMarks,
+    tokenClasses,
+    tokenMarks,
+  )
+import HaskellReviewer.Core.Sides (Pair (..))
+import HaskellReviewer.Core.SourceText (sourceLines)
+import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
+import HaskellReviewer.Core.Tokens (TokenClass (..))
+import Hedgehog (Gen, Property, forAll, property, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import LineDiffSupport (lcsLength)
+import SemanticDiffSupport
+  ( Loose (..),
+    SideText,
+    diffPairs,
+    looseModule,
+    pairSides,
+    sideText,
+  )
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
+import Test.Tasty.Hedgehog (testProperty)
+
+tests :: TestTree
+tests =
+  testGroup
+    "Semantic diff: declaration diff and head marks"
+    [ testCase "moved to another file, body edited" movedEdited,
+      testCase "elided lines are counted" elisionCounts,
+      testCase "touching parts: no elision" touching,
+      testCase "two parts on one line: one line" oneLine,
+      testCase "a class's cut extent" classContext,
+      testCase "final newline at the end of the file: equal (known limit)" finalNewline,
+      testCase "added: all Insert" addedAllInsert,
+      testCase "Int -> Int to Int -> Bool: the last Int marked" marksExact,
+      testCase "a tab is one column" marksTab,
+      testCase "a token over two lines: one span" marksMultiLine,
+      testCase "same text, other kind: marked" otherKind,
+      testCase "myersCore on empty vectors" myersEmpty,
+      testProperty "run counts add up on each side" propRunCounts,
+      testProperty "the same extent: one Equal run" propSameExtent,
+      testProperty "tokens not marked are the same, in order" propUnmarked,
+      testProperty "marks are minimal" propMinimal,
+      testProperty "distinct keys never share a class" propClasses
+    ]
+
+-- * Declaration diff
+
+-- | A module's text on each side it is on.
+data ModuleTexts = ModuleTexts
+  { path :: Text,
+    base :: Maybe Text,
+    head :: Maybe Text
+  }
+
+-- | The changed entries of some modules.
+changedOf :: [ModuleTexts] -> [ChangedEntry]
+changedOf ms = [c | Changed c <- changes.entries]
+  where
+    changes = diffPairs defaultRenameThreshold (map pairOf ms)
+    pairOf m =
+      ModulePair
+        { module_ = (looseModule m.path).id,
+          sides = fromMaybe (error "no side") (pairSides (side m m.base) (side m m.head))
+        }
+    side :: ModuleTexts -> Maybe Text -> Maybe SideText
+    side m = fmap $ \t ->
+      let s = defaultParseSettings
+       in sideText (looseModule m.path).path s t (parseSource s t)
+
+-- | The one changed entry, or fail.
+oneChanged :: [ModuleTexts] -> IO ChangedEntry
+oneChanged ms = case changedOf ms of
+  [c] -> pure c
+  cs -> assertFailure ("not one changed entry: " <> show (length cs))
+
+-- | The text of a module side by path.
+textAt :: [ModuleTexts] -> (ModuleTexts -> Maybe Text) -> Text -> Text
+textAt ms which p = case [t | m <- ms, m.path == p, Just t <- [which m]] of
+  t : _ -> t
+  [] -> error ("no text for " <> show p)
+
+-- | A module with @helper@, a comment between its two parts.
+moduleText :: Text -> Text -> Text
+moduleText name body =
+  Text.unlines
+    [ "module " <> name <> " where",
+      "helper :: Int -> Int",
+      "-- note",
+      "helper x = " <> body
+    ]
+
+code :: Word -> Text -> DeclLine
+code l t = CodeLine CodeLineAt {line = Line (fromIntegral l), text = t}
+
+elided :: Int -> DeclLine
+elided = Elided . ElidedLines
+
+movedEdited :: Assertion
+movedEdited = do
+  let ms =
+        [ ModuleTexts
+            { path = "A.hs",
+              base = Just (moduleText "A" "x * 2"),
+              head = Just "module A where\n"
+            },
+          ModuleTexts
+            { path = "B.hs",
+              base = Just "module B where\n",
+              head = Just (moduleText "B" "x * 3")
+            }
+        ]
+  c <- oneChanged ms
+  (relPathText c.base.path, relPathText c.head.path) @?= ("A.hs", "B.hs")
+  let ls =
+        Pair
+          { head = declLines (textAt ms (.head) "B.hs") c.head.extent,
+            base = declLines (textAt ms (.base) "A.hs") c.base.extent
+          }
+      d = declDiff KeepWhitespace ls
+  ls.base @?= [code 2 "helper :: Int -> Int", elided 1, code 4 "helper x = x * 2"]
+  ls.head @?= [code 2 "helper :: Int -> Int", elided 1, code 4 "helper x = x * 3"]
+  d.runs @?= [Run Equal 2, Run Delete 1, Run Insert 1]
+
+-- | Lines "l1" to "l12".
+twelve :: Text
+twelve = Text.unlines ["l" <> Text.pack (show i) | i <- [1 :: Int .. 12]]
+
+-- | An extent of body parts.
+extentOf :: [Span] -> Extent
+extentOf ss = case [Part {span = s, role = BodyPart} | s <- ss] of
+  p : ps -> mkExtent (p :| ps)
+  [] -> error "no part"
+
+-- | A span from start line and column to end line and column.
+at :: Word -> Word -> Word -> Word -> Span
+at l1 c1 l2 c2 =
+  Span (line l1) (col c1) (line l2) (col c2)
+  where
+    line = Line . fromIntegral
+    col = Col . fromIntegral
+
+elisionCounts :: Assertion
+elisionCounts =
+  let parts = [at 1 1 1 3, at 2 1 3 3, at 6 1 6 2, at 6 2 6 3, at 9 1 10 1]
+   in declLines twelve (extentOf parts)
+        @?= [ code 1 "l1",
+              code 2 "l2",
+              code 3 "l3",
+              elided 2,
+              code 6 "l6",
+              elided 2,
+              code 9 "l9"
+            ]
+
+touching :: Assertion
+touching =
+  declLines twelve (extentOf [at 4 1 4 3, at 5 1 5 3])
+    @?= [code 4 "l4", code 5 "l5"]
+
+oneLine :: Assertion
+oneLine = do
+  let t = "module A where\nx :: Int; x = 1\n"
+  declLines t (extentOf [at 2 1 2 9, at 2 11 2 16]) @?= [code 2 "x :: Int; x = 1"]
+
+classContext :: Assertion
+classContext = do
+  let ms =
+        [ ModuleTexts
+            { path = "A.hs",
+              base = Just "module A where\nclass C a where\n  c :: a -> Int\n",
+              head = Just "module A where\nclass Eq a => C a where\n  c :: a -> Int\n"
+            }
+        ]
+  c <- oneChanged ms
+  let ls =
+        Pair
+          { head = declLines (textAt ms (.head) "A.hs") c.head.extent,
+            base = declLines (textAt ms (.base) "A.hs") c.base.extent
+          }
+  ls.base @?= [code 2 "class C a where"]
+  ls.head @?= [code 2 "class Eq a => C a where"]
+  (declDiff KeepWhitespace ls).runs @?= [Run Delete 1, Run Insert 1]
+
+-- | The file diff sees the final newline; here every line gets one.
+-- See Note [Declaration diff].
+finalNewline :: Assertion
+finalNewline = do
+  let texts = Pair {head = "module A where\nf = 1", base = "module A where\nf = 1\n"}
+      e = extentOf [at 2 1 2 6]
+  (lineDiff KeepWhitespace texts).runs @?= [Run Equal 1, Run Delete 1, Run Insert 1]
+  (declDiff KeepWhitespace (fmap (`declLines` e) texts)).runs @?= [Run Equal 1]
+
+addedAllInsert :: Assertion
+addedAllInsert = do
+  let ls = declLines twelve (extentOf [at 1 1 2 3, at 5 1 5 3])
+  (declDiff KeepWhitespace Pair {head = ls, base = []}).runs @?= [Run Insert 4]
+  (declDiff IgnoreWhitespace Pair {head = [], base = ls}).runs @?= [Run Delete 4]
+
+-- * Head marks
+
+-- | The head marks of @f@, from two texts of A.hs.
+marksOf :: Text -> Text -> IO (Pair [Span])
+marksOf b h = do
+  let ms = [ModuleTexts {path = "A.hs", base = Just b, head = Just h}]
+  c <- oneChanged ms
+  let src t ref = case parseSource defaultParseSettings t of
+        Parsed pm ->
+          HeadSource {lines = sourceLines t, tokens = pm.tokens, extent = ref.extent}
+        TextOnly _ -> error "not parsed"
+  pure (headMarks Pair {head = src h c.head, base = src b c.base})
+
+marksExact :: Assertion
+marksExact = do
+  m <-
+    marksOf
+      "module A where\nf :: Int -> Int\nf _ = 1\n"
+      "module A where\nf :: Int -> Bool\nf _ = 1\n"
+  m @?= Pair {head = [at 2 13 2 17], base = [at 2 13 2 16]}
+
+marksTab :: Assertion
+marksTab = do
+  m <-
+    marksOf
+      "module A where\nf ::\tInt ->\tInt\nf _ = 1\n"
+      "module A where\nf ::\tInt ->\tBool\nf _ = 1\n"
+  m @?= Pair {head = [at 2 13 2 17], base = [at 2 13 2 16]}
+
+marksMultiLine :: Assertion
+marksMultiLine = do
+  m <-
+    marksOf
+      "module A where\nf :: P \"ab\\\n  \\cd\" -> Int\nf _ = 1\n"
+      "module A where\nf :: P \"ab\\\n  \\ce\" -> Int\nf _ = 1\n"
+  m @?= Pair {head = [at 2 8 3 7], base = [at 2 8 3 7]}
+
+otherKind :: Assertion
+otherKind = do
+  let k kind t = TokenKey {kind = kind, text = t}
+  tokenMarks Pair {head = [k VarId "a", k VarId "x"], base = [k VarId "a", k ConId "x"]}
+    @?= Pair {head = [SameToken, ChangedToken], base = [SameToken, ChangedToken]}
+
+myersEmpty :: Assertion
+myersEmpty = do
+  let r = myersCore VU.empty VU.empty
+  (r.changed1, r.changed2) @?= (VU.empty, VU.empty)
+  let r' = myersCore VU.empty (VU.fromList [1, 2])
+  (r'.changed1, r'.changed2) @?= (VU.empty, VU.fromList [True, True])
+  let r'' = myersCore (VU.fromList [3]) VU.empty
+  (r''.changed1, r''.changed2) @?= (VU.fromList [True], VU.empty)
+
+-- * Properties
+
+genDeclLines :: Gen [DeclLine]
+genDeclLines =
+  Gen.list (Range.linear 0 20) $
+    Gen.frequency
+      [ (5, code 1 <$> Gen.element ["a", "b", " a", "", "\0", "c  "]),
+        (1, elided <$> Gen.int (Range.linear 1 5))
+      ]
+
+propRunCounts :: Property
+propRunCounts = property $ do
+  b <- forAll genDeclLines
+  h <- forAll genDeclLines
+  ws <- forAll (Gen.element [KeepWhitespace, IgnoreWhitespace])
+  let d = declDiff ws Pair {head = h, base = b}
+      count ops = sum [r.count | r <- d.runs, r.op `elem` ops]
+  count [Equal, Delete] === length b
+  count [Equal, Insert] === length h
+
+propSameExtent :: Property
+propSameExtent = property $ do
+  starts <- forAll (Gen.list (Range.linear 1 6) (Gen.word (Range.linear 1 12)))
+  let count = length starts
+  lens <- forAll (Gen.list (Range.singleton count) (Gen.word (Range.linear 0 3)))
+  -- Head has some lines on top: same extent, other line numbers.
+  shift <- forAll (Gen.word (Range.linear 0 5))
+  let spans d = [at (s + d) 1 (min 12 (s + k) + d) 2 | (s, k) <- zip starts lens]
+      top = Text.replicate (fromIntegral shift) "x\n"
+      b = declLines twelve (extentOf (spans 0))
+      h = declLines (top <> twelve) (extentOf (spans shift))
+  ws <- forAll (Gen.element [KeepWhitespace, IgnoreWhitespace])
+  (declDiff ws Pair {head = h, base = b}).runs === [Run Equal (length b)]
+
+genKeys :: Gen [TokenKey]
+genKeys =
+  Gen.list (Range.linear 0 30) $
+    TokenKey
+      <$> Gen.element [VarId, ConId, Special]
+      <*> Gen.element ["a", "b", "Int", "->"]
+
+propUnmarked :: Property
+propUnmarked = property $ do
+  b <- forAll genKeys
+  h <- forAll genKeys
+  let m = tokenMarks Pair {head = h, base = b}
+      same ks ms = [k | (k, SameToken) <- zip ks ms]
+  same b m.base === same h m.head
+
+propMinimal :: Property
+propMinimal = property $ do
+  b <- forAll genKeys
+  h <- forAll genKeys
+  let m = tokenMarks Pair {head = h, base = b}
+  length (filter (== SameToken) m.base) === lcsLength b h
+
+propClasses :: Property
+propClasses = property $ do
+  b <- forAll genKeys
+  h <- forAll genKeys
+  let cs = tokenClasses Pair {head = h, base = b}
+      all_ = zip (b <> h) (VU.toList cs.base <> VU.toList cs.head)
+  [(k1 == k2, c1 == c2) | (k1, c1) <- all_, (k2, c2) <- all_]
+    === [(k1 == k2, k1 == k2) | (k1, _) <- all_, (k2, _) <- all_]

@@ -4,7 +4,9 @@
 -- modules, dirs base and head (a missing one: no module on that side):
 -- each X.hs in them is the loose module X.hs, and each other file is a
 -- change of the file pairing (added, removed, or modified if its bytes
--- differ). The result is dumped to changes.json next to them.
+-- differ). The result is dumped to changes.json next to them. A few
+-- cases also dump each entry's declaration diff and head marks to
+-- decl-diffs.txt.
 --
 -- Tests run from the package dir, so fixtures/semdiff is one level up.
 module HaskellReviewer.Core.SemanticDiffGoldenTest (tests) where
@@ -25,7 +27,7 @@ import HaskellReviewer.Core.SemanticDiff
     semanticDiff,
   )
 import HaskellReviewer.Effects.Parser (parseGuarded)
-import SemanticDiffDump (dumpChanges)
+import SemanticDiffDump (dumpChanges, dumpDeclDiffs)
 import SemanticDiffSupport (Loose (..), SideText, looseModule, pairSides, sideText)
 import System.Directory qualified as Dir
 import System.FilePath (takeExtension)
@@ -40,6 +42,16 @@ tests =
       : [ goldenVsString c (fixtureDir <> c <> "/changes.json") (run c)
         | c <- cases
         ]
+        <> [ goldenVsString
+               (c <> " (decl diffs)")
+               (fixtureDir <> c <> "/decl-diffs.txt")
+               (runDeclDiffs c)
+           | c <- declCases
+           ]
+
+-- | The cases that also dump decl-diffs.txt.
+declCases :: [FilePath]
+declCases = ["cross-module-move", "move-sig", "sig", "class-context", "rename-09"]
 
 -- | One dir each. Expected classes: spikes/semantic-diff/cases/expected.tsv
 -- for the cases from the spike.
@@ -184,11 +196,27 @@ fixtureDir = "../fixtures/semdiff/"
 
 run :: FilePath -> IO LBS.ByteString
 run c = do
+  l <- load c
+  pure (dumpChanges (semanticDiff defaultRenameThreshold l.pairs l.files))
+
+runDeclDiffs :: FilePath -> IO LBS.ByteString
+runDeclDiffs c = do
+  l <- load c
+  pure (dumpDeclDiffs l.pairs (semanticDiff defaultRenameThreshold l.pairs l.files))
+
+-- | A case's modules, and the changes of the other files.
+data Loaded = Loaded
+  { pairs :: [ModulePair],
+    files :: [Change]
+  }
+
+load :: FilePath -> IO Loaded
+load c = do
   multiBase <- Dir.doesDirectoryExist (dir <> "/base")
   multiHead <- Dir.doesDirectoryExist (dir <> "/head")
   pairs <- if multiBase || multiHead then modules else oneModule
   changes <- if multiBase || multiHead then otherFiles else pure []
-  pure (dumpChanges (semanticDiff defaultRenameThreshold pairs changes))
+  pure Loaded {pairs = pairs, files = changes}
   where
     dir = fixtureDir <> c
     -- base.hs and head.hs: the module A.hs.
@@ -254,8 +282,9 @@ noStale = do
     files d = do
       fs <- Dir.listDirectory (fixtureDir <> d)
       let multi = any (`elem` ["base", "head"]) fs
+          decl = ["decl-diffs.txt" | d `elem` declCases]
           allowed
-            | multi = ["base", "head", "changes.json"]
-            | otherwise = ["base.hs", "head.hs", "changes.json"]
+            | multi = ["base", "head", "changes.json"] <> decl
+            | otherwise = ["base.hs", "head.hs", "changes.json"] <> decl
           extra = [f | f <- fs, f `notElem` allowed]
       (d, extra) @?= (d, [])

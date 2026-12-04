@@ -1,0 +1,6 @@
+== val:helper A.hs -> val:helper B.hs
+- 2 . | helper :: Int -> Int
++ . 2 | helper :: Integer -> Integer
+= 3 3 | helper x = x * 2 + 1
+marks base: 2:11-2:14 Int 2:18-2:21 Int
+marks head: 2:11-2:18 Integer 2:22-2:29 Integer

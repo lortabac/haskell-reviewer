@@ -59,6 +59,7 @@ import LineDiffSupport
     genRepetitivePair,
     genUnrelatedPair,
     hugePair,
+    lcsLength,
     parseGitVersion,
     renderLf,
   )
@@ -258,21 +259,6 @@ myersMinimal = property $ do
   r.heuristics === 0
   keptA === keptB
   length keptA === lcsLength a b
-
--- | Plain dynamic-programming LCS length, one row per line of @a@.
-lcsLength :: [Int] -> [Int] -> Int
-lcsLength a b = first (foldr row (replicate (length b + 1) 0) a)
-  where
-    -- below: the row for the lines after x.
-    row x below =
-      foldr
-        (\(y, down, diag) acc -> cell x y down diag acc : acc)
-        [0]
-        (zip3 b below (drop 1 below))
-    cell x y down diag acc = if x == y then 1 + diag else max down (first acc)
-    first = \case
-      v : _ -> v
-      [] -> 0
 
 -- | Every compaction path runs often enough.
 coverage :: Property
