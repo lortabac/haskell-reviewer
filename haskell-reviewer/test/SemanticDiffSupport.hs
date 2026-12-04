@@ -4,7 +4,11 @@ module SemanticDiffSupport
   ( -- * Sides
     looseModule,
     moduleSide,
+    SideText (..),
+    sideText,
     pairSides,
+    onBoth,
+    diffPairs,
     Loose (..),
 
     -- * Generated modules
@@ -26,15 +30,22 @@ where
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.DeclSimilarity (RenameThreshold)
+import HaskellReviewer.Core.LineDiff (LineDiff (..), Whitespace (..), lineDiff)
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
 import HaskellReviewer.Core.Modules (ModuleId (..))
 import HaskellReviewer.Core.Parser (ParseSettings)
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.SemanticDiff
-  ( ModuleSide (..),
+  ( Changes,
+    ModulePair,
+    ModuleSide (..),
+    OnBoth (OnBoth),
     PairSides (..),
     ParsedSide (..),
     SideContent (..),
+    TextDiff (..),
+    semanticDiff,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
 import Hedgehog (Gen)
@@ -66,13 +77,35 @@ moduleSide p settings text = \case
       }
   TextOnly _ -> ModuleSide {path = p, settings = settings, content = SideNotParsed}
 
+-- | A side and its text. A side not parsed keeps no text, but the line
+-- diff needs it.
+data SideText = SideText
+  { text :: Text,
+    side :: ModuleSide
+  }
+
+-- | 'moduleSide', with the text.
+sideText :: RelPath -> ParseSettings -> Text -> ModuleParse -> SideText
+sideText p settings text r = SideText {text = text, side = moduleSide p settings text r}
+
 -- | Which sides a module is on, from the sides there are.
-pairSides :: Maybe ModuleSide -> Maybe ModuleSide -> Maybe PairSides
+pairSides :: Maybe SideText -> Maybe SideText -> Maybe PairSides
 pairSides b h = case (b, h) of
-  (Just x, Just y) -> Just (BothSides Pair {base = x, head = y})
-  (Just x, Nothing) -> Just (BaseOnly x)
-  (Nothing, Just y) -> Just (HeadOnly y)
+  (Just x, Just y) -> Just (onBoth Pair {base = x, head = y})
+  (Just x, Nothing) -> Just (BaseOnly x.side)
+  (Nothing, Just y) -> Just (HeadOnly y.side)
   (Nothing, Nothing) -> Nothing
+
+-- | A module on both sides, with the line diff of the texts.
+onBoth :: Pair SideText -> PairSides
+onBoth p =
+  -- Positional: GenDecl has a field named lines too.
+  BothSides
+    (OnBoth (fmap (.side) p) (TextDiffed (lineDiff KeepWhitespace (fmap (.text) p)).runs))
+
+-- | The semantic diff with no file changes.
+diffPairs :: RenameThreshold -> [ModulePair] -> Changes
+diffPairs t ps = semanticDiff t ps []
 
 -- * Generated modules
 

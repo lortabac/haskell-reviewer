@@ -2,7 +2,7 @@
 -- are in "HaskellReviewer.Core.SemanticDiffGoldenTest".
 module HaskellReviewer.Core.SemanticDiffTest (tests) where
 
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort)
@@ -26,7 +26,11 @@ import HaskellReviewer.Core.Parser
   )
 import HaskellReviewer.Core.RelPath (RelPath)
 import HaskellReviewer.Core.SemanticDiff
-  ( Change (..),
+  ( Area (..),
+    AreaChange (..),
+    BothFound (..),
+    BothOther (..),
+    Change (..),
     ChangedEntry (..),
     Changes (..),
     DeclRef (..),
@@ -35,17 +39,21 @@ import HaskellReviewer.Core.SemanticDiff
     EntryChange (..),
     Link (..),
     ModuleMove (..),
+    ModuleOther (..),
     ModulePair (..),
     ModuleSide (..),
     Notice (..),
+    Other (..),
+    OtherFound (..),
     PairSides (..),
+    SettingsGroup (..),
+    SettingsOwner (..),
     SideContent (..),
     SkippedKind (..),
     UnitKind (..),
     forceChanges,
     isMoved,
     isRenamed,
-    semanticDiff,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Span (..))
@@ -67,17 +75,21 @@ import SemanticDiffSupport
   ( GenDecl (..),
     GenModule (..),
     Loose (..),
+    SideText (..),
     addComments,
+    diffPairs,
     editGaps,
     editModule,
     genModule,
     looseModule,
     mainLineChanged,
     moduleSide,
+    onBoth,
     pairSides,
     renameType,
     renameVars,
     renderModule,
+    sideText,
   )
 import System.Directory qualified as Dir
 import System.FilePath (takeExtension)
@@ -91,7 +103,7 @@ tests =
     "Semantic diff"
     [ testCase "a CPP flag that switches a body: body changed" cppBody,
       testCase "a CPP flag that makes a name a macro: body changed" cppMacro,
-      testCase "other settings, same tokens: no entry" settingsOnly,
+      testCase "other settings, same tokens: no entry, a settings line" settingsOnly,
       testCase "a side not parsed: no entries, other modules unaffected" notParsed,
       testCase "every decls fixture against itself: nothing" fixturesSame,
       testCase "forceChanges forces a result" forced,
@@ -104,6 +116,7 @@ tests =
       testProperty "same module on both sides: nothing" propSame,
       testProperty "whitespace edits: formatting only" propWhitespace,
       testProperty "comment edits: formatting only" propComments,
+      testProperty "declarations shuffled with their comments: nothing" propShuffle,
       testProperty "other instance variables: nothing" propRename,
       testProperty "the order of the modules doesn't matter" propOrder,
       testProperty "a value renamed: moved or renamed only" propRenameValue,
@@ -115,14 +128,14 @@ tests =
 -- * Helpers
 
 -- | One module, A.hs, on both sides.
-diffA :: Pair ModuleSide -> Changes
-diffA p = semanticDiff t [ModulePair (looseModule "A.hs").id (BothSides p)]
+diffA :: Pair SideText -> Changes
+diffA p = diffPairs t [ModulePair (looseModule "A.hs").id (onBoth p)]
   where
     t = defaultRenameThreshold
 
 -- | A.hs on both sides, each text with its settings.
 diffOne :: Pair (ParseSettings, Text) -> Changes
-diffOne = diffA . fmap (\(s, t) -> moduleSide aPath s t (parseSource s t))
+diffOne = diffA . fmap (\(s, t) -> sideText aPath s t (parseSource s t))
 
 aPath :: RelPath
 aPath = (looseModule "A.hs").path
@@ -198,25 +211,33 @@ cppMacro =
 settingsOnly :: Assertion
 settingsOnly =
   diffOne Pair {base = withText t, head = (withFlag "-DBAR", t)}
-    @?= Changes [] []
+    @?= Changes [] [] [SettingsOnly SettingsGroup {owner = LooseModules, count = 1}]
   where
     t = Text.unlines ["{-# LANGUAGE CPP #-}", "module A where", "f :: Int", "f = 1"]
 
 notParsed :: Assertion
 notParsed =
-  summary (semanticDiff defaultRenameThreshold [broken, fine]) @?= [("body", "val:f")]
+  summary (diffPairs defaultRenameThreshold [broken, fine]) @?= [("body", "val:f")]
   where
     aId = (looseModule "A.hs").id
     b = looseModule "B.hs"
     notParsedSide =
-      ModuleSide {path = aPath, settings = defaultParseSettings, content = SideNotParsed}
-    parsedSide p t = moduleSide p s t (parseSource s t)
+      SideText
+        { text = "module A where\nf = = 1\n",
+          side =
+            ModuleSide
+              { path = aPath,
+                settings = defaultParseSettings,
+                content = SideNotParsed
+              }
+        }
+    parsedSide p t = sideText p s t (parseSource s t)
     s = defaultParseSettings
     broken =
       ModulePair
         { module_ = aId,
           sides =
-            BothSides
+            onBoth
               Pair
                 { base = parsedSide aPath "module A where\nf = 1\n",
                   head = notParsedSide
@@ -226,7 +247,7 @@ notParsed =
       ModulePair
         { module_ = b.id,
           sides =
-            BothSides
+            onBoth
               Pair
                 { base = parsedSide b.path "module B where\nf = 1\n",
                   head = parsedSide b.path "module B where\nf = 2\n"
@@ -242,8 +263,8 @@ fixturesSame = do
   forM_ [f | f <- files, takeExtension f == ".hs"] $ \f -> do
     text <- Text.Encoding.decodeUtf8Lenient <$> BS.readFile (declsDir <> f)
     r <- parseGuarded defaultParseSettings text
-    let side = moduleSide aPath defaultParseSettings text r
-    (f, diffA Pair {base = side, head = side}) @?= (f, Changes [] [])
+    let side = sideText aPath defaultParseSettings text r
+    (f, diffA Pair {base = side, head = side}) @?= (f, Changes [] [] [])
 
 forced :: Assertion
 forced = do
@@ -257,7 +278,7 @@ classCut = do
   r <- parseGuarded defaultParseSettings text
   let side = moduleSide aPath defaultParseSettings text r
       added =
-        semanticDiff
+        diffPairs
           defaultRenameThreshold
           [ModulePair (looseModule "A.hs").id (HeadOnly side)]
       refs = [x | Added x <- added.entries]
@@ -351,10 +372,10 @@ thresholdUsed = do
   summary (diffOne rename075) @?= [("added", "val:handle"), ("removed", "val:process")]
   let low = fromMaybe (error "0.5") (renameThreshold 0.5)
       c =
-        semanticDiff
+        diffPairs
           low
-          [ModulePair (looseModule "A.hs").id (BothSides (fmap side rename075))]
-      side (s, t) = moduleSide aPath s t (parseSource s t)
+          [ModulePair (looseModule "A.hs").id (onBoth (fmap side rename075))]
+      side (s, t) = sideText aPath s t (parseSource s t)
   summary c @?= [("body renamed", "val:handle")]
   assertBool "inferred" (not (null [l | Changed e <- c.entries, Inferred l <- [e.link]]))
 
@@ -364,7 +385,7 @@ forcedMoves = do
       a = "module A where\n"
       b = "module B where\n"
       c =
-        semanticDiff
+        diffPairs
           defaultRenameThreshold
           [ unitPair "A.hs" (Just (a <> helper)) (Just a),
             unitPair "B.hs" (Just b) (Just (b <> helper)),
@@ -384,15 +405,15 @@ unitPair file b h =
     }
   where
     m = looseModule file
-    side t = moduleSide m.path defaultParseSettings t (parseSource defaultParseSettings t)
+    side t = sideText m.path defaultParseSettings t (parseSource defaultParseSettings t)
 
 -- * Properties
 
 -- | Parse a generated module, or fail with its text.
-parsedGen :: Text -> Text -> PropertyT IO ModuleSide
+parsedGen :: Text -> Text -> PropertyT IO SideText
 parsedGen file t = case parseSource defaultParseSettings t of
   r@(Parsed _) ->
-    pure (moduleSide (looseModule file).path defaultParseSettings t r)
+    pure (sideText (looseModule file).path defaultParseSettings t r)
   TextOnly _ -> do
     annotate (Text.unpack t)
     failure
@@ -407,19 +428,52 @@ propSame :: Property
 propSame = property $ do
   m <- forAll (genModule "A")
   c <- diffGen m m
-  c === Changes [] []
+  c === Changes [] [] []
 
+-- | Other changes: blank lines only, so a quiet line, and only with no
+-- entry.
 propWhitespace :: Property
 propWhitespace = property $ do
   m <- forAll (genModule "A")
   m' <- forAll (editGaps m)
-  formattingOnly m m' =<< diffGen m m'
+  c <- diffGen m m'
+  formattingOnly m m' c
+  [a | a <- otherAreas c, a /= NoTokenText] === []
+  unless (null c.entries) (otherAreas c === [])
 
+-- | Other changes: the comment lines between declarations only.
 propComments :: Property
 propComments = property $ do
   m <- forAll (genModule "A")
   m' <- forAll (addComments m)
-  formattingOnly m m' =<< diffGen m m'
+  c <- diffGen m m'
+  formattingOnly m m' c
+  [a | a <- otherAreas c, a /= OtherText] === []
+  length c.others === length (otherAreas c)
+  -- A comment line added between declarations: an other line.
+  let commentAdded = or [a.after /= b.after | (a, b) <- zip m.decls m'.decls]
+  when commentAdded (assert (OtherText `elem` otherAreas c))
+
+-- | Declarations shuffled in their module, each with its own comment
+-- after it: nothing.
+propShuffle :: Property
+propShuffle = property $ do
+  m <- forAll (genModule "A")
+  let about d = d {after = ("-- about " <> d.mainId) : d.after}
+      commented = m {decls = map about m.decls}
+  ds <- forAll (Gen.shuffle commented.decls)
+  c <- diffGen commented commented {decls = ds}
+  c === Changes [] [] []
+
+-- | The areas of the module lines.
+otherAreas :: Changes -> [Area]
+otherAreas c =
+  [ a.area
+  | InModule o <- c.others,
+    Both b <- [o.found],
+    OutsideUnits as <- [b.found],
+    a <- NonEmpty.toList as
+  ]
 
 -- | Every entry is formatting, and each declaration whose main line
 -- changed has one.
@@ -443,7 +497,7 @@ propRename = property $ do
   m <- forAll (genModule "A")
   m' <- forAll (renameVars m)
   c <- diffGen m m'
-  c === Changes [] []
+  c === Changes [] [] []
 
 propOrder :: Property
 propOrder = property $ do
@@ -452,10 +506,10 @@ propOrder = property $ do
   oneSided <- forAll (Gen.element [1 .. n])
   pairs <- mapM (build oneSided) ms
   shuffled <- forAll (Gen.shuffle [0 .. n - 1])
-  let c = semanticDiff defaultRenameThreshold pairs
+  let c = diffPairs defaultRenameThreshold pairs
   forceChanges c === ()
   refsOnce c
-  c === semanticDiff defaultRenameThreshold (map (pairs !!) shuffled)
+  c === diffPairs defaultRenameThreshold (map (pairs !!) shuffled)
   where
     modulePair :: Int -> Gen (Int, GenModule, GenModule)
     modulePair i = do
@@ -468,9 +522,9 @@ propOrder = property $ do
       bs <- parsedGen file (renderModule b)
       hs <- parsedGen file (renderModule h)
       let sides
-            | i /= oneSided = BothSides Pair {base = bs, head = hs}
-            | even i = HeadOnly hs
-            | otherwise = BaseOnly bs
+            | i /= oneSided = onBoth Pair {base = bs, head = hs}
+            | even i = HeadOnly hs.side
+            | otherwise = BaseOnly bs.side
       pure (ModulePair (looseModule file).id sides)
 
 -- | Each unit is in at most one entry or module move, on each side:
@@ -489,7 +543,7 @@ refsOnce c = do
 -- | Parse the modules and diff them: each (file, base, head), a
 -- missing side as 'Nothing'.
 diffModules :: [(Text, Maybe Text, Maybe Text)] -> PropertyT IO Changes
-diffModules ms = semanticDiff defaultRenameThreshold <$> mapM one ms
+diffModules ms = diffPairs defaultRenameThreshold <$> mapM one ms
   where
     one (file, b, h) = do
       bs <- mapM (parsedGen file) b

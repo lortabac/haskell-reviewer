@@ -2,8 +2,9 @@
 -- fixtures/semdiff with base.hs and head.hs (a missing one: the module
 -- is on one side only), loaded as the loose module A.hs. Or, for more
 -- modules, dirs base and head (a missing one: no module on that side):
--- each X.hs in them is the loose module X.hs. The result is dumped to
--- changes.json next to them.
+-- each X.hs in them is the loose module X.hs, and each other file is a
+-- change of the file pairing (added, removed, or modified if its bytes
+-- differ). The result is dumped to changes.json next to them.
 --
 -- Tests run from the package dir, so fixtures/semdiff is one level up.
 module HaskellReviewer.Core.SemanticDiffGoldenTest (tests) where
@@ -17,14 +18,15 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.DeclSimilarity (defaultRenameThreshold)
 import HaskellReviewer.Core.Parser (defaultParseSettings)
+import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
+import HaskellReviewer.Core.Renames (Change (..), ModifiedFile (..))
 import HaskellReviewer.Core.SemanticDiff
   ( ModulePair (..),
-    ModuleSide,
     semanticDiff,
   )
 import HaskellReviewer.Effects.Parser (parseGuarded)
 import SemanticDiffDump (dumpChanges)
-import SemanticDiffSupport (Loose (..), looseModule, moduleSide, pairSides)
+import SemanticDiffSupport (Loose (..), SideText, looseModule, pairSides, sideText)
 import System.Directory qualified as Dir
 import System.FilePath (takeExtension)
 import Test.Tasty (TestTree, testGroup)
@@ -143,13 +145,38 @@ cases =
     "rename-type-shared-partial",
     "rename-type-and-class",
     "rename-type-operator",
-    -- No entry: unchanged, or text outside every unit.
+    -- No entry: unchanged, or moved in its file.
     "unchanged",
     "moved-in-file",
+    -- Other changes.
     "cpp-excluded",
     "splice",
     "parse-error",
-    "trailing-comment"
+    "trailing-comment",
+    "other-file-pragmas",
+    "other-pragma-reorder",
+    "other-pragma-after-comment",
+    "other-module-header",
+    "other-export-list",
+    "other-export-reorder",
+    "other-imports",
+    "other-import-reorder",
+    "other-top-comment",
+    "other-pragmas-block",
+    "other-cpp-between-decls",
+    "other-blank-only",
+    "other-blank-with-entry",
+    "other-trailing-space",
+    "other-moved-with-comment",
+    "other-moved-three",
+    "other-import-reverse",
+    "other-licence-header",
+    "splice-two",
+    "splice-moved",
+    "not-parsed-base",
+    "module-added-not-parsed",
+    "other-files",
+    "module-only-reexport"
   ]
 
 fixtureDir :: FilePath
@@ -160,7 +187,8 @@ run c = do
   multiBase <- Dir.doesDirectoryExist (dir <> "/base")
   multiHead <- Dir.doesDirectoryExist (dir <> "/head")
   pairs <- if multiBase || multiHead then modules else oneModule
-  pure (dumpChanges (semanticDiff defaultRenameThreshold pairs))
+  changes <- if multiBase || multiHead then otherFiles else pure []
+  pure (dumpChanges (semanticDiff defaultRenameThreshold pairs changes))
   where
     dir = fixtureDir <> c
     -- base.hs and head.hs: the module A.hs.
@@ -179,23 +207,39 @@ run c = do
             pure (pairOf f b h)
         )
         (Map.keys (Map.fromList [(f, ()) | f <- bs <> hs]))
-    hsFiles d = do
+    hsFiles d = filter (\f -> takeExtension f == ".hs") <$> filesIn d
+    filesIn d = do
       there <- Dir.doesDirectoryExist d
-      if there
-        then filter (\f -> takeExtension f == ".hs") <$> Dir.listDirectory d
-        else pure []
+      if there then Dir.listDirectory d else pure []
+    -- The files that are not modules: changes of the file pairing.
+    otherFiles = do
+      bs <- filter (\f -> takeExtension f /= ".hs") <$> filesIn (dir <> "/base")
+      hs <- filter (\f -> takeExtension f /= ".hs") <$> filesIn (dir <> "/head")
+      concat
+        <$> mapM
+          (fileChange bs hs)
+          (Map.keys (Map.fromList [(f, ()) | f <- bs <> hs]))
+    fileChange bs hs f = case (f `elem` bs, f `elem` hs) of
+      (True, True) -> do
+        b <- BS.readFile (dir <> "/base/" <> f)
+        h <- BS.readFile (dir <> "/head/" <> f)
+        pure [Modified ModifiedFile {path = relPath f, note = Nothing} | b /= h]
+      (True, False) -> pure [Removed (relPath f)]
+      _ -> pure [Added (relPath f)]
+    relPath :: FilePath -> RelPath
+    relPath f = fromMaybe (error ("bad path " <> f)) (relPathFromSegments [Text.pack f])
     pairOf f b h =
       ModulePair
         { module_ = (looseModule (Text.pack f)).id,
           sides = fromMaybe (error ("no side in " <> c)) (pairSides b h)
         }
-    side :: FilePath -> FilePath -> IO (Maybe ModuleSide)
+    side :: FilePath -> FilePath -> IO (Maybe SideText)
     side f file = do
       there <- Dir.doesFileExist file
       if there
         then do
           text <- Text.Encoding.decodeUtf8Lenient <$> BS.readFile file
-          Just . moduleSide (looseModule (Text.pack f)).path defaultParseSettings text
+          Just . sideText (looseModule (Text.pack f)).path defaultParseSettings text
             <$> parseGuarded defaultParseSettings text
         else pure Nothing
 

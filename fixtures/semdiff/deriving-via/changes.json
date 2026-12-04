@@ -3,4 +3,7 @@
 {"class":"signature","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:Semigroup:N","kind":"instance clause via","parts":["head 4:29-4:38","head 4:40-4:53"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Semigroup:N","kind":"instance clause via","parts":["head 4:29-4:38","head 4:40-4:57"]}}
 ],
 "notices": [
+],
+"others": [
+{"other":"area","module":"A.hs","path":"A.hs","area":"imports","at":"head 3"}
 ]}

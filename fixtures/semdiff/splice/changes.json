@@ -1,4 +1,7 @@
 {"entries": [
 ],
 "notices": [
+],
+"others": [
+{"other":"area","module":"A.hs","path":"A.hs","area":"splice","at":"head 5"}
 ]}

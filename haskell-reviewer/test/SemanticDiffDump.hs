@@ -1,5 +1,5 @@
--- | A JSON dump of a semantic diff, for golden tests: one entry or
--- notice per line. A test format, not the wire.
+-- | A JSON dump of a semantic diff, for golden tests: one entry,
+-- notice or other change per line. A test format, not the wire.
 module SemanticDiffDump (dumpChanges) where
 
 import Data.Aeson (Series, pairs, (.=))
@@ -13,11 +13,18 @@ import HaskellReviewer.Core.DeclSimilarity (Score, scoreValue)
 import HaskellReviewer.Core.Decls (Extent (..), Part (..), PartRole (..))
 import HaskellReviewer.Core.Modules (renderModuleId)
 import HaskellReviewer.Core.Names (renderDeclId)
+import HaskellReviewer.Core.Project (PackageName (..), renderComponentName)
 import HaskellReviewer.Core.RelPath (relPathText)
+import HaskellReviewer.Core.Renames qualified as Renames
 import HaskellReviewer.Core.SemanticDiff
-  ( Change (..),
+  ( Area (..),
+    AreaChange (..),
+    BothFound (..),
+    BothOther (..),
+    Change (..),
     ChangedEntry (..),
     Changes (..),
+    ComponentRef (..),
     DeclRef (..),
     DocsAlso (..),
     Entry (..),
@@ -25,8 +32,15 @@ import HaskellReviewer.Core.SemanticDiff
     FormKey (..),
     Link (..),
     ModuleMove (..),
+    ModuleOther (..),
+    NotParsedOn (..),
     Notice (..),
+    Other (..),
+    OtherFound (..),
+    SettingsGroup (..),
+    SettingsOwner (..),
     SharedKey (..),
+    SideLine (..),
     SkippedKind (..),
     StrategyKey (..),
     UnitKind (..),
@@ -34,17 +48,23 @@ import HaskellReviewer.Core.SemanticDiff
     isRenamed,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
-import HaskellReviewer.Core.Span (renderSpan)
+import HaskellReviewer.Core.Span (Line (..), renderSpan)
 import Numeric (showFFloat)
 
--- | The entries, then the notices.
+-- | The entries, then the notices, then the other changes (only if
+-- there are some, so older dumps don't change).
 dumpChanges :: Changes -> LBS.ByteString
 dumpChanges c =
   "{\"entries\": [\n"
     <> rows (map entry c.entries)
     <> "],\n\"notices\": [\n"
     <> rows (map notice c.notices)
-    <> "]}\n"
+    <> "]"
+    <> ( if null c.others
+           then ""
+           else ",\n\"others\": [\n" <> rows (concatMap other c.others) <> "]"
+       )
+    <> "}\n"
   where
     -- A comma after each row but the last.
     rows xs = mconcat (zipWith (<>) xs (map (const ",\n") (drop 1 xs) <> ["\n"]))
@@ -171,3 +191,76 @@ notice = \case
 
 obj :: Series -> LBS.ByteString
 obj = encodingToLazyByteString . pairs
+
+-- | A module's areas: one row each.
+other :: Other -> [LBS.ByteString]
+other = \case
+  InModule m -> case m.found of
+    OnlyBase p -> [onlyNotParsed m p NotParsedOnBase]
+    OnlyHead p -> [onlyNotParsed m p NotParsedOnHead]
+    Both b -> case b.found of
+      OutsideUnits as ->
+        [ obj $
+            "other" .= ("area" :: Text)
+              <> "module" .= renderModuleId m.module_
+              <> "path" .= pathsText b.paths
+              <> "area" .= areaText a.area
+              <> "at" .= sideLine a.first
+        | a <- NonEmpty.toList as
+        ]
+      NotParsed on -> [notParsed m on]
+      OtherTooSlow ->
+        [obj ("other" .= ("too-slow" :: Text) <> "module" .= renderModuleId m.module_)]
+  SettingsOnly g ->
+    [ obj $
+        "other" .= ("settings-only" :: Text)
+          <> "component" .= ownerText g.owner
+          <> "modules" .= g.count
+    ]
+  FileOther ch ->
+    [obj ("other" .= ("file" :: Text) <> fileChange ch)]
+  where
+    notParsed m on =
+      obj $
+        "other" .= ("not-parsed" :: Text)
+          <> "module" .= renderModuleId m.module_
+          <> "side" .= notParsedText on
+    onlyNotParsed m p on =
+      obj $
+        "other" .= ("not-parsed" :: Text)
+          <> "module" .= renderModuleId m.module_
+          <> "path" .= relPathText p
+          <> "side" .= notParsedText on
+    pathsText p
+      | p.base == p.head = relPathText p.head
+      | otherwise = relPathText p.base <> " -> " <> relPathText p.head
+    sideLine = \case
+      OnHead (Line n) -> "head " <> Text.pack (show n)
+      OnBase (Line n) -> "base " <> Text.pack (show n)
+    notParsedText = \case
+      NotParsedOnBase -> "base" :: Text
+      NotParsedOnHead -> "head"
+      NotParsedOnBoth -> "both"
+    ownerText = \case
+      InComponent r ->
+        let PackageName n = r.package in n <> ":" <> renderComponentName r.component
+      LooseModules -> "loose" :: Text
+    fileChange = \case
+      Renames.Added p -> "change" .= ("added" :: Text) <> "path" .= relPathText p
+      Renames.Removed p -> "change" .= ("removed" :: Text) <> "path" .= relPathText p
+      Renames.Modified m ->
+        "change" .= ("modified" :: Text) <> "path" .= relPathText m.path
+      Renames.Renamed r ->
+        "change" .= ("renamed" :: Text)
+          <> "path" .= (relPathText r.from <> " -> " <> relPathText r.to)
+
+-- | Area names in the dump.
+areaText :: Area -> Text
+areaText = \case
+  FilePragmas -> "file-pragmas"
+  HeaderArea -> "module-header"
+  ExportList -> "export-list"
+  Imports -> "imports"
+  SpliceArea -> "splice"
+  OtherText -> "other"
+  NoTokenText -> "outside-units-no-token"

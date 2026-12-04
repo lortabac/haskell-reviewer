@@ -6,6 +6,8 @@ module HaskellReviewer.Core.SemanticDiff
   ( -- * Input
     ModulePair (..),
     PairSides (..),
+    OnBoth (..),
+    TextDiff (..),
     ModuleSide (..),
     SideContent (..),
     ParsedSide (..),
@@ -29,6 +31,18 @@ module HaskellReviewer.Core.SemanticDiff
     SharedKey (..),
     SkippedKind (..),
     ModuleMove (..),
+    Other (..),
+    ModuleOther (..),
+    OtherFound (..),
+    BothOther (..),
+    BothFound (..),
+    NotParsedOn (..),
+    AreaChange (..),
+    SideLine (..),
+    Area (..),
+    SettingsGroup (..),
+    SettingsOwner (..),
+    ComponentRef (..),
 
     -- * Operations
     semanticDiff,
@@ -59,7 +73,6 @@ import HaskellReviewer.Core.DeclSimilarity
     scoreValue,
   )
 import HaskellReviewer.Core.Decls (Extent (..), Part (..))
-import HaskellReviewer.Core.ModuleModel (ParsedModule)
 import HaskellReviewer.Core.Modules (ModuleId, renderModuleId)
 import HaskellReviewer.Core.Names
   ( DeclId (..),
@@ -68,9 +81,34 @@ import HaskellReviewer.Core.Names
     forceDeclId,
     renderDeclId,
   )
-import HaskellReviewer.Core.Parser (ParseSettings)
 import HaskellReviewer.Core.Parser.InstanceKey (RenamedHead (..), isSym, renameKeyNames)
 import HaskellReviewer.Core.RelPath (RelPath)
+import HaskellReviewer.Core.Renames qualified as Renames
+import HaskellReviewer.Core.SemanticDiff.Input
+  ( ModulePair (..),
+    ModuleSide (..),
+    OnBoth (..),
+    PairSides (..),
+    ParsedSide (..),
+    SideContent (..),
+    TextDiff (..),
+  )
+import HaskellReviewer.Core.SemanticDiff.Other
+  ( Area (..),
+    AreaChange (..),
+    BothFound (..),
+    BothOther (..),
+    ComponentRef (..),
+    ModuleOther (..),
+    NotParsedOn (..),
+    Other (..),
+    OtherFound (..),
+    SettingsGroup (..),
+    SettingsOwner (..),
+    SideLine (..),
+    forceOthers,
+    otherChanges,
+  )
 import HaskellReviewer.Core.SemanticDiff.Units
   ( Change (..),
     DocsAlso (..),
@@ -95,7 +133,7 @@ import HaskellReviewer.Core.Span (Line, Span (..))
 
 The Changes view (SPEC §4.6) lists the declarations a change touches,
 each with one class. This module finds them from the parsed modules of
-both sides. It uses no line diff.
+both sides.
 
 Units ("HaskellReviewer.Core.SemanticDiff.Units"): top-level
 declarations, class methods, instances and top-level type or data
@@ -145,6 +183,9 @@ and the form are the same (and the settings too), none is built.
 A module pair with a side not parsed gives no entries. The units of a
 module on one side only go to the moves and renames too.
 
+Entries use no line diff. Other changes do: the caller's, in the input
+(Note [Other changes] in "HaskellReviewer.Core.SemanticDiff.Other").
+
 Order: module, unit kind ('kindRank'), first line, rendered id. A
 Removed entry sorts by its base side, the others by their head side.
 Notices: shared keys (by module and id), then skipped rename kinds
@@ -152,46 +193,14 @@ Notices: shared keys (by module and id), then skipped rename kinds
 in the input once; then the input order doesn't change the result.
 -}
 
--- * Input
-
--- | One module, on the sides it is on. A 'ModuleId' appears once in the
--- input.
-data ModulePair = ModulePair
-  { module_ :: ModuleId,
-    sides :: PairSides
-  }
-
--- | Which sides have the module.
-data PairSides
-  = BaseOnly ModuleSide
-  | HeadOnly ModuleSide
-  | BothSides (Pair ModuleSide)
-
--- | A module on one side.
-data ModuleSide = ModuleSide
-  { path :: RelPath,
-    settings :: ParseSettings,
-    content :: SideContent
-  }
-
--- | Did it parse?
-data SideContent
-  = SideParsed ParsedSide
-  | -- | Text only (SPEC §3.1).
-    SideNotParsed
-
--- | A parsed module and its text.
-data ParsedSide = ParsedSide
-  { text :: Text,
-    parsed :: ParsedModule
-  }
-
 -- * Output
 
 -- | What the change touches, in order. See Note [Semantic diff].
 data Changes = Changes
   { entries :: [Entry],
-    notices :: [Notice]
+    notices :: [Notice],
+    -- | See Note [Other changes] in "HaskellReviewer.Core.SemanticDiff.Other".
+    others :: [Other]
   }
   deriving (Eq, Show)
 
@@ -289,17 +298,14 @@ data ModuleMove = ModuleMove
 
 -- * Operations
 
--- | The semantic diff of some modules. See Note [Semantic diff] and
--- Note [Moves and renames].
-semanticDiff :: RenameThreshold -> [ModulePair] -> Changes
-semanticDiff t pairs =
+-- | The semantic diff of some modules, with the changes of the file
+-- pairing (for Other changes). See Note [Semantic diff] and Note [Moves
+-- and renames].
+semanticDiff :: RenameThreshold -> [ModulePair] -> [Renames.Change] -> Changes
+semanticDiff t pairs fileChanges =
   Changes
-    { entries =
-        sortOn entryKey $
-          concatMap (.entries) results
-            <> [Changed l.entry | l <- kept]
-            <> [Removed p.ref | p <- follows.pass.left.base]
-            <> [Added p.ref | p <- follows.pass.left.head],
+    { entries = entries,
+      others = otherChanges touched pairs fileChanges,
       notices =
         sortBy noticeOrder $
           filter (not . replacedNotice) (concatMap (.notices) results)
@@ -308,6 +314,21 @@ semanticDiff t pairs =
             <> map ModuleMoved moves.moved
     }
   where
+    entries =
+      sortOn entryKey $
+        concatMap (.entries) results
+          <> [Changed l.entry | l <- kept]
+          <> [Removed p.ref | p <- follows.pass.left.base]
+          <> [Added p.ref | p <- follows.pass.left.head]
+    touched =
+      Set.fromList $
+        concat
+          [ case e of
+              Added r -> [r.module_]
+              Removed r -> [r.module_]
+              Changed c -> [c.base.module_, c.head.module_]
+          | e <- entries
+          ]
     results = map diffModule pairs
     pools =
       Pair
@@ -343,7 +364,8 @@ semanticDiff t pairs =
 -- | Force the whole result, so no thunk is shared with other threads
 -- (Q-RTS-BLACKHOLE).
 forceChanges :: Changes -> ()
-forceChanges c = each entry c.entries `seq` each notice c.notices
+forceChanges c =
+  each entry c.entries `seq` each notice c.notices `seq` forceOthers c.others
   where
     entry = \case
       Added r -> declRef r
@@ -551,10 +573,12 @@ diffModule mp = case mp.sides of
           oneSided = Pair {base = Map.empty, head = Map.singleton mp.module_ (length us)}
         }
     Nothing -> noDiff
-  BothSides p -> case (p.base.content, p.head.content) of
-    (SideParsed b, SideParsed h) ->
-      matchModule mp.module_ p Pair {base = source p.base b, head = source p.head h}
-    _ -> noDiff
+  BothSides o ->
+    let p = o.sides
+     in case (p.base.content, p.head.content) of
+          (SideParsed b, SideParsed h) ->
+            matchModule mp.module_ p Pair {base = source p.base b, head = source p.head h}
+          _ -> noDiff
   where
     -- The units of a module on one side, if it parsed.
     oneSide s = case s.content of

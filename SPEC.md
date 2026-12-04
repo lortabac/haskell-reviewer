@@ -762,8 +762,9 @@ Moving or renaming therefore never buries an API change: a moved
 declaration with a new signature is listed under *Signature changed*,
 flagged *moved*.
 
-**Unparsed code**: a module text only on either side shows no entries; its
-change is in Other changes ("Not parsed on head: see the file diff"). A
+**Unparsed code**: a module kept as text only (not parsed) on either side
+shows no entries; its change is in Other changes ("Not parsed on head: see
+the file diff"). A
 changed top-level splice is in Other changes with its line. Lines CPP
 leaves out inside a part of a declaration: formatting. Lines CPP leaves out
 between the parts of a declaration (or between declarations) belong to no
@@ -860,15 +861,37 @@ Layout:
   entries, with the count. The precise tier gives exact entries;
   syntactic-tier entries are labelled heuristic.
 - Changes outside any declaration are listed in a final **"Other
-  changes"** section: per Haskell file, by area: file pragmas, module
-  header, export list, imports, other (text outside every declaration:
-  top-level comments, a comment after a declaration's last token, the
-  Pragmas block). Text with no token at all (blank lines, lines CPP leaves
-  out between declarations) shows as "Other: text outside declarations".
-  Module pairs with the same text and other parse settings (a `.cabal`
-  change) and no touched declaration give one line per component:
-  "Settings changed: n modules, no declaration changed". Non-Haskell and
-  `.cabal` files from the file pairing, with their sign.
+  changes"** section. Per Haskell file, the lines the line diff changed
+  are cut into the pieces outside every declaration's extent. Each piece
+  gets an area: file pragmas (text with a pragma before the module
+  header), module
+  header (`module` to `where`, with the module's Haddock and WARNING),
+  export list, imports (first to last import), a top-level splice, other
+  (top-level comments, a comment before the header or after a
+  declaration's last token, the Pragmas block). An area is listed when
+  its text, whitespace aside, differs between the sides over all hunks
+  together, both as a multiset of pieces and joined: so a declaration
+  moved within its file with its comment gives none, nor do reordered
+  imports or a re-wrapped comment. Export lists and file pragmas are
+  compared in order, as a whole: swapping two exports or two pragmas is
+  listed. Splices are compared in order: a splice is listed, at the
+  first one that differs, when its text or which declarations are
+  before it changed, so moving a splice, or a declaration across one,
+  is listed. Known limit: CPP directive lines moved across code (an
+  import moved out of an `#if` block) are not listed. Text with no token (lines CPP leaves out
+  between declarations or parts, literate prose) shows as "text outside
+  declarations". Whitespace only (blank lines, spacing) shows the same
+  way, but only when the file has nothing else. A module kept as text
+  only (not parsed) on a side: "Not parsed on <side>: see the file
+  diff". A file whose line diff passes the time limit: "Diff too slow:
+  see the file diff". Module pairs with the same text and other parse
+  settings and no touched declaration give one line per component:
+  "Settings changed: n modules, no declaration changed". Changed files
+  that are not modules (non-Haskell, `.cabal`, a module renamed to a
+  non-module path) come from the file pairing, with their sign. Modules
+  on one side only with no declaration but splices are listed as added
+  or removed files too (so a pure rename of one shows as removed and
+  added).
 
 **Navigation**: the view has no identifier links, so that it stays a
 summary. Hovering an identifier still shows its type or signature. Clicking
@@ -2073,8 +2096,10 @@ module on both sides is indexed (§10.2). Units come from the module
 model of each side (extents with part roles, tokens after CPP), so it
 needs no new parse. Order: match by (module, id) and instance keys,
 compare extent texts (touched), compare token streams (class), pair
-moves, then the similarity pass (§4.6.1). Other changes need the line
-diff of changed Haskell files; touched declarations do not. Sandbox
+moves, then the similarity pass (§4.6.1). Touched declarations need
+no line diff. Other changes use the line diff of each changed module
+file, run before the semantic diff with the 2 s per-file limit of
+§11.4.7 (53 ms in all on wire-server). Sandbox
 costs on wire-server (726 changed modules, 1,157 entries): units and
 streams of the changed modules ~0.9 s, match and classify (with renames)
 ~0.1 s, one Affected scan 0.1-0.4 s.
