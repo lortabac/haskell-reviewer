@@ -108,7 +108,8 @@ ownNameText =
         ("go", "M.go", "M.go"),
         ("go", "Data.Map.go", "Data.Map.go"),
         ("go", "end.go", "end." <> s),
-        ("go", "go's", "go's"),
+        ("go", "go's", s <> "'s"),
+        ("go", "a go's, go'sx", "a " <> s <> "'s, go'sx"),
         ("Foo", "Foo.lookup and Foo.Map", "Foo.lookup and Foo.Map"),
         ("Foo", "a Foo. A Foo.", "a " <> s <> ". A " <> s <> "."),
         ("<+>", "a <+>\x2218 b", "a <+>\x2218 b"),
@@ -118,7 +119,7 @@ ownNameText =
         ("<+>", "a <+> b", "a " <> s <> " b"),
         ("<+>", "a <+>> b", "a <+>> b"),
         ("<+>", "'<+>'", "'" <> s <> "'"),
-        ("process", "see 'process', process's", "see '" <> s <> "', process's")
+        ("process", "see 'process', process's", "see '" <> s <> "', " <> s <> "'s")
       ]
 
 -- | 'replaceOwnName' is one walk: about 2 MB with a match every few

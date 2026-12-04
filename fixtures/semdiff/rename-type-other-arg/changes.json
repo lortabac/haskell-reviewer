@@ -1,0 +1,7 @@
+{"entries": [
+{"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"type:Foo","kind":"type","parts":["head 3:1-3:30"]},"head":{"module":"A.hs","path":"A.hs","id":"type:Bar","kind":"type","parts":["head 3:1-3:30"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Show:Box Foo","kind":"instance written","parts":["head 7:1-8:3","body 8:3-8:34"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Show:Box Bar","kind":"instance written","parts":["head 7:1-8:3","body 8:3-8:34"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Show:Box [Maybe Foo]","kind":"instance written","parts":["head 10:1-11:3","body 11:3-11:35"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Show:Box [Maybe Bar]","kind":"instance written","parts":["head 10:1-11:3","body 11:3-11:35"]}}
+],
+"notices": [
+]}

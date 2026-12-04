@@ -55,8 +55,8 @@ entry = \case
   Removed r -> obj ("class" .= ("removed" :: Text) <> pair "base" (ref r))
   Changed e -> obj (changed e)
 
--- | Moved, renamed and inferred only when set, so older dumps don't
--- change.
+-- | Moved, renamed, inferred and follows only when set, so older dumps
+-- don't change.
 changed :: ChangedEntry -> Series
 changed e =
   changeFields e.change
@@ -65,9 +65,16 @@ changed e =
     <> ( case e.link of
            ByKey -> mempty
            Inferred s -> "inferred" .= scoreText s
+           FollowsRenames rs -> "follows" .= map follow (NonEmpty.toList rs)
        )
     <> pair "base" (ref e.base)
     <> pair "head" (ref e.head)
+
+-- | A rename an instance follows: @A.hs type:Foo -> A.hs type:Bar@.
+follow :: Pair DeclRef -> Text
+follow p = name p.base <> " -> " <> name p.head
+  where
+    name r = renderModuleId r.module_ <> " " <> renderDeclId r.id
 
 -- | Like @0.906 (29/32)@.
 scoreText :: Score -> Text

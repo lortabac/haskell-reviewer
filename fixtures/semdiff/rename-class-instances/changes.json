@@ -1,0 +1,7 @@
+{"entries": [
+{"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"class:Pretty","kind":"class","parts":["doc 3:1-3:24","head 4:1-4:21"]},"head":{"module":"A.hs","path":"A.hs","id":"class:Render","kind":"class","parts":["doc 3:1-3:24","head 4:1-4:21"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs class:Pretty -> A.hs class:Render"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Pretty:Int","kind":"instance written","parts":["head 7:1-8:3","body 8:3-8:16"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Render:Int","kind":"instance written","parts":["head 7:1-8:3","body 8:3-8:16"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs class:Pretty -> A.hs class:Render"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Pretty:Bool","kind":"instance written","parts":["head 10:1-11:3","body 11:3-11:39"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Render:Bool","kind":"instance written","parts":["head 10:1-11:3","body 11:3-11:39"]}}
+],
+"notices": [
+]}

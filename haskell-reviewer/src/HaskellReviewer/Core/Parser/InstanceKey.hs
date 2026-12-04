@@ -29,6 +29,12 @@ module HaskellReviewer.Core.Parser.InstanceKey
     renderArgs,
     headLabel,
 
+    -- * Renamed types
+    RenamedHead (..),
+    renameKeyNames,
+    isSym,
+    operatorChar,
+
     -- * Orphans
     Locals (..),
     isOrphan,
@@ -36,8 +42,17 @@ module HaskellReviewer.Core.Parser.InstanceKey
   )
 where
 
-import Data.Char (isAlpha, isControl, isDigit)
+import Data.Char
+  ( isAlpha,
+    isAlphaNum,
+    isAscii,
+    isControl,
+    isDigit,
+    isPunctuation,
+    isSymbol,
+  )
 import Data.Containers.ListUtils (nubOrd)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
@@ -51,7 +66,13 @@ import GHC.Hs qualified as Ghc
 import GHC.Parser.Annotation (getLocA)
 import GHC.Types.Name.Reader (RdrName, isExact, isOrig_maybe, isQual_maybe, isRdrTyVar)
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
-import HaskellReviewer.Core.Names (InstanceKey (..), keyHead, keyHeadChunks)
+import HaskellReviewer.Core.Names
+  ( InstanceKey (..),
+    KeyHead,
+    headText,
+    keyHead,
+    keyHeadChunks,
+  )
 import HaskellReviewer.Core.Parser.Helpers (moduleName, occText)
 import HaskellReviewer.Core.Project (ModuleName)
 
@@ -659,6 +680,102 @@ isSym :: Text -> Bool
 isSym t = case Text.uncons t of
   Just (c, _) -> not (isAlpha c || c `elem` ("_([\"'" :: String))
   Nothing -> False
+
+-- * Renamed types
+
+{- Note [Renamed keys]
+
+When a type is renamed (Note [Moves and renames] in
+"HaskellReviewer.Core.SemanticDiff"), its instances get new keys. To
+find them, the old key goes through the renames: 'renameKeyNames'.
+Keys are printed text (D-146), with no tree kept, so it scans the
+text, once, left to right:
+
+- a name (letters, digits, @_@, @'@, then any @#@) or an operator (a
+  run of symbols) is looked up, and replaced if found. Ticked names
+  too: the tick is copied, the name after it is looked up;
+- string and char literals are copied as they are (D-382);
+- everything else is copied.
+
+Each name is looked up in the old names only, so the scanner handles a
+swap (@Foo@ to @Bar@ and @Bar@ to @Foo@). The diff never pairs one,
+though: both names are on both sides, so matching by id wins.
+Variables are printed as @a@, @b@..., so they never hit a type name.
+
+The result is the head the renamed tree would print, since the printer
+puts spaces or brackets around every name and operator. A test checks
+it. Known limits, both harmless (a name is missed, the text stays the
+same):
+
+- @'F'@ is read as a char literal, never as the ticked name @F'@;
+- @'(')'@ is read as the char @(@, never as a promoted tuple starting
+  with the char @)@.
+
+A @'(@ or @'[@ followed by a quote is a char literal only when a space,
+comma, bracket or the end comes after it.
+-}
+
+-- | A head after 'renameKeyNames'.
+data RenamedHead = RenamedHead
+  { head :: KeyHead,
+    -- | The old names it had, in order, each once.
+    hits :: NonEmpty Text
+  }
+
+-- | The head with the names replaced (old name to new name). Nothing
+-- when no name is in the map. See Note [Renamed keys].
+renameKeyNames :: Map Text Text -> KeyHead -> Maybe RenamedHead
+renameKeyNames names h
+  | Map.null names = Nothing
+  | otherwise = case nubOrd hits of
+      [] -> Nothing
+      x : xs -> Just RenamedHead {head = keyHead (Text.concat out), hits = x :| xs}
+  where
+    (out, hits) = scan (headText h)
+    scan t = case Text.uncons t of
+      Nothing -> ([], [])
+      Just (c, rest)
+        | c == '"' -> keep (quoted '"' t)
+        | c == '\'' -> keep (charOrTick t rest)
+        | isDigit c -> keep (Text.span isAlphaNum t)
+        | c == '_' || isAlpha c -> name (nameSpan t)
+        | operatorChar c -> name (Text.span operatorChar t)
+        | otherwise -> keep (Text.splitAt 1 t)
+    keep (a, b) = let (xs, hs) = scan b in (a : xs, hs)
+    name (a, b) = case Map.lookup a names of
+      Just n -> let (xs, hs) = scan b in (n : xs, a : hs)
+      Nothing -> keep (a, b)
+    nameSpan t =
+      let (a, b) = Text.span (\c -> isAlphaNum c || c == '_' || c == '\'') t
+          (hashes, b') = Text.span (== '#') b
+       in (a <> hashes, b')
+    -- A char literal or a tick: see Note [Renamed keys].
+    charOrTick t rest = case Text.unpack (Text.take 2 rest) of
+      '\\' : _ -> quoted '\'' t
+      [c, '\'']
+        | c `notElem` ['(', '['] || closes (Text.drop 3 t) -> Text.splitAt 3 t
+      _ -> Text.splitAt 1 t
+    closes r = maybe True (\(c, _) -> c `elem` [' ', ',', ')', ']']) (Text.uncons r)
+
+-- | A quoted literal at the start of a text, and the rest. A backslash
+-- escapes the next character.
+quoted :: Char -> Text -> (Text, Text)
+quoted q t = Text.splitAt (1 + inside 0 (Text.drop 1 t)) t
+  where
+    inside :: Int -> Text -> Int
+    inside n s = case Text.uncons s of
+      Nothing -> n
+      Just (c, r)
+        | c == q -> n + 1
+        | c == '\\' -> inside (n + 2) (Text.drop 1 r)
+        | otherwise -> inside (n + 1) r
+
+-- | Part of an operator, as GHC's lexer says: ASCII symbols, and
+-- Unicode symbols and punctuation.
+operatorChar :: Char -> Bool
+operatorChar c
+  | isAscii c = c `elem` ("!#$%&*+./<=>?@\\^|-~:" :: String)
+  | otherwise = isSymbol c || isPunctuation c
 
 -- * Orphans
 

@@ -1,11 +1,8 @@
 {"entries": [
 {"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"type:Foo","kind":"type","parts":["head 3:1-4:22"]},"head":{"module":"A.hs","path":"A.hs","id":"type:Bar","kind":"type","parts":["head 3:1-4:22"]}},
-{"class":"added","head":{"module":"A.hs","path":"A.hs","id":"inst:Eq:Bar","kind":"instance clause","parts":["head 4:13-4:15"]}},
-{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"inst:Eq:Foo","kind":"instance clause","parts":["head 4:13-4:15"]}},
-{"class":"added","head":{"module":"A.hs","path":"A.hs","id":"inst:Show:Bar","kind":"instance clause","parts":["head 4:17-4:21"]}},
-{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"inst:Show:Foo","kind":"instance clause","parts":["head 4:17-4:21"]}},
-{"class":"added","head":{"module":"A.hs","path":"A.hs","id":"inst:Ord:Bar","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:58"]}},
-{"class":"removed","base":{"module":"A.hs","path":"A.hs","id":"inst:Ord:Foo","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:58"]}}
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Eq:Foo","kind":"instance clause","parts":["head 4:13-4:15"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Eq:Bar","kind":"instance clause","parts":["head 4:13-4:15"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Show:Foo","kind":"instance clause","parts":["head 4:17-4:21"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Show:Bar","kind":"instance clause","parts":["head 4:17-4:21"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Ord:Foo","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:58"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Ord:Bar","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:58"]}}
 ],
 "notices": [
 ]}

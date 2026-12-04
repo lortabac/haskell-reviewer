@@ -18,6 +18,7 @@ module SemanticDiffSupport
     addComments,
     renameVars,
     editModule,
+    renameType,
     mainLineChanged,
   )
 where
@@ -255,7 +256,7 @@ mainLineChanged a b = mainLine a /= mainLine b
     mainLine d = take 1 [l | l <- d.lines, not (null l.gaps)]
 
 -- | Some edits of any kind: other literals, other gaps, lines between
--- declarations, declarations dropped.
+-- declarations, declarations dropped, types renamed.
 editModule :: GenModule -> Gen GenModule
 editModule m = do
   spaced <- editGaps m
@@ -266,7 +267,8 @@ editModule m = do
       Gen.frequency
         [ (3, pure [d]),
           (1, pure []),
-          (2, (\ls -> [d {lines = ls}]) <$> mapM literal d.lines)
+          (2, (\ls -> [d {lines = ls}]) <$> mapM literal d.lines),
+          (1, pure [renameType d])
         ]
     literal l = do
       n <- Gen.int (Range.linear 0 9)
@@ -275,3 +277,19 @@ editModule m = do
             | Text.all (`elem` ['0' .. '9']) x && not (Text.null x) = w
             | otherwise = x
       pure l {words = map swap l.words}
+
+-- | Rename a data type @Tn@ (and its constructor) to @Rn@. Any other
+-- declaration is left as it is.
+renameType :: GenDecl -> GenDecl
+renameType d = case Text.stripPrefix "type:T" d.mainId of
+  Just n ->
+    let old = "T" <> n
+        new = "R" <> n
+        swap w = if w == old then new else w
+        swapId = Text.replace (":" <> old) (":" <> new)
+     in d
+          { mainId = swapId d.mainId,
+            ids = map swapId d.ids,
+            lines = [l {words = map swap l.words} | l <- d.lines]
+          }
+  Nothing -> d

@@ -4,6 +4,8 @@ module HaskellReviewer.Core.SemanticDiffTest (tests) where
 
 import Control.Monad (forM_, unless)
 import Data.ByteString qualified as BS
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (sort)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -73,6 +75,7 @@ import SemanticDiffSupport
     mainLineChanged,
     moduleSide,
     pairSides,
+    renameType,
     renameVars,
     renderModule,
   )
@@ -105,7 +108,8 @@ tests =
       testProperty "the order of the modules doesn't matter" propOrder,
       testProperty "a value renamed: moved or renamed only" propRenameValue,
       testProperty "a declaration moved: moved or renamed only" propMoveDecl,
-      testProperty "a whole module moved: one notice" propMoveModule
+      testProperty "a whole module moved: one notice" propMoveModule,
+      testProperty "a type renamed: its instances follow" propRenameType
     ]
 
 -- * Helpers
@@ -450,6 +454,7 @@ propOrder = property $ do
   shuffled <- forAll (Gen.shuffle [0 .. n - 1])
   let c = semanticDiff defaultRenameThreshold pairs
   forceChanges c === ()
+  refsOnce c
   c === semanticDiff defaultRenameThreshold (map (pairs !!) shuffled)
   where
     modulePair :: Int -> Gen (Int, GenModule, GenModule)
@@ -467,6 +472,19 @@ propOrder = property $ do
             | even i = HeadOnly hs
             | otherwise = BaseOnly bs
       pure (ModulePair (looseModule file).id sides)
+
+-- | Each unit is in at most one entry or module move, on each side:
+-- the pairing is one to one.
+refsOnce :: Changes -> PropertyT IO ()
+refsOnce c = do
+  let moved = [e | ModuleMoved m <- c.notices, e <- NonEmpty.toList m.entries]
+      changed = [e | Changed e <- c.entries] <> moved
+      key r = (r.module_, renderDeclId r.id, start (NonEmpty.head r.extent.parts).span)
+      start s = (s.startLine, s.startCol)
+      bases = [key r | Removed r <- c.entries] <> [key e.base | e <- changed]
+      heads = [key r | Added r <- c.entries] <> [key e.head | e <- changed]
+  length (nubOrd bases) === length bases
+  length (nubOrd heads) === length heads
 
 -- | Parse the modules and diff them: each (file, base, head), a
 -- missing side as 'Nothing'.
@@ -533,3 +551,46 @@ propMoveModule = property $ do
             length (concatMap (.ids) m.decls)
           )
         ]
+
+-- | A data type renamed, with a deriving clause and a written instance:
+-- the type is renamed only, and each instance follows it.
+propRenameType :: Property
+propRenameType = property $ do
+  others <- forAll (genModule "A")
+  old <- forAll (Gen.element ["Foo", "Thing", "Widget"])
+  new <- forAll (Gen.element ["Bar", "Gadget", "Item"])
+  renamed <- forAll (renameAll others)
+  let text m n = renderModule m <> typeText n
+  c <- diffModules [("A.hs", Just (text others old), Just (text renamed new))]
+  refsOnce c
+  let renamedIds =
+        [ i
+        | (a, b) <- zip others.decls renamed.decls,
+          a.mainId /= b.mainId,
+          i <- b.ids
+        ]
+      instances = ["inst:" <> k <> ":" <> new | k <- ["Eq", "Show", "Ord"]]
+  sort (summary c)
+    === sort
+      [ ("moved-or-renamed renamed", i)
+      | i <- ("type:" <> new) : instances <> renamedIds
+      ]
+  -- Each instance follows one rename.
+  sort
+    [ (renderDeclId e.head.id, length rs)
+    | Changed e <- c.entries,
+      FollowsRenames rs <- [e.link]
+    ]
+    === sort [(i, 1) | i <- instances <> renamedIds, "inst:" `Text.isPrefixOf` i]
+  where
+    typeText n =
+      Text.unlines
+        [ "data " <> n <> " = " <> n <> " Int Int String",
+          "  deriving (Eq, Show)",
+          "instance Ord " <> n <> " where",
+          "  compare _ _ = EQ"
+        ]
+    -- The generated types are renamed too, sometimes.
+    renameAll m = do
+      rename <- Gen.bool
+      pure (if rename then m {decls = map renameType m.decls} else m)

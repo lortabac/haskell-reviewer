@@ -1,6 +1,11 @@
 -- | Instance keys (D-20) and the orphan rule.
 module HaskellReviewer.Core.InstanceKeyTest (tests) where
 
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (sort)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -20,19 +25,28 @@ import HaskellReviewer.Core.Decls
     TypeForm (..),
   )
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..), ParsedModule (..))
-import HaskellReviewer.Core.Names (renderDeclId)
+import HaskellReviewer.Core.Names (headText, keyHead, renderDeclId)
 import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
 import HaskellReviewer.Core.Parser.InstanceKey
-  ( KName (..),
+  ( Arrow (..),
+    ForallVis (..),
+    KName (..),
     KeyType (..),
     Locals (..),
+    RenamedHead (..),
+    TupleSort (..),
     derivedArity,
     isOrphan,
+    renameKeyNames,
     renderArgs,
   )
 import HaskellReviewer.Core.Project (ModuleName (..))
+import Hedgehog (Gen, Property, forAll, property, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
+import Test.Tasty.Hedgehog (testProperty)
 
 tests :: TestTree
 tests =
@@ -202,8 +216,151 @@ tests =
         labels "instance C (# #)" @?= ["instance C (# #)"],
       testCase "orphans: no module line is Main" $
         orphans "data T = T\ninstance Show Main.T\ninstance Show N.T"
-          @?= [("inst:Show:T", False), ("inst:Show:T", True)]
+          @?= [("inst:Show:T", False), ("inst:Show:T", True)],
+      testCase "renamed keys: names replaced, the old ones listed" $ do
+        renamed [("Foo", "Bar")] "Maybe Foo" @?= Just ("Maybe Bar", ["Foo"])
+        renamed [("Foo", "Bar")] "(Foo, Foo)" @?= Just ("(Bar, Bar)", ["Foo"])
+        renamed [("Foo", "Bar")] "'[a, 'Foo]" @?= Just ("'[a, 'Bar]", ["Foo"])
+        renamed [("Foo", "Bar"), ("Baz", "Qux")] "Baz (Foo a)"
+          @?= Just ("Qux (Bar a)", ["Baz", "Foo"]),
+      testCase "renamed keys: longer names, literals and variables stay" $ do
+        renamed [("Foo", "Bar")] "FooBar" @?= Nothing
+        renamed [("Foo", "Bar")] "Foo' Foo# M" @?= Nothing
+        renamed [("Foo", "Bar")] "C \"Foo\" \"a\\\"Foo\"" @?= Nothing
+        renamed [("Fo", "Ba")] "C 'F' '\\'' 'Fo'" @?= Nothing
+        renamed [("Foo", "Bar")] "a b" @?= Nothing
+        renamed [] "Foo" @?= Nothing,
+      testCase "renamed keys: operators, infix and prefix" $ do
+        renamed [(":+:", ":*:")] "a :+: b" @?= Just ("a :*: b", [":+:"])
+        renamed [(":+:", ":*:")] "(:+:) a" @?= Just ("(:*:) a", [":+:"])
+        renamed [(":+:", ":*:")] "a ':+: b" @?= Just ("a ':*: b", [":+:"])
+        renamed [(":+:", ":*:")] "a :+:: b" @?= Nothing
+        renamed [("+", "-")] "a -> b" @?= Nothing,
+      testCase "renamed keys: a swap" $
+        renamed [("Foo", "Bar"), ("Bar", "Foo")] "Either Foo Bar"
+          @?= Just ("Either Bar Foo", ["Foo", "Bar"]),
+      testProperty "renamed keys: as if the tree was renamed" propRenamedKeys
     ]
+
+-- | 'renameKeyNames' on a head's text: the new text and the old names.
+renamed :: [(Text, Text)] -> Text -> Maybe (Text, [Text])
+renamed names t = case renameKeyNames (Map.fromList names) (keyHead t) of
+  Just r -> Just (headText r.head, NonEmpty.toList r.hits)
+  Nothing -> Nothing
+
+-- | Scanning a printed head is the same as printing the renamed tree.
+propRenamedKeys :: Property
+propRenamedKeys = property $ do
+  ts <- forAll (Gen.list (Range.linear 1 3) genKeyType)
+  names <- forAll genRenames
+  let new = map (renameTree names) ts
+      hits = nubOrd [n | n <- conNames ts, Map.member n names]
+      result = renameKeyNames names (keyHead (renderArgs ts))
+  fmap (headText . (.head)) result
+    === if null hits then Nothing else Just (renderArgs new)
+  fmap (sort . NonEmpty.toList . (.hits)) result
+    === if null hits then Nothing else Just (sort hits)
+
+-- | Names for the trees: plain and operators, none of one letter (see
+-- Note [Renamed keys]).
+plainNames, operatorNames :: [Text]
+plainNames = ["Foo", "Bar", "FooBar", "Foo'", "Int#", "Baz", "Foo2", "V3x", "\937mega"]
+operatorNames = [":+:", ":*:", "+", "~>", "\8853", ":\8853"]
+
+-- | Some renames: plain names to plain names, operators to operators.
+genRenames :: Gen (Map Text Text)
+genRenames = do
+  plain <- Gen.list (Range.linear 0 3) (pairOf plainNames)
+  ops <- Gen.list (Range.linear 0 2) (pairOf operatorNames)
+  pure (Map.fromList (plain <> ops))
+  where
+    pairOf ns = (,) <$> Gen.element ns <*> Gen.element ns
+
+genKeyType :: Gen KeyType
+genKeyType =
+  Gen.recursive
+    Gen.choice
+    [ KVar <$> Gen.element ["x", "y", "z"],
+      KCon <$> genName,
+      genLit,
+      pure KWild,
+      pure KStar,
+      pure KSplice
+    ]
+    [ Gen.subtermM2 genKeyType genKeyType $ \x y -> do
+        f <- Gen.choice [KCon <$> genName, KVar <$> Gen.element ["f", "g"]]
+        n <- Gen.int (Range.linear 0 3)
+        pure (KApp f (x : replicate n y)),
+      Gen.subterm2 genKeyType genKeyType (KFun PlainArrow),
+      Gen.subterm3 genKeyType genKeyType genKeyType (\m x y -> KFun (MultArrow m) x y),
+      Gen.subterm genKeyType KList,
+      Gen.subterm2 genKeyType genKeyType (\x y -> KTuple Boxed [x, y]),
+      Gen.subterm3 genKeyType genKeyType genKeyType (\x y z -> KTuple Boxed [x, y, z]),
+      Gen.subterm3 genKeyType genKeyType genKeyType (\x y z -> KPromotedList [x, y, z]),
+      Gen.subterm2 genKeyType genKeyType (\x y -> KTuple Unboxed [x, y]),
+      Gen.subterm2 genKeyType genKeyType (\x y -> KTuple PromotedTuple [x, y]),
+      Gen.subterm2 genKeyType genKeyType (\x y -> KSum [x, y]),
+      Gen.subterm2 genKeyType genKeyType (\x y -> KPromotedList [x, y]),
+      Gen.subterm2 genKeyType genKeyType KKindSig,
+      Gen.subterm genKeyType (KForall [KVar "x"] InvisibleForall),
+      Gen.subterm2 genKeyType genKeyType (\c x -> KQual [c] x),
+      Gen.subterm genKeyType (KIParam "p")
+    ]
+  where
+    genName = do
+      n <- Gen.element (plainNames <> operatorNames)
+      p <- Gen.bool
+      pure KName {qualifier = Nothing, occ = n, promoted = p}
+    genLit =
+      Gen.choice
+        [ (\n -> let t = Text.pack (show n) in KLit t t) <$> Gen.int (Range.linear 0 99),
+          (\s -> let t = Text.pack (show (s :: String)) in KLit t t)
+            <$> Gen.element ["Foo", "a \"Foo\" b", "\955\\", "Foo'"],
+          (\c -> let t = Text.pack (show c) in KLit t t)
+            <$> Gen.element ['F', '\'', '"', '\n', '\955', '[']
+        ]
+
+-- | Rename the type and class names of a tree.
+renameTree :: Map Text Text -> KeyType -> KeyType
+renameTree names = go
+  where
+    go = \case
+      KCon n -> KCon n {occ = Map.findWithDefault n.occ n.occ names}
+      KApp f as -> KApp (go f) (map go as)
+      KFun a x y -> KFun (arrow a) (go x) (go y)
+      KList x -> KList (go x)
+      KTuple s xs -> KTuple s (map go xs)
+      KSum xs -> KSum (map go xs)
+      KPromotedList xs -> KPromotedList (map go xs)
+      KKindSig x k -> KKindSig (go x) (go k)
+      KForall bs v x -> KForall (map go bs) v (go x)
+      KQual cs x -> KQual (map go cs) (go x)
+      KIParam n x -> KIParam n (go x)
+      t -> t
+    arrow = \case
+      MultArrow m -> MultArrow (go m)
+      a -> a
+
+-- | The type and class names of some trees.
+conNames :: [KeyType] -> [Text]
+conNames = concatMap go
+  where
+    go = \case
+      KCon n -> [n.occ]
+      KApp f as -> go f <> concatMap go as
+      KFun a x y -> arrow a <> go x <> go y
+      KList x -> go x
+      KTuple _ xs -> concatMap go xs
+      KSum xs -> concatMap go xs
+      KPromotedList xs -> concatMap go xs
+      KKindSig x k -> go x <> go k
+      KForall bs _ x -> concatMap go bs <> go x
+      KQual cs x -> concatMap go cs <> go x
+      KIParam _ x -> go x
+      _ -> []
+    arrow = \case
+      MultArrow m -> go m
+      _ -> []
 
 -- | The declarations of a module, with the extensions the tests need,
 -- each one shown with 'one'. Text only gives the reason.

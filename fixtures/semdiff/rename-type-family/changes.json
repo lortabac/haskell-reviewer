@@ -1,0 +1,8 @@
+{"entries": [
+{"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"type:Foo","kind":"type","parts":["head 4:1-4:30"]},"head":{"module":"A.hs","path":"A.hs","id":"type:Bar","kind":"type","parts":["head 4:1-4:30"]}},
+{"class":"moved-or-renamed","renamed":true,"inferred":"1.000 (1/1)","base":{"module":"A.hs","path":"A.hs","id":"type:Size","kind":"type","parts":["head 10:1-10:19"]},"head":{"module":"A.hs","path":"A.hs","id":"type:Width","kind":"type","parts":["head 10:1-10:20"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Foo -> A.hs type:Bar"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Elem:Foo","kind":"family-instance","parts":["head 8:1-8:29"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Elem:Bar","kind":"family-instance","parts":["head 8:1-8:29"]}},
+{"class":"moved-or-renamed","renamed":true,"follows":["A.hs type:Size -> A.hs type:Width"],"base":{"module":"A.hs","path":"A.hs","id":"inst:Size:Int","kind":"family-instance","parts":["head 12:1-12:29"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Width:Int","kind":"family-instance","parts":["head 12:1-12:30"]}}
+],
+"notices": [
+]}
