@@ -25,6 +25,7 @@ module HaskellReviewer.Session.Index
 
     -- * Requests
     awaitModule,
+    awaitDone,
     requestModule,
     prioritise,
 
@@ -41,6 +42,9 @@ module HaskellReviewer.Session.Index
     readNames,
     readStates,
     slotState,
+    SlotView (..),
+    slotView,
+    doneAmong,
     shareCounts,
 
     -- * Internal, for tests
@@ -513,6 +517,11 @@ awaitModule index i = case Map.lookup i index.slots of
         Failed f -> pure (Just (Left f))
         _ -> retry
 
+-- | Wait until a module is done (Ready or Failed). No request: its
+-- place in the queue stays. A module with no slot is done.
+awaitDone :: Index -> ModuleId -> STM ()
+awaitDone index i = isDone index i >>= \done -> if done then pure () else retry
+
 -- | Move a module to the front of the queue, if it hasn't started.
 -- Marks it requested in any case: a big file put back keeps the
 -- priority (Note [Indexing]).
@@ -691,6 +700,36 @@ readStates index = traverse (\slot -> readTVar slot.state) index.slots
 -- | One module's state. 'Nothing' if it has no slot.
 slotState :: Index -> ModuleId -> STM (Maybe SlotState)
 slotState index i = traverse (\slot -> readTVar slot.state) (Map.lookup i index.slots)
+
+-- | A module's file, settings and state.
+data SlotView = SlotView
+  { path :: RelPath,
+    settings :: ParseSettings,
+    state :: SlotState
+  }
+
+-- | One module's slot, as a 'SlotView'. 'Nothing' if it has no slot.
+slotView :: Index -> ModuleId -> STM (Maybe SlotView)
+slotView index i = case Map.lookup i index.slots of
+  Nothing -> pure Nothing
+  Just slot -> do
+    st <- readTVar slot.state
+    pure (Just SlotView {path = slot.file.path, settings = slot.key.settings, state = st})
+
+-- | How many of these modules are done (Ready or Failed). A module
+-- with no slot counts as done.
+doneAmong :: Index -> [ModuleId] -> STM Int
+doneAmong index ids = length . filter id <$> mapM (isDone index) ids
+
+-- | Is the module Ready or Failed? A module with no slot is.
+isDone :: Index -> ModuleId -> STM Bool
+isDone index i = case Map.lookup i index.slots of
+  Nothing -> pure True
+  Just slot ->
+    readTVar slot.state >>= \case
+      Ready _ -> pure True
+      Failed _ -> pure True
+      _ -> pure False
 
 -- | How much the pool's workers parsed, and how many slots they
 -- filled from the cache.

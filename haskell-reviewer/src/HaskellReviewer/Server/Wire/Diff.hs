@@ -59,7 +59,7 @@ and the diff one of
 > {"kind":"lines","runs":[["equal",3],["delete",1],["insert",2]],
 >  "crlfLines":0,"bom":null|"added"|"removed"}
 > {"kind":"too-slow"}    over the time limit (Note [Diff time limit] in
->                        "HaskellReviewer.Server.Diff")
+>                        "HaskellReviewer.Effects.DiffLimit")
 > {"kind":"not-text"}    a side has no text; the side kinds say why
 
 Runs as in "HaskellReviewer.Core.LineDiff": base lines are equal +

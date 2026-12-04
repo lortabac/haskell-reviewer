@@ -3,14 +3,9 @@
 module HaskellReviewer.Server.Diff
   ( -- * Types
     DiffRoutes (..),
-    GuardedDiff (..),
 
     -- * Route
     diffApp,
-
-    -- * Line diff
-    guardedLineDiff,
-    diffTimeLimit,
 
     -- * Warm-up
     warmUpDiff,
@@ -50,7 +45,6 @@ import HaskellReviewer.Core.LineDiff
     Op (..),
     Run (..),
     Whitespace (..),
-    lineDiff,
     warmUpLineDiff,
   )
 import HaskellReviewer.Core.RelPath
@@ -68,11 +62,22 @@ import HaskellReviewer.Core.Renames
   )
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Similarity (Score (..))
-import HaskellReviewer.Effects.Clock (Microseconds (..))
+import HaskellReviewer.Effects.DiffLimit
+  ( GuardedDiff (..),
+    diffTimeLimit,
+    guardedLineDiff,
+  )
 import HaskellReviewer.Effects.FileSystem (ReadError (..))
 import HaskellReviewer.Effects.Log (exceptionMessage, logInfo)
 import HaskellReviewer.Effects.Source (sourceBlob)
-import HaskellReviewer.Server.Api (FilesApi (..), cbor, jsonWith, readFailed, serverError)
+import HaskellReviewer.Server.Api
+  ( FilesApi (..),
+    cannotList,
+    cbor,
+    jsonWith,
+    readFailed,
+    serverError,
+  )
 import HaskellReviewer.Server.Security (methodNotAllowed, notFound)
 import HaskellReviewer.Server.Wire (encodeFileNotFound)
 import HaskellReviewer.Server.Wire.Diff
@@ -104,7 +109,6 @@ import Network.HTTP.Types
     status404,
   )
 import Network.Wai (Application, Request (..), Response, responseLBS)
-import System.Timeout (timeout)
 
 {- Note [Diff route]
 
@@ -137,7 +141,8 @@ GET api/diff/<path…>[?ws=ignore]: the diff of one file, as CBOR (Note
 - Text is diffed: a file's text, a symlink's target, "" for a side
   without the file. Anything else (binary, too large, submodule, not
   local) on either side: not-text.
-- The line diff runs with a time limit (Note [Diff time limit]). If it
+- The line diff runs with a time limit (Note [Diff time limit] in
+  "HaskellReviewer.Effects.DiffLimit"). If it
   throws: logged, 500 "cannot diff file".
 
 The line diff and the encode run inside 'withRequest' on head's index:
@@ -149,19 +154,6 @@ The client keeps answers by generation. Nothing lazy is kept between
 requests (Q-RTS-BLACKHOLE).
 -}
 
-{- Note [Diff time limit]
-
-A line diff that takes over 2 s ('diffTimeLimit') gives up: the answer
-is "too-slow". Normal files take a few ms. Hostile input is slow: 1 MiB
-of 500k lines of 8 letters takes 13.9 s (git: 2.2 s, D-321).
-
-System.Timeout throws an async exception at the next heap check. The
-line diff allocates in its loops, so it stops soon after the limit; a
-test checks that on the hostile input. The result is forced inside the
-limit. A stopped diff leaves only its own thunks: nothing else holds
-them.
--}
-
 -- | What the diff route needs, in diff mode.
 data DiffRoutes = DiffRoutes
   { -- | The current generation's pairing and sides, read at once: a
@@ -171,26 +163,6 @@ data DiffRoutes = DiffRoutes
     -- | Production: 'guardedLineDiff' 'diffTimeLimit'.
     lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff
   }
-
--- | A line diff with a time limit.
-data GuardedDiff
-  = DiffDone LineDiff
-  | DiffTimedOut
-
--- | 2 s. See Note [Diff time limit].
-diffTimeLimit :: Microseconds
-diffTimeLimit = Microseconds 2_000_000
-
--- | 'lineDiff', forced, within this time. Exceptions go through. See
--- Note [Diff time limit].
-guardedLineDiff :: Microseconds -> Whitespace -> Pair Text -> IO GuardedDiff
-guardedLineDiff (Microseconds limit) ws p =
-  maybe DiffTimedOut DiffDone <$> timeout limit run
-  where
-    run = do
-      let d = lineDiff ws p
-      _ <- evaluate (forceLineDiff d)
-      pure d
 
 -- | See Note [Diff route]. 'Nothing': browse mode.
 diffApp :: FilesApi -> Maybe DiffRoutes -> [Text] -> Application
@@ -272,11 +244,6 @@ warmUpDiff = do
         <> [DiffTooSlow, DiffNotText]
 
 -- * Internal
-
--- | Every run, the counts and the BOM note.
-forceLineDiff :: LineDiff -> Int
-forceLineDiff d =
-  foldl' (\n r -> n + r.count) 0 d.runs + d.crlfLines + maybe 0 (const 1) d.bom
 
 -- | Find the target, read both sides, diff, encode.
 answer ::
@@ -468,7 +435,3 @@ whitespaceParam query =
 -- | A plain-text 400.
 badRequest :: LBS.ByteString -> Response
 badRequest = responseLBS status400 [(hContentType, "text/plain; charset=utf-8")]
-
--- | The listing failed. The reason is on stderr.
-cannotList :: Response
-cannotList = serverError "cannot list files"

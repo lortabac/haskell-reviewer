@@ -6,6 +6,8 @@ module HaskellReviewer.Core.SemanticDiff.HeadMarks
   ( -- * Marks
     HeadSource (..),
     headMarks,
+    HeadCode (..),
+    headCode,
     warmUpHeadMarks,
 
     -- * For tests
@@ -20,9 +22,11 @@ import Control.Exception (evaluate)
 import Data.List (mapAccumL)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Vector.Unboxed qualified as VU
+import HaskellReviewer.Core.Code (Code, CodeClass (..), CodeToken (..))
 import HaskellReviewer.Core.Decls (Extent, Part (..), PartRole (..), headTokens, mkExtent)
 import HaskellReviewer.Core.LineDiff.Myers (MyersResult (..), myersCore)
 import HaskellReviewer.Core.Sides (Pair (..))
@@ -92,6 +96,42 @@ headMarks p =
         let text = sliceSpan s.lines t.span
       ]
 
+-- | A head as code, and which of its tokens are marked.
+data HeadCode = HeadCode
+  { -- | The head tokens, comments and Haddock left out, with a space
+    -- for each gap, as the docs page has them (Note [Code tokens] in
+    -- "HaskellReviewer.Core.Code"). No links.
+    code :: Code,
+    -- | Indexes in 'code' of the marked tokens, in order.
+    marks :: [Int]
+  }
+  deriving (Eq, Show)
+
+-- | The head of one side as code, with the tokens at these spans
+-- (from 'headMarks') marked. A value with no signature has no head
+-- tokens: empty code.
+headCode :: HeadSource -> [Span] -> HeadCode
+headCode s marked =
+  HeadCode
+    { code = map fst items,
+      marks = [i | (i, (_, Just sp)) <- zip [0 ..] items, Set.member sp wanted]
+    }
+  where
+    wanted = Set.fromList marked
+    items = go Nothing (headTokens s.tokens s.extent)
+    go prev = \case
+      [] -> []
+      t : ts ->
+        let text = sliceSpan s.lines t.span
+            tok = CodeToken {kind = Tok t.kind, text = text, link = Nothing, outer = 0}
+            rest = (tok, Just t.span) : go (Just t.span) ts
+         in case prev of
+              Just p
+                | (p.endLine, p.endCol) /= (t.span.startLine, t.span.startCol) ->
+                    (space, Nothing) : rest
+              _ -> rest
+    space = CodeToken {kind = Space, text = " ", link = Nothing, outer = 0}
+
 -- | The mark of each token, base against head.
 tokenMarks :: Pair [TokenKey] -> Pair [TokenMark]
 tokenMarks keys =
@@ -126,4 +166,6 @@ warmUpHeadMarks = do
       at a b = Span (Line 1) (Col a) (Line 1) (Col b)
       m = headMarks Pair {head = side "f :: Int --", base = side "f :: Foo --"}
   _ <- evaluate (length (concat m))
+  let c = headCode (side "f :: Int --") m.head
+  _ <- evaluate (sum c.marks + sum [Text.length t.text | t <- c.code])
   pure ()

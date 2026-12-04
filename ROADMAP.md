@@ -339,7 +339,8 @@ may need more rounds after feedback (human, 2026-12-03).
 - `/changes` URLs; header order Docs · Source · Changes · Diff, keys
   `1` `2` `3` `4` (Changes is `3`, Diff moves to `4`, D-379); `j k` in
   this view.
-- Changed modules indexed first on both sides (§10.2).
+- Changed modules indexed first on both sides (§10.2). Done: D-317; the
+  Changes view waits for them, computed in the background (D-386).
 
 **Done when**
 - One fixture repo per primary class and per flag, plus the deriving cases.

@@ -32,6 +32,7 @@ import HaskellReviewer.Server.Api
     sourceApp,
   )
 import HaskellReviewer.Server.Assets (Asset (..), lookupAsset, shellFor)
+import HaskellReviewer.Server.Changes (changesApp)
 import HaskellReviewer.Server.Diff (DiffRoutes (..), diffApp)
 import HaskellReviewer.Server.DiffFiles (diffFilesApp)
 import HaskellReviewer.Server.Events (EventStream, eventsApp)
@@ -123,6 +124,8 @@ Paths below are what the router sees, after the token.
   base against head, as CBOR (Note [Diff route] in
   "HaskellReviewer.Server.Diff"); same methods and mode check, a bad ws
   is a plain 400, a path on neither side a 404 with a JSON body.
+  api/changes: the Changes view, as CBOR (Note [Changes route] in
+  "HaskellReviewer.Server.Changes"); same methods and mode check.
 - api/session: the mode and, in diff mode, the revisions, as JSON
   (D-332, encodeSession in "HaskellReviewer.Server.Wire"). Fixed for
   the process. GET and HEAD only (405 otherwise).
@@ -169,7 +172,8 @@ data Routes = Routes
   { events :: EventStream,
     files :: FilesApi,
     prefs :: PrefsStore,
-    -- | The pairing and the line diff, in diff mode only.
+    -- | The pairing, the line diff and the Changes view, in diff mode
+    -- only.
     diff :: Maybe DiffRoutes,
     -- | The api/session body. Built and forced once, before serving
     -- (Q-RTS-BLACKHOLE).
@@ -258,6 +262,7 @@ router shell routes req respond = case req.pathInfo of
   ["api", "diff-files"] ->
     diffFilesApp (fmap (.pairing) . (.current) <$> routes.diff) req respond
   "api" : "diff" : path -> diffApp routes.files routes.diff path req respond
+  ["api", "changes"] -> changesApp routes.diff req respond
   ["api", "prefs"] -> prefsApp routes.prefs req respond
   ["api", "reload"] -> reloadApp routes.reload req respond
   ["api", "session"] -> getOnly (json routes.session)

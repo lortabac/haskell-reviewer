@@ -17,6 +17,19 @@ import {
   entryKinds,
   fileViewKinds,
 } from "./files";
+import {
+  areas,
+  changesUrl,
+  decodeChanges,
+  entryChanges,
+  linkKinds,
+  noticeKinds as changesNoticeKinds,
+  notParsedOn,
+  otherKinds as changesOtherKinds,
+  sideNames,
+  unitKinds,
+  type Changes,
+} from "./changes";
 import { changeNotes, decodeDiffFiles, statuses } from "./diffFiles";
 import {
   bomChanges,
@@ -132,6 +145,8 @@ const decoders: Record<string, (value: unknown) => unknown> = {
   "diff-not-local": decodeDiffView,
   "diff-filtered": decodeDiffView,
   "diff-line-endings": decodeDiffView,
+  "changes-pending": decodeChanges,
+  changes: decodeChanges,
   "module-parsed": decodeModulePage,
   "module-parse-error": decodeModulePage,
   "module-pragma-error": decodeModulePage,
@@ -187,7 +202,8 @@ const cborNames = Object.keys(decoders).filter(
     (n.startsWith("module-") && n !== "module-not-found") ||
     (n.startsWith("source-") && n !== "source-not-found") ||
     n.startsWith("markdown-") ||
-    (n.startsWith("diff-") && !n.startsWith("diff-files")),
+    (n.startsWith("diff-") && !n.startsWith("diff-files")) ||
+    n.startsWith("changes"),
 );
 
 const sorted = (xs: Iterable<string>) => [...new Set(xs)].sort();
@@ -368,6 +384,101 @@ describe("API fixtures", () => {
     ]) {
       expect(() => decodeDiffView(bad)).toThrow(DecodeError);
     }
+  });
+
+  it("the changes fixtures cover every value", () => {
+    const pending = decodeChanges(fixture("changes-pending"));
+    expect(pending.kind).toBe("pending");
+    const ready = decodeChanges(fixture("changes"));
+    if (ready.kind !== "ready") throw new Error("not ready");
+    const moved = ready.notices.flatMap((n) =>
+      n.kind === "module-moved" ? n.entries : [],
+    );
+    const entries = [...ready.entries, ...moved];
+    expect(sorted(entries.map((e) => e.change))).toEqual(sorted(entryChanges));
+    const refs = entries.flatMap((e) => [e.base, e.head]);
+    const present = refs.flatMap((r) => (r ? [r] : []));
+    expect(sorted(present.map((r) => r.kind))).toEqual(sorted(unitKinds));
+    expect(refs.some((r) => r === null)).toBe(true);
+    expect(present.some((r) => r.code === null)).toBe(true);
+    expect(present.some((r) => r.code?.length === 0)).toBe(true);
+    expect(present.some((r) => r.marks.length > 0)).toBe(true);
+    const links = entries.flatMap((e) => (e.link ? [e.link.kind] : []));
+    expect(sorted(links)).toEqual(sorted(linkKinds));
+    expect(entries.some((e) => e.link === null)).toBe(true);
+    for (const f of ["docsAlso", "moved", "renamed"] as const) {
+      expect(sorted(entries.map((e) => String(e[f])))).toEqual([
+        "false",
+        "true",
+      ]);
+    }
+    expect(sorted(ready.notices.map((n) => n.kind))).toEqual(
+      sorted(changesNoticeKinds),
+    );
+    const others = ready.others;
+    expect(sorted(others.map((o) => o.kind))).toEqual(
+      sorted(changesOtherKinds),
+    );
+    expect(
+      sorted(others.flatMap((o) => (o.kind === "not-parsed" ? [o.on] : []))),
+    ).toEqual(sorted(notParsedOn));
+    const areaChanges = others.flatMap((o) =>
+      o.kind === "outside" ? o.areas : [],
+    );
+    expect(sorted(areaChanges.map((a) => a.area))).toEqual(sorted(areas));
+    expect(sorted(areaChanges.map((a) => a.side))).toEqual(sorted(sideNames));
+    const files = others.flatMap((o) => (o.kind === "file" ? [o] : []));
+    expect(sorted(files.map((f) => f.status))).toEqual(sorted(statuses));
+    expect(
+      others.some((o) => o.kind === "settings" && o.package === null),
+    ).toBe(true);
+    expect(
+      others.some((o) => o.kind === "settings" && o.package !== null),
+    ).toBe(true);
+  });
+
+  it("changes: bad values are errors", () => {
+    const good = fixture("changes") as Record<string, unknown>;
+    const entries = good.entries as Record<string, unknown>[];
+    const entry = entries[0] as Record<string, unknown>;
+    const ref = entry.head as Record<string, unknown>;
+    const withEntry = (e: Record<string, unknown>) => ({
+      ...good,
+      entries: [e],
+    });
+    for (const bad of [
+      { ...good, kind: "done" },
+      { generation: 1, kind: "pending", ready: 1 },
+      withEntry({ ...entry, change: "renamed" }),
+      withEntry({ ...entry, link: { kind: "inferred", score: 101 } }),
+      withEntry({ ...entry, link: { kind: "guess" } }),
+      withEntry({ ...entry, head: { ...ref, kind: "data" } }),
+      withEntry({ ...entry, head: { ...ref, lines: [1] } }),
+      withEntry({ ...entry, head: { ...ref, code: [["var", "f", 3]] } }),
+      withEntry({ ...entry, head: { ...ref, marks: [-1] } }),
+      { ...good, notices: [{ kind: "renames-skipped", unitKind: "x" }] },
+      { ...good, others: [{ kind: "file", status: "copied", path: "a" }] },
+      {
+        ...good,
+        others: [
+          {
+            kind: "outside",
+            module: "A",
+            basePath: "a",
+            headPath: "a",
+            areas: [{ area: "body", side: "head", line: 1 }],
+          },
+        ],
+      },
+    ]) {
+      expect(() => decodeChanges(bad)).toThrow(DecodeError);
+    }
+  });
+
+  it("changes URL", () => {
+    expect(changesUrl()).toBe("/api/changes");
+    const c: Changes = decodeChanges(fixture("changes-pending"));
+    expect(c.generation).toBe(1);
   });
 
   it("diff URL: each segment encoded, ws only when ignored", () => {

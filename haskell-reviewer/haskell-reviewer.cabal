@@ -132,6 +132,7 @@ library
     HaskellReviewer.Effects.Browser
     HaskellReviewer.Effects.Clock
     HaskellReviewer.Effects.Config
+    HaskellReviewer.Effects.DiffLimit
     HaskellReviewer.Effects.FileSystem
     HaskellReviewer.Effects.Git
     HaskellReviewer.Effects.GitObjects
@@ -150,6 +151,7 @@ library
 
     -- Session
     HaskellReviewer.Session.Clients
+    HaskellReviewer.Session.Changes
     HaskellReviewer.Session.Diff
     HaskellReviewer.Session.Index
     HaskellReviewer.Session.Live
@@ -166,6 +168,7 @@ library
     HaskellReviewer.Server.Body
     HaskellReviewer.Server.Cbor
     HaskellReviewer.Server.CborJson
+    HaskellReviewer.Server.Changes
     HaskellReviewer.Server.Diff
     HaskellReviewer.Server.DiffFiles
     HaskellReviewer.Server.Events
@@ -178,6 +181,7 @@ library
     HaskellReviewer.Server.Security
     HaskellReviewer.Server.TextSearch
     HaskellReviewer.Server.Wire
+    HaskellReviewer.Server.Wire.Changes
     HaskellReviewer.Server.Wire.Diff
     HaskellReviewer.Server.Wire.Markdown
     HaskellReviewer.Server.Wire.Page
@@ -186,6 +190,7 @@ library
     HaskellReviewer.Server.Wire.Targets
 
     -- App
+    HaskellReviewer.App.Changes
     HaskellReviewer.App.Cli
     HaskellReviewer.App.Run
     HaskellReviewer.App.Version
@@ -381,10 +386,12 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Server.EventsTest
     HaskellReviewer.Server.ListenTest
     HaskellReviewer.Server.RouterTest
+    HaskellReviewer.Server.ChangesTest
     HaskellReviewer.Server.DiffTest
     HaskellReviewer.Server.SidesTest
     HaskellReviewer.Server.SourceTest
     HaskellReviewer.Server.TextSearchTest
+    HaskellReviewer.Session.ChangesTest
     HaskellReviewer.Session.ClientsTest
     HaskellReviewer.Session.IndexTest
     HaskellReviewer.Session.LiveTest

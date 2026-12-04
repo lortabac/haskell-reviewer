@@ -8,6 +8,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Vector.Unboxed qualified as VU
+import HaskellReviewer.Core.Code (CodeClass (..), CodeToken (..))
 import HaskellReviewer.Core.DeclSimilarity (defaultRenameThreshold)
 import HaskellReviewer.Core.Decls (Extent, Part (..), PartRole (..), mkExtent)
 import HaskellReviewer.Core.LineDiff
@@ -37,9 +38,11 @@ import HaskellReviewer.Core.SemanticDiff.DeclDiff
     declLines,
   )
 import HaskellReviewer.Core.SemanticDiff.HeadMarks
-  ( HeadSource (..),
+  ( HeadCode (..),
+    HeadSource (..),
     TokenKey (..),
     TokenMark (..),
+    headCode,
     headMarks,
     tokenClasses,
     tokenMarks,
@@ -79,6 +82,8 @@ tests =
       testCase "a tab is one column" marksTab,
       testCase "a token over two lines: one span" marksMultiLine,
       testCase "same text, other kind: marked" otherKind,
+      testCase "head code: a space per gap, marks by index" codeMarked,
+      testCase "head code: no signature, no code" codeNoSignature,
       testCase "myersCore on empty vectors" myersEmpty,
       testProperty "run counts add up on each side" propRunCounts,
       testProperty "the same extent: one Equal run" propSameExtent,
@@ -252,6 +257,43 @@ marksOf b h = do
           HeadSource {lines = sourceLines t, tokens = pm.tokens, extent = ref.extent}
         TextOnly _ -> error "not parsed"
   pure (headMarks Pair {head = src h c.head, base = src b c.base})
+
+-- | The head code of @f@ on each side, with its marks.
+codeOf :: Text -> Text -> IO (Pair HeadCode)
+codeOf b h = do
+  let ms = [ModuleTexts {path = "A.hs", base = Just b, head = Just h}]
+  c <- oneChanged ms
+  let src t ref = case parseSource defaultParseSettings t of
+        Parsed pm ->
+          HeadSource {lines = sourceLines t, tokens = pm.tokens, extent = ref.extent}
+        TextOnly _ -> error "not parsed"
+      srcs = Pair {head = src h c.head, base = src b c.base}
+      marks = headMarks srcs
+  pure Pair {head = headCode srcs.head marks.head, base = headCode srcs.base marks.base}
+
+codeMarked :: Assertion
+codeMarked = do
+  p <-
+    codeOf
+      "module A where\nf :: Int -> Int\nf _ = 1\n"
+      "module A where\n-- | Docs.\nf ::  Int {- x -} -> Bool\nf _ = 1\n"
+  map (.text) p.head.code @?= ["f", " ", "::", " ", "Int", " ", "->", " ", "Bool"]
+  p.head.marks @?= [8]
+  p.base.marks @?= [8]
+  map (.kind) (take 2 p.head.code) @?= [Tok VarId, Space]
+
+codeNoSignature :: Assertion
+codeNoSignature = do
+  let base = "module A where\nf = 1\n"
+      after = "module A where\nf = 2\n"
+      ms = [ModuleTexts {path = "A.hs", base = Just base, head = Just after}]
+  c <- oneChanged ms
+  case parseSource defaultParseSettings base of
+    Parsed pm -> do
+      let e = c.base.extent
+          src = HeadSource {lines = sourceLines base, tokens = pm.tokens, extent = e}
+      headCode src [] @?= HeadCode {code = [], marks = []}
+    TextOnly _ -> assertFailure "not parsed"
 
 marksExact :: Assertion
 marksExact = do

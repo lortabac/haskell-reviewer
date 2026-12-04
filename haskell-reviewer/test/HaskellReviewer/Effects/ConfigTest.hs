@@ -9,11 +9,15 @@ import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Config
-  ( SidebarView (..),
+  ( Config (..),
+    DiffDefaults (..),
+    SidebarView (..),
     Theme (..),
     UiDefaults (..),
+    builtinConfig,
     builtinDefaults,
   )
+import HaskellReviewer.Core.DeclSimilarity (renameThreshold)
 import HaskellReviewer.Effects.Config (loadConfig)
 import HaskellReviewer.Effects.Log (LogLevel (..), Logger, newLogger)
 import System.Directory qualified as Dir
@@ -97,7 +101,15 @@ tests =
       testCase "the sidebar key" $
         withConfig (Just "[ui]\nsidebar = \"modules\"\n") $ \_ env -> do
           (d, _) <- load LevelInfo env
-          d.sidebar @?= SidebarModules
+          d.sidebar @?= SidebarModules,
+      testCase "[diff] rename-threshold comes through; no file: built-in" $ do
+        withConfig (Just "[diff]\nrename-threshold = 0.7\n") $ \_ env -> do
+          (c, logged) <- loadConfigWith LevelInfo env
+          (Just c.diff.renameThreshold, c.ui, logged)
+            @?= (renameThreshold 0.7, builtinDefaults, [])
+        withConfig Nothing $ \_ env -> do
+          (c, _) <- loadConfigWith LevelInfo env
+          c @?= builtinConfig
     ]
 
 readable :: Dir.Permissions
@@ -116,11 +128,16 @@ withConfig contents k =
         BS.writeFile path bytes
     k path (\name -> if name == "XDG_CONFIG_HOME" then Just dir else Nothing)
 
+-- | The [ui] table and the lines logged.
 load :: LogLevel -> (String -> Maybe String) -> IO (UiDefaults, [Text])
-load level env = do
+load level env = (\(c, logged) -> (c.ui, logged)) <$> loadConfigWith level env
+
+-- | Both tables and the lines logged.
+loadConfigWith :: LogLevel -> (String -> Maybe String) -> IO (Config, [Text])
+loadConfigWith level env = do
   ref <- newIORef []
-  d <- loadConfig (logTo level ref) env
-  (d,) <$> readIORef ref
+  c <- loadConfig (logTo level ref) env
+  (c,) <$> readIORef ref
 
 logTo :: LogLevel -> IORef [Text] -> Logger
 logTo level ref = newLogger level (\l -> atomicModifyIORef' ref (\ls -> (ls <> [l], ())))

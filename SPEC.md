@@ -379,7 +379,7 @@ back/forward, new tabs and copy-paste between tabs work. Shape:
 /<token>/src/<side>/<path/to/File.hs>[#L<n>[-L<m>]]
 /<token>/md/<side>/<path/to/File.md>[#<anchor>]
 /<token>/diff/<path/to/File.hs>[?<query>][#<side>-L<n>]
-/<token>/changes[#<decl-id>]
+/<token>/changes[#<module-ref>@<decl>]
 /<token>/refs/<side>/<module>?decl=<decl>
 /<token>/search/<side>?q=<text>
 ```
@@ -404,9 +404,11 @@ for pattern synonym record fields, or the instance's first constructor
 for data instance fields. So duplicate record fields never clash (D-88). Instances use `inst:<Class>:<Head>`, with the head
 printed as in §4.6 and percent-encoded. Haddock's anchors (`#v:<name>`,
 `#t:<Name>`) work too: the page finds the declaration by namespace and
-name and puts its `<decl>` in the URL instead (D-182). The `<decl-id>` used by `/changes`
-is the same `<decl>` (fields and instances included) qualified by its
-module. `/refs` lists the references to one declaration; its `<decl>`
+name and puts its `<decl>` in the URL instead (D-182). `/changes` has no
+side: its hash names an entry by its main side's module ref (§2.3; head,
+base for a removed one) and `<decl>`, joined by `@`. The module ref is
+percent-encoded (`@` too); the hash splits at the first `@`, so a
+`<decl>` keeps its own `@` (`val:@?=`) (D-386). `/refs` lists the references to one declaration; its `<decl>`
 is the same, in the query, percent-encoded (D-296). `/search` lists the lines
 that have a text; `<text>` is in the query, percent-encoded (D-310). An
 unresolvable URL shows a "not found in this snapshot" page with a search box
@@ -1670,6 +1672,9 @@ appears at once and fills in progressively.
   id. A module is changed if it is on one side only, or its blob or its
   parse settings (extensions, CPP flags, ...) differ. A module moved by
   `hs-source-dirs` with the same blob and settings is not changed (D-317).
+  The Changes view waits for every changed module of both sides, then
+  shows the whole list at once: no partial list. Meanwhile it says
+  "Loading changes… n of m" (D-386).
 - Memory budget: 2 GiB for the large reference project in diff mode,
   with both sides indexed (D-361). The bench checks the RTS's peak heap
   (`max_mem_in_use`). The budget is for the reference projects (D-82). Hostile
@@ -2100,14 +2105,21 @@ path.
 #### 11.4.8 Semantic diff
 
 Computed once per generation, in the background, when every changed
-module on both sides is indexed (§10.2). Units come from the module
+module on both sides is indexed (§10.2): one job next to the parse
+workers, which waits for them without asking for them (they are first in
+the queues). The compute takes a request place (a worker parks). The
+answer is encoded and forced before it is published. A reload computes
+again for the new generation and cancels the old job (requests still on
+the old generation get a 500). A crash logs one line; the route answers
+500 (D-386). Units come from the module
 model of each side (extents with part roles, tokens after CPP), so it
 needs no new parse. Order: match by (module, id) and instance keys,
 compare extent texts (touched), compare token streams (class), pair
 moves, then the similarity pass (§4.6.1). Touched declarations need
 no line diff. Other changes use the line diff of each changed module
-file, run before the semantic diff with the 2 s per-file limit of
-§11.4.7 (53 ms in all on wire-server). The per-declaration diff is
+file, run before the semantic diff, one at a time, with the 2 s per-file
+limit of §11.4.7 and 20 s for all of them (then the rest are "too
+slow"); about 50–90 ms in all on wire-server. The per-declaration diff is
 computed on request, with the same limit. Head marks are computed with
 the result. Sandbox
 costs on wire-server (726 changed modules, 1,157 entries): units and
@@ -2277,7 +2289,15 @@ a framework would cost more than it saves.
   CRLF and BOM notes, or too slow, or not text. The texts stay on
   `api/file` and `api/source`. A path on neither side is a 404 with
   the source route's JSON body; a bad `ws` is a plain 400; a plain 404
-  in browse mode. Every module of
+  in browse mode. `GET api/changes` (CBOR, D-386) gives the Changes
+  view: while changed modules are not indexed, `pending` with how many
+  are done of how many (the client asks again on `indexing` events);
+  then the entries (class, flags, link with the rename score, each
+  side's module refs, path, id, kind, lines, and the head as code with
+  the changed tokens marked, for the main side and both sides of a
+  signature change), the notices and the other changes. Same 405, mode
+  404 and pairing 500s as `api/diff`; 500 "cannot compute changes" if
+  there is no answer. Every module of
   `api/modules/<side>` has `change` and `settingsChanged` (null and
   false in browse mode). Every response
   carries its snapshot generation id, and the client caches by
