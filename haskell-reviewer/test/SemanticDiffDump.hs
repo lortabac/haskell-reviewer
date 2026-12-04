@@ -1,7 +1,9 @@
 -- | A JSON dump of a semantic diff, for golden tests: one entry,
--- notice or other change per line. A test format, not the wire.
-module SemanticDiffDump (dumpChanges) where
+-- notice or other change per line. And a text dump of each entry's
+-- declaration diff and head marks. Test formats, not the wire.
+module SemanticDiffDump (dumpChanges, dumpDeclDiffs) where
 
+import Control.Applicative ((<|>))
 import Data.Aeson (Series, pairs, (.=))
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, pair)
 import Data.ByteString.Lazy qualified as LBS
@@ -9,8 +11,11 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Ratio (denominator, numerator)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.DeclSimilarity (Score, scoreValue)
 import HaskellReviewer.Core.Decls (Extent (..), Part (..), PartRole (..))
+import HaskellReviewer.Core.LineDiff (Op (..), Run (..), Whitespace (..))
+import HaskellReviewer.Core.ModuleModel (ParsedModule (..))
 import HaskellReviewer.Core.Modules (renderModuleId)
 import HaskellReviewer.Core.Names (renderDeclId)
 import HaskellReviewer.Core.Project (PackageName (..), renderComponentName)
@@ -33,13 +38,19 @@ import HaskellReviewer.Core.SemanticDiff
     Link (..),
     ModuleMove (..),
     ModuleOther (..),
+    ModulePair (..),
+    ModuleSide (..),
     NotParsedOn (..),
     Notice (..),
+    OnBoth (..),
     Other (..),
     OtherFound (..),
+    PairSides (..),
+    ParsedSide (..),
     SettingsGroup (..),
     SettingsOwner (..),
     SharedKey (..),
+    SideContent (..),
     SideLine (..),
     SkippedKind (..),
     StrategyKey (..),
@@ -47,7 +58,17 @@ import HaskellReviewer.Core.SemanticDiff
     isMoved,
     isRenamed,
   )
+import HaskellReviewer.Core.SemanticDiff.DeclDiff
+  ( CodeLineAt (..),
+    DeclDiff (..),
+    DeclLine (..),
+    ElidedLines (..),
+    declDiff,
+    declLines,
+  )
+import HaskellReviewer.Core.SemanticDiff.HeadMarks (HeadSource (..), headMarks)
 import HaskellReviewer.Core.Sides (Pair (..))
+import HaskellReviewer.Core.SourceText (sliceSpan, sourceLines)
 import HaskellReviewer.Core.Span (Line (..), renderSpan)
 import Numeric (showFFloat)
 
@@ -264,3 +285,104 @@ areaText = \case
   SpliceArea -> "splice"
   OtherText -> "other"
   NoTokenText -> "outside-units-no-token"
+
+-- * Declaration diffs
+
+-- | Per entry: a title, the diff rows (@op base-line head-line | text@),
+-- and for a signature change the head marks of each side.
+dumpDeclDiffs :: [ModulePair] -> Changes -> LBS.ByteString
+dumpDeclDiffs ps c =
+  LBS.fromStrict (Text.Encoding.encodeUtf8 (Text.unlines (concatMap declEntry c.entries)))
+  where
+    declEntry = \case
+      Added r -> section r r [] (sideLines WhichHead r) []
+      Removed r -> section r r (sideLines WhichBase r) [] []
+      Changed e ->
+        section
+          e.base
+          e.head
+          (sideLines WhichBase e.base)
+          (sideLines WhichHead e.head)
+          ( case e.change of
+              Compared (SignatureChanged _) -> marks e
+              _ -> []
+          )
+    section b h bl hl extra =
+      ("== " <> title b h)
+        : rowsOf (declDiff KeepWhitespace Pair {head = hl, base = bl})
+          <> extra
+    title b h
+      | b.path == h.path && b.id == h.id = renderDeclId b.id <> " " <> relPathText b.path
+      | otherwise =
+          renderDeclId b.id
+            <> " "
+            <> relPathText b.path
+            <> " -> "
+            <> renderDeclId h.id
+            <> " "
+            <> relPathText h.path
+    parsedOf which r = case [s | p <- ps, p.module_ == r.module_, s <- sideOf which p] of
+      ModuleSide {content = SideParsed s} : _ -> s
+      _ -> error ("no parsed side for " <> show (renderDeclId r.id))
+    sideOf which p = case p.sides of
+      BaseOnly s | which == WhichBase -> [s]
+      HeadOnly s | which == WhichHead -> [s]
+      BothSides o -> [pick which o.sides]
+      _ -> []
+    sideLines which r = declLines (parsedOf which r).text r.extent
+    marks e =
+      let src which r =
+            let s = parsedOf which r
+             in HeadSource
+                  { lines = sourceLines s.text,
+                    tokens = s.parsed.tokens,
+                    extent = r.extent
+                  }
+          m = headMarks Pair {head = src WhichHead e.head, base = src WhichBase e.base}
+          shown label which r spans =
+            Text.unwords $
+              label
+                : [ renderSpan sp <> " " <> sliceSpan text sp
+                  | let text = sourceLines (parsedOf which r).text,
+                    sp <- spans
+                  ]
+       in [ shown "marks base:" WhichBase e.base m.base,
+            shown "marks head:" WhichHead e.head m.head
+          ]
+
+-- | A side, for the dump.
+data Which = WhichBase | WhichHead
+  deriving (Eq)
+
+pick :: Which -> Pair a -> a
+pick w p = case w of
+  WhichBase -> p.base
+  WhichHead -> p.head
+
+-- | The rows of a diff: lines taken from each side as the runs say.
+rowsOf :: DeclDiff -> [Text]
+rowsOf d = go d.runs d.lines.base d.lines.head
+  where
+    go [] _ _ = []
+    go (r : rs) bs hs = case r.op of
+      Equal ->
+        zipWith (\b h -> row "=" (Just b) (Just h)) (take r.count bs) (take r.count hs)
+          <> go rs (drop r.count bs) (drop r.count hs)
+      Delete ->
+        map (\b -> row "-" (Just b) Nothing) (take r.count bs)
+          <> go rs (drop r.count bs) hs
+      Insert ->
+        map (\h -> row "+" Nothing (Just h)) (take r.count hs)
+          <> go rs bs (drop r.count hs)
+    row op b h = Text.unwords [op, num b, num h, "|", body (b <|> h) h]
+    num = \case
+      Just (CodeLine l) -> let Line n = l.line in Text.pack (show n)
+      Just (Elided _) -> "~"
+      Nothing -> "."
+    body b h = case (b, h) of
+      (Just (Elided (ElidedLines n)), Just (Elided (ElidedLines m)))
+        | n /= m -> Text.unwords ["...", showT n, "/", showT m, "lines"]
+      (Just (Elided (ElidedLines n)), _) -> Text.unwords ["...", showT n, "lines"]
+      (Just (CodeLine l), _) -> l.text
+      _ -> ""
+    showT = Text.pack . show

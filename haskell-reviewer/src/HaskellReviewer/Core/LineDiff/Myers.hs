@@ -33,7 +33,7 @@ module HaskellReviewer.Core.LineDiff.Myers
   ( -- * Myers on a region
     fallBackDiff,
 
-    -- * For tests
+    -- * The core alone
     MyersResult (..),
     myersCore,
   )
@@ -473,8 +473,11 @@ data MyersResult = MyersResult
     heuristics :: Int
   }
 
--- | The core alone (no trim, no discard pass) on two class arrays. For
--- the minimality test.
+-- | The core alone (no trim, no discard pass) on two class arrays,
+-- side 1 then side 2. Empty arrays are fine. Below git's cost limits (no
+-- heuristic fired) the diff is minimal. Used by head marks (Note [Head
+-- marks] in "HaskellReviewer.Core.SemanticDiff.HeadMarks") and the
+-- minimality test.
 myersCore :: VU.Vector Int -> VU.Vector Int -> MyersResult
 myersCore a b = runST $ do
   ch1 <- newChanged (VU.length a)

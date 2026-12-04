@@ -15,6 +15,7 @@ module LineDiffSupport
     -- * Checks
     checkRuns,
     equalPairs,
+    lcsLength,
 
     -- * Running
     chunks,
@@ -448,3 +449,18 @@ parseRuns ls = case dropWhile (not . ("@@ " `BS.isPrefixOf`)) ls of
     rle = reverse . foldl' step []
     step (Run o k : acc) o' | o == o' = Run o (k + 1) : acc
     step acc o' = Run o' 1 : acc
+
+-- | Plain dynamic-programming LCS length, one row per item of @a@.
+lcsLength :: (Eq a) => [a] -> [a] -> Int
+lcsLength a b = first (foldr row (replicate (length b + 1) 0) a)
+  where
+    -- below: the row for the lines after x.
+    row x below =
+      foldr
+        (\(y, down, diag) acc -> cell x y down diag acc : acc)
+        [0]
+        (zip3 b below (drop 1 below))
+    cell x y down diag acc = if x == y then 1 + diag else max down (first acc)
+    first = \case
+      v : _ -> v
+      [] -> 0

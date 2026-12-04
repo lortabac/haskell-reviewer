@@ -112,6 +112,8 @@ library
     HaskellReviewer.Core.Root
     HaskellReviewer.Core.Search
     HaskellReviewer.Core.SemanticDiff
+    HaskellReviewer.Core.SemanticDiff.DeclDiff
+    HaskellReviewer.Core.SemanticDiff.HeadMarks
     HaskellReviewer.Core.SemanticDiff.Input
     HaskellReviewer.Core.SemanticDiff.Other
     HaskellReviewer.Core.SemanticDiff.Units
@@ -343,6 +345,7 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Core.RichTextGoldenTest
     HaskellReviewer.Core.RootTest
     HaskellReviewer.Core.SearchTest
+    HaskellReviewer.Core.SemanticDiffDeclTest
     HaskellReviewer.Core.SemanticDiffGoldenTest
     HaskellReviewer.Core.SemanticDiffOtherTest
     HaskellReviewer.Core.SemanticDiffTest

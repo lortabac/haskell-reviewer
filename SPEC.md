@@ -842,9 +842,17 @@ Layout:
   Types and classes come before functions within each group. This puts
   API-level changes on top, in line with *types first*.
 - For signature changes, the old and new heads are shown one above the other
-  with intra-line highlighting.
-- Each entry can be expanded to show the diff of *that declaration only*,
-  even when the declaration moved between files.
+  with intra-line highlighting: the head tokens (comments and Haddock left
+  out) that differ, compared by exact text and token kind (Myers). Names
+  are as written, so a renamed declaration's own name is marked.
+- Each entry can be expanded to show the diff of *that declaration only*:
+  the whole lines of each side's extent parts, in order, with a "⋯ n
+  lines" marker between parts that don't touch; diffed as §11.4.7, even
+  when the declaration moved between files, except that a final newline
+  added or removed, a second `\r` at a line's end and a U+FEFF at the
+  start of the first line don't count. A signature change can have no
+  marks (only the instance form or strategy, or a WARNING or DEPRECATED
+  pragma, changed).
 - **Affected (not modified)**: a final, collapsed section that lists
   untouched declarations which *directly use* a declaration classified as
   *signature changed* or *removed*. "Directly use" means one level of
@@ -2099,7 +2107,9 @@ compare extent texts (touched), compare token streams (class), pair
 moves, then the similarity pass (§4.6.1). Touched declarations need
 no line diff. Other changes use the line diff of each changed module
 file, run before the semantic diff with the 2 s per-file limit of
-§11.4.7 (53 ms in all on wire-server). Sandbox
+§11.4.7 (53 ms in all on wire-server). The per-declaration diff is
+computed on request, with the same limit. Head marks are computed with
+the result. Sandbox
 costs on wire-server (726 changed modules, 1,157 entries): units and
 streams of the changed modules ~0.9 s, match and classify (with renames)
 ~0.1 s, one Affected scan 0.1-0.4 s.
