@@ -2,4 +2,7 @@
 ],
 "notices": [
 {"notice":"module-moved","base":"Old.hs","head":"New.hs","ids":["type:T","inst:Eq:T","inst:Show:T","val:total","val:scale"]}
+],
+"others": [
+{"other":"area","module":"Main.hs","path":"Main.hs","area":"imports","at":"head 3"}
 ]}
