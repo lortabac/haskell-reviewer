@@ -80,6 +80,7 @@ import HaskellReviewer.Core.RootTest qualified
 import HaskellReviewer.Core.SearchTest qualified
 import HaskellReviewer.Core.SemanticDiff.DeclDiff (warmUpDeclDiff)
 import HaskellReviewer.Core.SemanticDiff.HeadMarks (warmUpHeadMarks)
+import HaskellReviewer.Core.SemanticDiffComponentsTest qualified
 import HaskellReviewer.Core.SemanticDiffDeclTest qualified
 import HaskellReviewer.Core.SemanticDiffGoldenTest qualified
 import HaskellReviewer.Core.SemanticDiffOtherTest qualified
@@ -338,6 +339,7 @@ main = do
                 HaskellReviewer.Core.ResolveTest.tests,
                 HaskellReviewer.Core.ResolveTest.linearTests,
                 HaskellReviewer.Core.RichTextGoldenTest.tests,
+                HaskellReviewer.Core.SemanticDiffComponentsTest.tests,
                 HaskellReviewer.Core.SemanticDiffDeclTest.tests,
                 HaskellReviewer.Core.SemanticDiffGoldenTest.tests,
                 HaskellReviewer.Core.SemanticDiffOtherTest.tests,

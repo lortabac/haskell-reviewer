@@ -1,0 +1,1 @@
+{"generation":1,"kind":"ready","ignoreWhitespace":false,"base":null,"head":{"path":"src/B.hs","lines":[{"kind":"code","line":1,"text":"g :: Int"},{"kind":"code","line":2,"text":"g = 1"}]},"diff":{"kind":"lines","runs":[["insert",2]]}}

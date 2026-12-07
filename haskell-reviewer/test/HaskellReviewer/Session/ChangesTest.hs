@@ -5,38 +5,58 @@ module HaskellReviewer.Session.ChangesTest (tests) where
 import Control.Concurrent.STM (STM, atomically, orElse)
 import Data.ByteString.Lazy qualified as LBS
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Decls (Extent (..), Part (..), PartRole (..), mkExtent)
 import HaskellReviewer.Core.FileContent (FileContent (..))
 import HaskellReviewer.Core.Git (ObjectId (..))
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
+import HaskellReviewer.Core.Names (DeclId (..), DeclNs (..))
 import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
 import HaskellReviewer.Core.RelPath (relPathText)
 import HaskellReviewer.Core.SemanticDiff
-  ( ModulePair (..),
+  ( Change (..),
+    ChangedEntry (..),
+    DeclRef (..),
+    DocsAlso (..),
+    Entry (..),
+    EntryChange (..),
+    Link (..),
+    ModulePair (..),
     ModuleSide (..),
     OnBoth (..),
     PairSides (..),
     ParsedSide (..),
     SideContent (..),
     TextDiff (..),
+    UnitKind (..),
   )
+import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
+import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import HaskellReviewer.Effects.FileSystem (ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), newLogger)
 import HaskellReviewer.Session.Changes
   ( ChangesNow (..),
     ChangesProblem (..),
     ChangesReady (..),
+    DeclKey (..),
+    DeclSide (..),
+    DeclTarget (..),
+    RenderedId (..),
     Waiting (..),
     Watch (..),
     WatchSide (..),
     awaitWatched,
     buildPairs,
     changesNowSTM,
+    declTargets,
     finishChanges,
+    forceDecls,
     newChangesSlot,
     slotSide,
     watchChanges,
@@ -70,8 +90,13 @@ tests =
       testCase "the first finish wins; no watch once finished" firstWins,
       testCase "a real index: done counts, the waits end" realIndex,
       testCase "slotSide: parsed only when Ready and parsed" slotSides,
-      testCase "buildPairs: id order, one diff per pair both parsed" pairs
+      testCase "buildPairs: id order, one diff per pair both parsed" pairs,
+      testCase "declTargets: every module, moves too, list order" targets
     ]
+
+-- | No decls.
+noDecls :: Pair (Map.Map DeclKey (NonEmpty DeclTarget))
+noDecls = Pair {base = Map.empty, head = Map.empty}
 
 -- | What a request sees now, or Nothing if it would wait.
 now :: STM ChangesNow -> IO (Maybe ChangesNow)
@@ -126,7 +151,7 @@ states = do
   describe <$> now (changesNowSTM slot) >>= (@?= "pending 0/3")
   failUnfinished index (IndexCrashed "stop")
   describe <$> now (changesNowSTM slot) >>= (@?= "waits")
-  finishChanges slot (Right ChangesReady {body = "abc"}) >>= (@?= True)
+  finishChanges slot (Right ChangesReady {body = "abc", decls = noDecls}) >>= (@?= True)
   describe <$> now (changesNowSTM slot) >>= (@?= "body 3")
 
 firstWins :: Assertion
@@ -142,7 +167,7 @@ firstWins = do
   slot2 <- newChangesSlot
   _ <- watchChanges slot2 Watch {sides = Pair {head = side, base = side}}
   finishChanges slot2 (Left ChangesStopped) >>= (@?= True)
-  finishChanges slot2 (Right ChangesReady {body = ""}) >>= (@?= False)
+  finishChanges slot2 (Right ChangesReady {body = "", decls = noDecls}) >>= (@?= False)
 
 realIndex :: Assertion
 realIndex = do
@@ -225,3 +250,58 @@ pairs = do
       BothSides o -> case o.lines of
         TextNotDiffed -> "both not diffed"
         _ -> "both diffed"
+
+targets :: Assertion
+targets = do
+  let movedEntry = MergedEntry {entry = Changed moved, also = also [] []}
+      decls = declTargets texts (entries <> [movedEntry])
+      seen side k = maybe [] (map describe' . NonEmpty.toList) (Map.lookup k side)
+  Map.keys decls.head
+    @?= [ key "A" "val:f",
+          key "A" "val:g",
+          key "B" "val:m",
+          key "T" "val:f",
+          key "T" "val:g"
+        ]
+  Map.keys decls.base
+    @?= [key "A" "val:f", key "A" "val:m", key "C" "val:c", key "T" "val:f"]
+  -- Merged: the same target under both modules, A's text.
+  seen decls.head (key "T" "val:f") @?= ["A.hs:3:A|A.hs:3:A"]
+  seen decls.base (key "C" "val:c") @?= ["C.hs:1:C|-"]
+  seen decls.head (key "A" "val:g") @?= ["-|A.hs:5:A", "-|A.hs:9:A"]
+  seen decls.head (key "B" "val:m") @?= ["A.hs:7:A|B.hs:2:B"]
+  forceDecls decls @?= ()
+  where
+    key m i = DeclKey {module_ = modId m, id = RenderedId i}
+    -- Each module's text is its name.
+    texts =
+      Pair
+        { base = Map.fromList [(modId m, m) | m <- ["A", "T", "C"]],
+          head = Map.fromList [(modId m, m) | m <- ["A", "T", "B"]]
+        }
+    ref m n l =
+      DeclRef
+        { module_ = modId m,
+          path = rel (m <> ".hs"),
+          id = Named DVal n,
+          kind = ValueUnit,
+          extent = mkExtent (part l :| [])
+        }
+    part l = Part {span = Span (Line l) (Col 1) (Line l) (Col 5), role = HeadPart}
+    changed b h c = ChangedEntry {base = b, head = h, change = c, link = ByKey}
+    f = changed (ref "A" "f" 3) (ref "A" "f" 3) (Compared (SignatureChanged DocsSame))
+    moved = changed (ref "A" "m" 7) (ref "B" "m" 2) MovedOrRenamedOnly
+    also b h = Pair {base = b, head = h}
+    t = [modId "T"]
+    entries =
+      [ MergedEntry {entry = Changed f, also = also t t},
+        MergedEntry {entry = Added (ref "A" "g" 5), also = also [] t},
+        MergedEntry {entry = Added (ref "A" "g" 9), also = also [] []},
+        MergedEntry {entry = Removed (ref "C" "c" 1), also = also [] []}
+      ]
+    describe' d = sideText d.sides.base <> "|" <> sideText d.sides.head
+    sideText = \case
+      Nothing -> "-"
+      Just d ->
+        Text.intercalate ":" [relPathText d.path, Text.pack (show (lineOf d)), d.text]
+    lineOf d = let Line l = (NonEmpty.head d.extent.parts).span.startLine in l

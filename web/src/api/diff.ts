@@ -105,7 +105,8 @@ function decodeSide(value: unknown, path: string): DiffSide {
   }
 }
 
-function decodeRun(value: unknown, path: string): DiffRun {
+// Also used by api/changes/decl.
+export function decodeRun(value: unknown, path: string): DiffRun {
   if (!Array.isArray(value) || value.length !== 2) {
     throw new DecodeError(path, "an [op, count] pair");
   }

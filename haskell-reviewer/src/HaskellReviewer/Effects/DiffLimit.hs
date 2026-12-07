@@ -1,18 +1,31 @@
--- | Line diffs with a time limit: the diff route and the Changes view
--- run them. See Note [Diff time limit].
+-- | Line diffs with a time limit: the diff route, the Changes view and
+-- its declaration diffs run them. See Note [Diff time limit].
 module HaskellReviewer.Effects.DiffLimit
   ( -- * Line diff
     GuardedDiff (..),
     guardedLineDiff,
     diffTimeLimit,
     changesDiffBudget,
+
+    -- * Declaration diff
+    GuardedDeclDiff (..),
+    guardedDeclDiff,
   )
 where
 
 import Control.Exception (evaluate)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import HaskellReviewer.Core.LineDiff (LineDiff (..), Run (..), Whitespace, lineDiff)
-import HaskellReviewer.Core.Sides (Pair)
+import HaskellReviewer.Core.SemanticDiff.DeclDiff
+  ( CodeLineAt (..),
+    DeclDiff (..),
+    DeclLine (..),
+    ElidedLines (..),
+    declDiff,
+  )
+import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Effects.Clock (Microseconds (..), Nanoseconds (..))
 import System.Timeout (timeout)
 
@@ -31,6 +44,11 @@ them.
 The Changes view diffs every changed module, one after the other, each
 with the same 2 s limit, and 20 s for all of them
 ('changesDiffBudget'): past that the rest are too slow (D-386).
+
+A declaration's diff (api/changes/decl, D-387) has the same 2 s limit:
+'guardedDeclDiff'. It first forces both sides' lines (the file is cut
+in lines there), then the diff. Past the limit it gives the lines if
+they were done, so the answer never cuts them outside the limit.
 -}
 
 -- | A line diff with a time limit.
@@ -58,7 +76,38 @@ guardedLineDiff (Microseconds limit) ws p =
       _ <- evaluate (forceLineDiff d)
       pure d
 
+-- | A declaration's diff with a time limit. Both carry the lines,
+-- forced.
+data GuardedDeclDiff
+  = DeclDiffDone DeclDiff
+  | -- | The lines, if they were done in time.
+    DeclDiffTimedOut (Maybe (Pair [DeclLine]))
+
+-- | The lines, then 'declDiff', forced, within this time. Exceptions
+-- go through. See Note [Diff time limit].
+guardedDeclDiff ::
+  Microseconds -> Whitespace -> Pair [DeclLine] -> IO GuardedDeclDiff
+guardedDeclDiff (Microseconds limit) ws p = do
+  cut <- newIORef Nothing
+  let run = do
+        _ <- evaluate (forceLines p.base + forceLines p.head)
+        writeIORef cut (Just p)
+        let d = declDiff ws p
+        _ <- evaluate (foldl' (\n r -> n + r.count) 0 d.runs)
+        pure d
+  timeout limit run >>= \case
+    Just d -> pure (DeclDiffDone d)
+    Nothing -> DeclDiffTimedOut <$> readIORef cut
+
 -- * Internal
+
+-- | Forces a side's lines.
+forceLines :: [DeclLine] -> Int
+forceLines = foldl' (\n l -> n + size l) 0
+  where
+    size = \case
+      CodeLine c -> Text.length c.text
+      Elided (ElidedLines k) -> k
 
 -- | Forces the whole diff.
 forceLineDiff :: LineDiff -> Int

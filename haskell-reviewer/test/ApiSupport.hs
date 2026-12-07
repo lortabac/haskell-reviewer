@@ -9,7 +9,10 @@ module ApiSupport
     diffReady,
     DiffFile (..),
     diffRouteApi,
+    declsApi,
+    sampleDecls,
     TestChanges (..),
+    noDecls,
     browseOnly,
     fixtureApi,
     projectApi,
@@ -66,6 +69,9 @@ import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (toList)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -73,6 +79,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.Address (Port (..), Token, tokenFromBytes, tokenText)
 import HaskellReviewer.Core.Config (builtinDefaults)
+import HaskellReviewer.Core.Decls (Part (..), PartRole (..), mkExtent)
 import HaskellReviewer.Core.DiffTarget (changeIndex)
 import HaskellReviewer.Core.FileContent
   ( FileContent (..),
@@ -96,7 +103,7 @@ import HaskellReviewer.Core.ModuleModel
     TextOnlyReason (..),
     textOnlyModule,
   )
-import HaskellReviewer.Core.Modules (buildModuleIndex)
+import HaskellReviewer.Core.Modules (ModuleId (..), buildModuleIndex)
 import HaskellReviewer.Core.Parser (ParseSettings)
 import HaskellReviewer.Core.Prefs (effective, noPrefs)
 import HaskellReviewer.Core.Project
@@ -129,10 +136,18 @@ import HaskellReviewer.Core.RelPath
   )
 import HaskellReviewer.Core.Renames (Change)
 import HaskellReviewer.Core.Root (CanonicalRoot (..))
+import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclLine)
 import HaskellReviewer.Core.Sides (Pair (..), Side (..), Sides (..), lookupSide)
+import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import HaskellReviewer.Core.Xdg (XdgProblem (..))
 import HaskellReviewer.Effects.Clock (Microseconds (..))
-import HaskellReviewer.Effects.DiffLimit (GuardedDiff, diffTimeLimit, guardedLineDiff)
+import HaskellReviewer.Effects.DiffLimit
+  ( GuardedDeclDiff,
+    GuardedDiff,
+    diffTimeLimit,
+    guardedDeclDiff,
+    guardedLineDiff,
+  )
 import HaskellReviewer.Effects.FileSystem (ListError (..), ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), Logger, newLogger)
 import HaskellReviewer.Effects.Parser (parseGuarded)
@@ -146,8 +161,12 @@ import HaskellReviewer.Server.Router (Routes (..), application)
 import HaskellReviewer.Server.Wire (SessionInfo (..), encodeSession)
 import HaskellReviewer.Session.Changes
   ( ChangesProblem (..),
-    ChangesReady,
-    -- Positional: their field names clash with TestApi's.
+    -- Positional: their field names clash with TestApi's and others.
+    ChangesReady (ChangesReady),
+    DeclKey (DeclKey),
+    DeclSide (DeclSide),
+    DeclTarget (DeclTarget),
+    RenderedId (..),
     Watch (Watch),
     WatchSide (WatchSide),
     finishChanges,
@@ -155,7 +174,9 @@ import HaskellReviewer.Session.Changes
     watchChanges,
   )
 import HaskellReviewer.Session.Clients (newClients)
-import HaskellReviewer.Session.Diff (DiffProblem, DiffReady (..), fillDiff, newDiffSlot)
+import HaskellReviewer.Session.Diff (DiffProblem, DiffReady, fillDiff, newDiffSlot)
+-- Qualified: its changes field clashes with TestApi's.
+import HaskellReviewer.Session.Diff qualified as Diff
 import HaskellReviewer.Session.Index
   ( IndexDeps (..),
     IndexJob (..),
@@ -213,6 +234,8 @@ data TestApi = TestApi
     diff :: Maybe (Either DiffProblem DiffReady),
     -- | The diff route's line diff. By default as in production.
     lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff,
+    -- | api/changes/decl's diff. By default as in production.
+    declDiff :: Whitespace -> Pair [DeclLine] -> IO GuardedDeclDiff,
     -- | What the Changes slot holds (api/changes), in diff mode.
     changes :: TestChanges,
     -- | What api/session says. Browse by default.
@@ -228,6 +251,10 @@ data TestChanges
   | -- | Watching every module of both sides, as listed: pending until
     -- the workers did them all, then waiting for ever.
     ChangesWatchAll
+
+-- | No entries to diff, on either side.
+noDecls :: Pair (Map DeclKey (NonEmpty DeclTarget))
+noDecls = Pair {base = Map.empty, head = Map.empty}
 
 -- | The tree snapshot of a browse-mode api.
 treeSnapshot :: TestApi -> IO (Either ListError Snapshot)
@@ -257,7 +284,7 @@ diffApi headApi baseApi =
 
 -- | A filled diff slot: this api/diff-files body, these changes.
 diffReady :: LBS.ByteString -> [Change] -> DiffReady
-diffReady body cs = DiffReady {body = body, changes = changeIndex cs}
+diffReady body cs = Diff.DiffReady {Diff.body = body, Diff.changes = changeIndex cs}
 
 -- | One file of a side, for 'diffRouteApi': its path, kind and what a
 -- read gives.
@@ -286,6 +313,70 @@ diffRouteApi headFiles baseFiles cs =
     onSide files =
       let fl = fileList [(f.path, f.kind) | f <- files]
        in apiFor (newSnapshot fixtureRoot fl noProject)
+
+-- | api/changes/decl: src/A.hs on both sides (module A), src/B.hs on
+-- head (module B), the Changes slot filled with these decls.
+declsApi :: Pair (Map DeclKey (NonEmpty DeclTarget)) -> TestApi
+declsApi decls =
+  (diffRouteApi [file "src/A.hs", file "src/B.hs"] [file "src/A.hs"] [])
+    { changes = ChangesFilled (Right (ChangesReady "" decls))
+    }
+  where
+    file p = DiffFile {path = p, kind = EntryFile, answer = Right (TextContent "")}
+
+-- | For 'declsApi', by side, module and id:
+--
+-- - A val:f on both: a signature change, two parts each, an elided
+--   line between;
+-- - B val:g on head: added;
+-- - A val:gone on base: removed;
+-- - A val:h on both: spaces only;
+-- - A inst:Show:T on both: a shared key, at lines 1 and 5;
+-- - A val:+ on head: added.
+sampleDecls :: Pair (Map DeclKey (NonEmpty DeclTarget))
+sampleDecls =
+  Pair
+    { base =
+        Map.fromList
+          [ (key modA "val:f", one f),
+            (key modA "val:gone", one gone),
+            (key modA "val:h", one h),
+            (key modA "inst:Show:T", show1 :| [show5])
+          ],
+      head =
+        Map.fromList
+          [ (key modA "val:f", one f),
+            (key modB "val:g", one g),
+            (key modA "val:h", one h),
+            (key modA "inst:Show:T", show1 :| [show5]),
+            (key modA "val:+", one plus)
+          ]
+    }
+  where
+    modA = LooseModule (relPath "src/A.hs")
+    modB = LooseModule (relPath "src/B.hs")
+    key m i = DeclKey m (RenderedId i)
+    one t = t :| []
+    target b hd = DeclTarget Pair {base = b, head = hd}
+    f =
+      target
+        (Just (side "src/A.hs" "f :: Int\n-- x\nf = 1\n" [(1, 1), (3, 3)]))
+        (Just (side "src/A.hs" "f :: Integer\n-- y\n-- z\nf = 1\n" [(1, 1), (4, 4)]))
+    g = target Nothing (Just (side "src/B.hs" "g :: Int\ng = 1\n" [(1, 2)]))
+    gone = target (Just (side "src/A.hs" "gone :: Int\ngone = 0\n" [(1, 2)])) Nothing
+    h =
+      target
+        (Just (side "src/A.hs" "h  =  1\n" [(1, 1)]))
+        (Just (side "src/A.hs" "h = 1\n" [(1, 1)]))
+    plus = target Nothing (Just (side "src/A.hs" "(+) = add\n" [(1, 1)]))
+    showT = "instance Show T\n\n\n\ninstance Show T where\n  show _ = \"t\"\n"
+    show1 = target (Just (showAt 1 1)) (Just (showAt 1 1))
+    show5 = target (Just (showAt 5 6)) (Just (showAt 5 6))
+    showAt a b = side "src/A.hs" showT [(a, b)]
+    -- Path, extent, text.
+    side p t ls = DeclSide (relPath p) (mkExtent (fmap part (NonEmpty.fromList ls))) t
+    part (a, b) =
+      Part {span = Span (Line a) (Col 1) (Line (b + 1)) (Col 1), role = HeadPart}
 
 -- | The file routes' lookup for a browse session with this snapshot.
 browseOnly ::
@@ -571,6 +662,7 @@ apiFor snap =
         newPrefsStore silent builtinDefaults (Left HomeUnset),
       diff = Nothing,
       lineDiff = guardedLineDiff diffTimeLimit,
+      declDiff = guardedDeclDiff diffTimeLimit,
       changes = ChangesFilled (Left ChangesNotRun),
       session = BrowseSession,
       reload = Nothing
@@ -1309,7 +1401,12 @@ sendApiQuery method headers reqBody query api path = do
         _ -> assertFailure "ChangesWatchAll: not two listed sides"
     -- Positional: its field names clash with TestApi's.
     let live = DiffLive slot sidePair changesSlot
-    pure DiffRoutes {current = pure live, lineDiff = api.lineDiff}
+    pure
+      DiffRoutes
+        { current = pure live,
+          lineDiff = api.lineDiff,
+          declDiff = api.declDiff
+        }
   clients <- newClients
   let events =
         EventStream

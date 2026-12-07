@@ -1,5 +1,6 @@
-// The Changes view (GET api/changes), CBOR. Shape: see Note [Changes
-// view] in HaskellReviewer.Server.Wire.Changes.
+// The Changes view (GET api/changes) and one entry's diff (GET
+// api/changes/decl), CBOR. Shape: see Note [Changes view] and Note
+// [Declaration answer] in HaskellReviewer.Server.Wire.Changes.
 import { decodeCode, type TokenClass } from "./code";
 import {
   array,
@@ -13,6 +14,7 @@ import {
   positive,
   str,
 } from "./decode";
+import { decodeRun, type DiffRun } from "./diff";
 import { statuses as fileStatuses, type FileStatus } from "./diffFiles";
 
 export const entryChanges = [
@@ -117,7 +119,8 @@ export interface ChangeEntry {
 export type ChangesNotice =
   | {
       kind: "shared-keys";
-      module: string;
+      // Module refs, as in DeclRef.
+      modules: string[];
       id: string;
       base: number;
       head: number;
@@ -125,8 +128,10 @@ export type ChangesNotice =
   | { kind: "renames-skipped"; unitKind: UnitKind; base: number; head: number }
   | {
       kind: "module-moved";
-      base: string;
-      head: string;
+      // Each side's module refs: more than one for a file in several
+      // components.
+      base: string[];
+      head: string[];
       entries: ChangeEntry[];
     };
 
@@ -139,19 +144,25 @@ export interface AreaChange {
 export type OtherChange =
   | {
       kind: "not-parsed";
-      module: string;
+      // Module refs, as in DeclRef.
+      modules: string[];
       on: (typeof notParsedOn)[number];
       basePath: string | null;
       headPath: string | null;
     }
   | {
       kind: "outside";
-      module: string;
+      modules: string[];
       basePath: string;
       headPath: string;
       areas: AreaChange[];
     }
-  | { kind: "too-slow"; module: string; basePath: string; headPath: string }
+  | {
+      kind: "too-slow";
+      modules: string[];
+      basePath: string;
+      headPath: string;
+    }
   // package and component null: loose modules.
   | {
       kind: "settings";
@@ -256,7 +267,7 @@ function decodeNotice(value: unknown, path: string): ChangesNotice {
     case "shared-keys":
       return {
         kind,
-        module: field(o, "module", path, str),
+        modules: field(o, "modules", path, array(str)),
         id: field(o, "id", path, str),
         base: field(o, "base", path, nat),
         head: field(o, "head", path, nat),
@@ -271,8 +282,8 @@ function decodeNotice(value: unknown, path: string): ChangesNotice {
     case "module-moved":
       return {
         kind,
-        base: field(o, "base", path, str),
-        head: field(o, "head", path, str),
+        base: field(o, "base", path, array(str)),
+        head: field(o, "head", path, array(str)),
         entries: field(o, "entries", path, array(decodeEntry)),
       };
   }
@@ -294,7 +305,7 @@ function decodeOther(value: unknown, path: string): OtherChange {
     case "not-parsed":
       return {
         kind,
-        module: field(o, "module", path, str),
+        modules: field(o, "modules", path, array(str)),
         on: field(o, "on", path, oneOf(notParsedOn)),
         basePath: field(o, "basePath", path, nullable(str)),
         headPath: field(o, "headPath", path, nullable(str)),
@@ -302,7 +313,7 @@ function decodeOther(value: unknown, path: string): OtherChange {
     case "outside":
       return {
         kind,
-        module: field(o, "module", path, str),
+        modules: field(o, "modules", path, array(str)),
         basePath: field(o, "basePath", path, str),
         headPath: field(o, "headPath", path, str),
         areas: field(o, "areas", path, array(decodeArea)),
@@ -310,7 +321,7 @@ function decodeOther(value: unknown, path: string): OtherChange {
     case "too-slow":
       return {
         kind,
-        module: field(o, "module", path, str),
+        modules: field(o, "modules", path, array(str)),
         basePath: field(o, "basePath", path, str),
         headPath: field(o, "headPath", path, str),
       };
@@ -360,4 +371,123 @@ export function decodeChanges(value: unknown): Changes {
 // The Changes API URL, relative to the token.
 export function changesUrl(): string {
   return "/api/changes";
+}
+
+// One line of a declaration's side: a line of the file, or how many
+// lines are left out between two parts.
+export type DeclLine =
+  | { kind: "code"; line: number; text: string }
+  | { kind: "elided"; count: number };
+
+export const declLineKinds = ["code", "elided"] as const;
+
+export interface DeclSide {
+  path: string;
+  lines: DeclLine[];
+}
+
+// Runs as in api/diff, over the lines: each item counts as one.
+export type DeclDiff =
+  { kind: "lines"; runs: DiffRun[] } | { kind: "too-slow" };
+
+export const declDiffKinds = ["lines", "too-slow"] as const;
+
+export type DeclAnswer =
+  | { generation: number; kind: "pending"; ready: number; total: number }
+  | {
+      generation: number;
+      kind: "ready";
+      ignoreWhitespace: boolean;
+      // null: the entry has no such side (added: base).
+      base: DeclSide | null;
+      head: DeclSide | null;
+      diff: DeclDiff;
+    }
+  // The 404 body (JSON): no such entry.
+  | { generation: number; kind: "not-found"; what: "entry" };
+
+function decodeDeclLine(value: unknown, path: string): DeclLine {
+  const o = object(value, path);
+  const kind = field(o, "kind", path, oneOf(declLineKinds));
+  switch (kind) {
+    case "code":
+      return {
+        kind,
+        line: field(o, "line", path, positive),
+        text: field(o, "text", path, str),
+      };
+    case "elided":
+      return { kind, count: field(o, "count", path, positive) };
+  }
+}
+
+function decodeDeclSide(value: unknown, path: string): DeclSide {
+  const o = object(value, path);
+  return {
+    path: field(o, "path", path, str),
+    lines: field(o, "lines", path, array(decodeDeclLine)),
+  };
+}
+
+function decodeDeclDiff(value: unknown, path: string): DeclDiff {
+  const o = object(value, path);
+  const kind = field(o, "kind", path, oneOf(declDiffKinds));
+  switch (kind) {
+    case "lines":
+      return { kind, runs: field(o, "runs", path, array(decodeRun)) };
+    case "too-slow":
+      return { kind };
+  }
+}
+
+const declAnswerKinds = ["pending", "ready", "not-found"] as const;
+
+// api/changes/decl: the CBOR answer, or the JSON 404 body.
+export function decodeDeclAnswer(value: unknown): DeclAnswer {
+  const path = "$";
+  const o = object(value, path);
+  const generation = field(o, "generation", path, nat);
+  const kind = field(o, "kind", path, oneOf(declAnswerKinds));
+  switch (kind) {
+    case "pending":
+      return {
+        generation,
+        kind,
+        ready: field(o, "ready", path, nat),
+        total: field(o, "total", path, nat),
+      };
+    case "ready":
+      return {
+        generation,
+        kind,
+        ignoreWhitespace: field(o, "ignoreWhitespace", path, bool),
+        base: field(o, "base", path, nullable(decodeDeclSide)),
+        head: field(o, "head", path, nullable(decodeDeclSide)),
+        diff: field(o, "diff", path, decodeDeclDiff),
+      };
+    case "not-found":
+      return {
+        generation,
+        kind,
+        what: field(o, "what", path, oneOf(["entry"] as const)),
+      };
+  }
+}
+
+// One entry's diff, relative to the token. line picks among entries
+// that share a key (the first line of the side's extent).
+export function changesDeclUrl(
+  side: "base" | "head",
+  moduleRef: string,
+  decl: string,
+  line: number | null,
+  ignoreWhitespace: boolean,
+): string {
+  return (
+    `/api/changes/decl?side=${side}` +
+    `&module=${encodeURIComponent(moduleRef)}` +
+    `&decl=${encodeURIComponent(decl)}` +
+    (line === null ? "" : `&line=${line}`) +
+    (ignoreWhitespace ? "&ws=ignore" : "")
+  );
 }
