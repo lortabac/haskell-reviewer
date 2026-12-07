@@ -1,6 +1,9 @@
 module HaskellReviewer.App.RunTest (tests) where
 
 import ApiSupport (ApiResult (..), RequestBody (..), callApp, callAppBody)
+import Codec.CBOR.Read (deserialiseFromBytes)
+import Codec.CBOR.Term (Term (..), decodeTerm, encodeTerm)
+import Codec.CBOR.Write (toLazyByteString)
 import Control.Applicative ((<|>))
 import Control.Concurrent (forkIO, killThread, threadDelay)
 import Control.Concurrent.Async
@@ -39,11 +42,13 @@ import Control.Exception
   )
 import Control.Monad (forM_, forever, unless, void, when)
 import Data.Aeson qualified as Aeson
+import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LBS
+import Data.Foldable (toList)
 import Data.IORef
   ( IORef,
     atomicModifyIORef',
@@ -52,7 +57,7 @@ import Data.IORef
     readIORef,
     writeIORef,
   )
-import Data.List (elemIndex)
+import Data.List (elemIndex, sort)
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -1846,6 +1851,21 @@ changesTests =
         changesOf "changes-shared",
       goldenVsString "a component drops a shared file: removed there" dropGolden $
         changesOf "changes-drop",
+      withResource semanticBody (\_ -> pure ()) $ \body ->
+        testGroup
+          "semantic.sh"
+          [ goldenVsString
+              "semantic: every class, flag, deriving case and edge"
+              semanticGolden
+              $ do
+                b <- body
+                either (assertFailure . show) pure (perLineJson b),
+            testCase "semantic: the expected entries and other changes" $ do
+              b <- body
+              j <- either (assertFailure . show) pure (cborToJson b)
+              v <- maybe (assertFailure "not JSON") pure (Aeson.decode j)
+              semanticChecks v
+          ],
       testCase "the compute throws: one line, then 500" $ do
         let boom d = d {computeChanges = \_ _ -> ioError (userError "boom")}
         runChanges "HEAD~1..HEAD" boom $ \fake app -> do
@@ -1913,6 +1933,16 @@ changesTests =
     declGolden = "../fixtures/repos/changes-decl.api.json"
     sharedGolden = "../fixtures/repos/changes-shared.api.json"
     dropGolden = "../fixtures/repos/changes-drop.api.json"
+    semanticGolden = "../fixtures/repos/semantic.api.json"
+    -- The CBOR body of api/changes on semantic.sh.
+    semanticBody =
+      runChangesOf "semantic" "HEAD~1..HEAD" id $ \_ fake app -> do
+        waitLines fake "changes: " 1
+        r <- getSidePath app ["changes"]
+        r.status @?= 200
+        -- Forced here: two tests share it (Note [Shared values in
+        -- tests] in HaskellReviewer.Core.PackageGlobTest).
+        LBS.fromStrict <$> evaluate (LBS.toStrict r.body)
     -- api/changes on this fixture repo, as JSON.
     changesOf name =
       runChangesOf name "HEAD~1..HEAD" id $ \_ fake app -> do
@@ -1930,6 +1960,142 @@ changesTests =
         "changes-other",
         "changes-encode"
       ]
+
+-- | The body of api/changes as JSON, one entry, notice or other per
+-- line, so a golden diff is easy to read. Fails on a key it does not
+-- know.
+perLineJson :: LBS.ByteString -> Either String LBS.ByteString
+perLineJson body = do
+  term <- case deserialiseFromBytes decodeTerm body of
+    Left e -> Left (show e)
+    Right (rest, t)
+      | LBS.null rest -> Right t
+      | otherwise -> Left "bytes after the CBOR item"
+  fields <- case term of
+    TMap kvs -> Right kvs
+    _ -> Left "not a map"
+  let one t = either (Left . show) Right (cborToJson (toLazyByteString (encodeTerm t)))
+      listed = ["entries", "notices", "others"]
+      scalar = ["generation", "kind"]
+      section name = case [xs | (TString k, TList xs) <- fields, k == name] of
+        [xs] -> do
+          ls <- traverse one xs
+          let title = "-- " <> LBS.fromStrict (Text.Encoding.encodeUtf8 name)
+          Right (LBS.intercalate "\n" (title : ls))
+        _ -> Left ("no " <> show name)
+  forM_ fields $ \case
+    (TString k, _) | k `elem` listed ++ scalar -> Right ()
+    (k, _) -> Left ("unknown key " <> show k)
+  h <- one (TMap [(TString k, v) | (TString k, v) <- fields, k `elem` scalar])
+  ss <- traverse section listed
+  Right (LBS.intercalate "\n" (h : ss) <> "\n")
+
+-- | An entry as the table in semantic.sh says it: module, id, kind of
+-- ref, change, flags, link. The module is head's, else base's.
+type Row = (Text, Text, Text, Text, [Text], Text)
+
+-- | What semantic.sh must give, one row per entry.
+semanticEntries :: [Row]
+semanticEntries =
+  [ ("Added", "val:addedF", "value", "added", [], ""),
+    ("Body", "val:bodyF", "value", "body", [], "by-key"),
+    ("BodyDocs", "val:bdF", "value", "body", ["docsAlso"], "by-key"),
+    ("Class", "class:Named", "class", "signature", [], "by-key"),
+    ("Class", "val:area", "method", "signature", [], "by-key"),
+    ("Class", "val:perimeter", "method", "added", [], ""),
+    ("Cpp", "type:CppT", "type", "formatting", [], "by-key"),
+    ("DerivAdd", "inst:Eq:DA", "instance", "added", [], ""),
+    ("DerivAdd", "type:DA", "type", "signature", [], "by-key"),
+    ("DerivDel", "inst:Eq:DD", "instance", "removed", [], ""),
+    ("DerivDel", "type:DD", "type", "signature", [], "by-key"),
+    ("Docs", "val:docsF", "value", "docs", [], "by-key"),
+    ("Fast", "val:fast", "value", "body", [], "by-key"),
+    ("Fmt", "val:fmtF", "value", "formatting", [], "by-key"),
+    ("Gone", "val:goneF", "value", "removed", [], ""),
+    ("InstCtx", "inst:Show:Wrap a", "instance", "signature", [], "by-key"),
+    ("MoveTo", "val:movedF", "value", "moved-or-renamed", ["moved"], "by-key"),
+    ("MoveTo", "val:movedSig", "value", "signature", ["moved"], "by-key"),
+    ("New", "val:newF", "value", "added", [], ""),
+    ("Removed", "val:removedT", "value", "removed", [], ""),
+    ("Rename", "val:newBody", "value", "body", ["renamed"], "inferred:87"),
+    ("Rename", "val:newName", "value", "moved-or-renamed", ["renamed"], "inferred:100"),
+    ("Sig", "val:sigF", "value", "signature", [], "by-key"),
+    ("SigDocs", "val:sdF", "value", "signature", ["docsAlso"], "by-key"),
+    ("Standalone", "inst:Eq:TC", "instance", "signature", [], "by-key"),
+    ("Standalone", "inst:Eq:TS", "instance", "signature", [], "by-key"),
+    ("Standalone", "type:TC", "type", "signature", [], "by-key"),
+    ("Standalone", "type:TS", "type", "signature", [], "by-key"),
+    ("Strategy", "inst:Eq:SN", "instance", "signature", [], "by-key"),
+    ("Strategy", "type:SN", "type", "signature", [], "by-key")
+  ]
+
+-- | What semantic.sh must give as other changes, one text each (see
+-- 'otherText'). A module with only entries has no line here.
+semanticOthers :: [Text]
+semanticOthers =
+  [ "not-parsed Broken head",
+    "not-parsed TextOnly both",
+    "not-parsed WasBroken base",
+    "not-parsed NewBroken head",
+    "outside Cpp no-token head",
+    "outside Splice splice head",
+    "settings flags lib 1",
+    "file modified README.md",
+    "file modified flags/flags.cabal",
+    "file added notes.txt",
+    "file removed old.txt",
+    "file modified sem/sem.cabal"
+  ]
+
+-- | What api/changes says for semantic.sh, against the tables above.
+semanticChecks :: Aeson.Value -> Assertion
+semanticChecks v = do
+  let field k = \case
+        Aeson.Object o -> KeyMap.lookup k o
+        _ -> Nothing
+      list k x = case field k x of
+        Just (Aeson.Array a) -> toList a
+        _ -> []
+      str k x = case field k x of
+        Just (Aeson.String t) -> t
+        Just (Aeson.Number n) -> Text.pack (show (round n :: Int))
+        _ -> ""
+      ref e = case field "head" e of
+        Just r@(Aeson.Object _) -> r
+        _ -> fromMaybe Aeson.Null (field "base" e)
+      row e =
+        ( Text.intercalate "," (map textOf (list "modules" (ref e))),
+          str "id" (ref e),
+          str "kind" (ref e),
+          str "change" e,
+          [k | k <- flagNames, field (Key.fromText k) e == Just (Aeson.Bool True)],
+          maybe "" linkText (field "link" e)
+        )
+      textOf = \case
+        Aeson.String t -> t
+        _ -> ""
+      linkText l = case str "kind" l of
+        "inferred" -> "inferred:" <> str "score" l
+        k -> k
+      areas o = [(str "area" a, str "side" a) | a <- list "areas" o]
+      otherText o = case str "kind" o of
+        "not-parsed" -> Text.unwords ["not-parsed", mods o, str "on" o]
+        "outside" -> Text.unwords ("outside" : mods o : concatMap pair (areas o))
+        "settings" -> Text.unwords ("settings" : map (\k -> str k o) settingsKeys)
+        "file" -> Text.unwords ["file", str "status" o, str "path" o]
+        k -> k
+      mods o = Text.intercalate "," (map textOf (list "modules" o))
+      pair (a, s) = [a, s]
+      settingsKeys = ["package", "component", "count"]
+      flagNames :: [Text]
+      flagNames = ["moved", "renamed", "docsAlso"]
+      entries = list "entries" v
+  sort (map row entries) @?= sort semanticEntries
+  sort (map otherText (list "others" v)) @?= sort semanticOthers
+  list "notices" v @?= []
+  assertBool "Alpha has an entry" (all (\r -> fst6 r /= "Alpha") (map row entries))
+  where
+    fst6 (m, _, _, _, _, _) = m
 
 -- | Wait up to 10 s until the console has this many lines that start
 -- so.

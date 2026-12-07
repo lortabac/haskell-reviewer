@@ -344,6 +344,8 @@ may need more rounds after feedback (human, 2026-12-03).
 
 **Done when**
 - One fixture repo per primary class and per flag, plus the deriving cases.
+  Done: `fixtures/repos/semantic.sh`, one repo with a module per class,
+  flag, deriving case and edge; golden `semantic.api.json`.
 - Property tests: classification and pairing are deterministic.
 - Cost of rename detection and "Affected" measured on the large project.
   If too slow, decide per §10.3.
