@@ -334,8 +334,8 @@ The UI has a fixed **frame** and one **main view** at a time.
     overlay, with the single-key shortcuts switch, §5.3).
 
   One row from 64rem up, two rows from 48 to 64rem (status lines and
-  the right group on the second), more rows below. Below 80rem the
-  gaps are smaller (D-388). Keys are not in
+  the right group on the second), more rows below. Small gaps
+  between the header's items (D-388). Keys are not in
   labels: a control's tip says "Key: r" ("Keys: g then r" for a
   sequence), with `aria-keyshortcuts` for one-key bindings, only while
   single-key shortcuts are on (D-365). The connection notices

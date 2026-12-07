@@ -174,7 +174,8 @@ const toggleSidebar = (page: Page) =>
 async function checkMode(page: Page, server: Server, mode: Mode, wide = false) {
   const go = (rest: string, sidebar = true) =>
     open(page, server, rest, sidebar, wide);
-  for (const width of wide ? [1024, 768] : widths) {
+  // Wide: 1280 too (80rem, the app name back, D-388).
+  for (const width of wide ? [1280, 1024, 768] : widths) {
     await page.setViewportSize({ width, height: 900 });
     const ls = await go("");
     // The CI runners' font is already that wide (support/wideFont.ts

@@ -318,13 +318,23 @@ function Entry(props: { entry: ChangeEntry; moduleName: NameOf }): JSX.Element {
   let section: HTMLElement | undefined;
   const navigate = useNavigate();
   const base = useResolvedPath(() => "/");
+  const location = useLocation();
   const href = () => changesPath + (own() ?? "");
-  // The URL takes the hash; the same hash again changes no URL, so
-  // focus it here too.
+  // A new hash: the URL takes it and the page's hash effect focuses
+  // the entry. Focusing here too would queue a second, later focus that
+  // can take focus back after a quick Tab (seen in WebKit). The same
+  // hash again changes no URL: focus it here.
   const onTitleClick = (ev: MouseEvent) => {
     if (!plainClick(ev)) return;
-    if (own() !== undefined) navigate(href());
-    if (section !== undefined) focusEntry(section);
+    const r = main();
+    const at = parseEntryHash(location.hash);
+    const here =
+      r !== undefined &&
+      at !== undefined &&
+      at.ref === r.modules[0] &&
+      at.id === r.id;
+    if (r !== undefined && !here) navigate(href());
+    else if (section !== undefined) focusEntry(section);
   };
   const flags = () => entryFlags(e(), props.moduleName);
   const twoHeads = () =>
