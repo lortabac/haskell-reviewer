@@ -24,6 +24,7 @@ module HaskellReviewer.Server.Api
     jsonWith,
     cbor,
     serverError,
+    cannotList,
     readFailed,
     There (..),
     stillThere,

@@ -31,6 +31,7 @@ import Control.Concurrent.STM
 import Control.Exception (evaluate)
 import HaskellReviewer.Core.Sides (Pair, Side, Sides (..), lookupSide)
 import HaskellReviewer.Effects.FileSystem (ListError)
+import HaskellReviewer.Session.Changes (ChangesSlot)
 import HaskellReviewer.Session.Diff (DiffSlot)
 import HaskellReviewer.Session.Snapshot
   ( Generation,
@@ -44,7 +45,8 @@ import HaskellReviewer.Session.Snapshot
 {- Note [Live]
 
 One TVar holds the current generation: its number and its slots, a
-slot per side and, in diff mode, the pairing's slot. A reload builds
+slot per side and, in diff mode, the pairing's slot and the Changes
+slot. A reload builds
 the next generation on the side, fills its slots, then writes the TVar
 once ('swapLive'). So a request reads the TVar once and gets slots of
 one generation. It keeps its snapshot to the end, even if a swap comes
@@ -69,10 +71,12 @@ data LiveSlots
   = BrowseSlots !SnapshotSlot
   | DiffSlots !DiffLive
 
--- | A diff session's slots: the pairing and both sides.
+-- | A diff session's slots: the pairing, both sides and the Changes
+-- view's answer.
 data DiffLive = DiffLive
   { pairing :: !DiffSlot,
-    sides :: !(Pair SnapshotSlot)
+    sides :: !(Pair SnapshotSlot),
+    changes :: !ChangesSlot
   }
 
 -- | The generation and the indexing states of its sides, head first.

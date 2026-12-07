@@ -11,7 +11,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.Config
-  ( DiffDefaults (..),
+  ( Config (..),
+    DiffDefaults (..),
     ParsedConfig (..),
     UiDefaults (..),
     diffLayoutName,
@@ -72,8 +73,8 @@ dump :: FilePath -> IO LBS.ByteString
 dump f = do
   bytes <- BS.readFile f
   let parsed = parseConfig (Text.Encoding.decodeUtf8 bytes)
-      d = parsed.defaults
-      threshold = Text.pack (show (thresholdValue parsed.diff.renameThreshold))
+      d = parsed.config.ui
+      threshold = Text.pack (show (thresholdValue parsed.config.diff.renameThreshold))
   pure . LBS.fromStrict . Text.Encoding.encodeUtf8 . Text.unlines $
     [ "theme: " <> themeName d.theme,
       "exported-only: " <> bool d.exportedOnly,

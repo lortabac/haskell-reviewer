@@ -7,6 +7,7 @@ import Data.Text qualified as Text
 import Data.Word (Word64)
 import HaskellReviewer.Core.Sides (Pair (..), Side (..))
 import HaskellReviewer.Effects.FileSystem (ListError (..))
+import HaskellReviewer.Session.Changes (newChangesSlot)
 import HaskellReviewer.Session.Diff
   ( DiffProblem (..),
     awaitDiff,
@@ -77,13 +78,15 @@ generation g = do
   h <- newSnapshotSlot
   b <- newSnapshotSlot
   d <- newDiffSlot
+  c <- newChangesSlot
   _ <- fillSnapshot h (Left (ListCrashed tag))
   _ <- fillSnapshot b (Left (ListCrashed tag))
   _ <- fillDiff d (Left (DiffNotPaired tag))
   pure
     Current
       { generation = Generation g,
-        slots = DiffSlots DiffLive {pairing = d, sides = Pair {head = h, base = b}}
+        slots =
+          DiffSlots DiffLive {pairing = d, sides = Pair {head = h, base = b}, changes = c}
       }
   where
     tag = Text.pack (show g)

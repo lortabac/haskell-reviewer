@@ -7,12 +7,14 @@ module HaskellReviewer.Core.Config
     DiffLayout (..),
     UiDefaults (..),
     DiffDefaults (..),
+    Config (..),
     ParsedConfig (..),
     ConfigWarning (..),
 
     -- * Defaults
     builtinDefaults,
     builtinDiffDefaults,
+    builtinConfig,
 
     -- * Parsing
     parseConfig,
@@ -141,10 +143,16 @@ newtype DiffDefaults = DiffDefaults
   }
   deriving (Eq, Show)
 
+-- | The [ui] and [diff] settings.
+data Config = Config
+  { ui :: !UiDefaults,
+    diff :: !DiffDefaults
+  }
+  deriving (Eq, Show)
+
 -- | What a config file gives.
 data ParsedConfig = ParsedConfig
-  { defaults :: !UiDefaults,
-    diff :: !DiffDefaults,
+  { config :: !Config,
     -- | In file order.
     warnings :: ![ConfigWarning]
   }
@@ -175,11 +183,18 @@ builtinDefaults =
 builtinDiffDefaults :: DiffDefaults
 builtinDiffDefaults = DiffDefaults {renameThreshold = defaultRenameThreshold}
 
+-- | Both tables with no config file.
+builtinConfig :: Config
+builtinConfig = Config {ui = builtinDefaults, diff = builtinDiffDefaults}
+
 -- | The defaults from a config file, and its problems. See Note
 -- [Config file].
 parseConfig :: Text -> ParsedConfig
 parseConfig text =
-  ParsedConfig {defaults = found.uiTable, diff = found.diffTable, warnings = ws}
+  ParsedConfig
+    { config = Config {ui = found.uiTable, diff = found.diffTable},
+      warnings = ws
+    }
   where
     (found, ws) = walkToml builtin walk text
     builtin = Found {uiTable = builtinDefaults, diffTable = builtinDiffDefaults}
@@ -270,8 +285,8 @@ diffLayoutFromName = \case
 
 -- * Internal
 
--- | Both tables. Own field names: @diff@ would clash with
--- 'ParsedConfig' in record updates.
+-- | Both tables, while walking. Own field names: @diff@ would clash
+-- with 'Config' in record updates.
 data Found = Found
   { uiTable :: UiDefaults,
     diffTable :: DiffDefaults

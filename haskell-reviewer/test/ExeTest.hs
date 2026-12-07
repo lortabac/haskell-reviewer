@@ -1084,6 +1084,31 @@ diffTests =
             postDiff <-
               rawHttp server.port (requestBytes "POST" (goodHost server) diffPath origin)
             postDiff.status @?= 405,
+        testCase "api/changes: the verbose line, CBOR with an entry; 405" $ do
+          t <- get
+          let args = ["--verbose", t </> "changes", "--diff", "HEAD~1..HEAD"]
+          withServer id args $ \server -> do
+            waitForLine server ("changes: " `isPrefixOf`)
+            r <- getPath server "api/changes"
+            r.status @?= 200
+            lookup "content-type" r.headers @?= Just "application/cbor"
+            dump <-
+              either
+                (assertFailure . Text.unpack . renderCborJsonError)
+                (pure . LChar8.unpack)
+                (cborToJson (LBS.fromStrict r.body))
+            assertContains "\"kind\":\"ready\"" dump
+            assertContains "\"change\":\"signature\"" dump
+            assertContains "\"id\":\"val:f\"" dump
+            let origin =
+                  "Origin: " <> ourOrigin server <> "\r\nContent-Length: 0\r\n"
+                path = tokenPath server <> "api/changes"
+            post <-
+              rawHttp server.port (requestBytes "POST" (goodHost server) path origin)
+            post.status @?= 405
+            (_, err) <- stopServer server sigTERM
+            let line l = "changes: 18 entries, 0 notices, 5 other in " `isPrefixOf` l
+            assertBool err (length (filter line (lines err)) == 1),
         testCase "BASE...HEAD: base is the merge base" $ do
           t <- get
           let root = t </> "repo" </> "pkg"
@@ -1148,6 +1173,7 @@ makeDiffRepos = do
   fixtureRepo "planted" [t </> "planted"]
   fixtureRepo "edits" [t </> "edits"]
   fixtureRepo "renames" [t </> "renames"]
+  fixtureRepo "changes" [t </> "changes"]
   pure t
 
 -- | Exit 2, and stderr is this one line.

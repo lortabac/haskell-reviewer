@@ -115,6 +115,8 @@ import HaskellReviewer.Server.ApiGoldenTest qualified
 import HaskellReviewer.Server.ApiTest qualified
 import HaskellReviewer.Server.AssetsTest qualified
 import HaskellReviewer.Server.CborTest qualified
+import HaskellReviewer.Server.Changes (warmUpChangesRoute)
+import HaskellReviewer.Server.ChangesTest qualified
 import HaskellReviewer.Server.DiffTest qualified
 import HaskellReviewer.Server.EventsTest qualified
 import HaskellReviewer.Server.ListenTest qualified
@@ -132,8 +134,10 @@ import HaskellReviewer.Server.SidesTest qualified
 import HaskellReviewer.Server.SourceTest qualified
 import HaskellReviewer.Server.TextSearch (warmUpTextSearch)
 import HaskellReviewer.Server.TextSearchTest qualified
+import HaskellReviewer.Server.Wire.Changes (warmUpChangesWire)
 import HaskellReviewer.Server.Wire.Page (warmUpPages)
 import HaskellReviewer.Server.Wire.Source (warmUpSource)
+import HaskellReviewer.Session.ChangesTest qualified
 import HaskellReviewer.Session.ClientsTest qualified
 import HaskellReviewer.Session.IndexTest qualified
 import HaskellReviewer.Session.LiveTest qualified
@@ -344,8 +348,9 @@ main = do
                 HaskellReviewer.Session.IndexTest.parsingTests,
                 HaskellReviewer.Session.ResolveTest.tests,
                 -- Both share the API fixtures: built once, here. And the
-                -- prefs route runs in parallel: warmed up like the server.
-                withResource (forceFixtures >> warmUpPrefs) (const (pure ())) $ \_ ->
+                -- prefs and changes routes run in parallel: warmed up like
+                -- the server.
+                withResource warmUpApi (const (pure ())) $ \_ ->
                   testGroup
                     "API"
                     [ HaskellReviewer.Server.ApiGoldenTest.tests,
@@ -353,6 +358,7 @@ main = do
                       HaskellReviewer.Server.RefsTest.tests,
                       HaskellReviewer.Server.SidesTest.tests,
                       HaskellReviewer.Server.DiffTest.tests,
+                      HaskellReviewer.Server.ChangesTest.tests,
                       HaskellReviewer.Server.SourceTest.tests,
                       HaskellReviewer.Server.TextSearchTest.tests,
                       HaskellReviewer.Effects.SourceTest.parsingTests
@@ -370,6 +376,7 @@ main = do
         HaskellReviewer.Session.ClientsTest.tests,
         HaskellReviewer.Session.IndexTest.tests,
         HaskellReviewer.Session.LiveTest.tests,
+        HaskellReviewer.Session.ChangesTest.tests,
         -- The route decodes JSON: aeson's shared values first.
         withResource warmUpReload (const (pure ())) $ \_ ->
           HaskellReviewer.Session.ReloadTest.tests,
@@ -385,3 +392,8 @@ main = do
 -- | What serve warms up and the tests run in parallel.
 serveWarmUps :: IO ()
 serveWarmUps = warmUpGzip >> warmUpPrefs >> warmUpReload
+
+-- | What the API group shares: the fixtures, and the routes' shared
+-- values (the prefs, the Changes encoder).
+warmUpApi :: IO ()
+warmUpApi = forceFixtures >> warmUpPrefs >> warmUpChangesWire >> warmUpChangesRoute

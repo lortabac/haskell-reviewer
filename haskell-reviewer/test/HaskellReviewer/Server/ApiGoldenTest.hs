@@ -84,10 +84,10 @@ import HaskellReviewer.Core.Revspec
 import HaskellReviewer.Core.Sides (Pair (..), Side (..), Sides (..))
 import HaskellReviewer.Core.Similarity (Score (..), maxScore)
 import HaskellReviewer.Core.Xdg (XdgProblem (..))
+import HaskellReviewer.Effects.DiffLimit (GuardedDiff (..))
 import HaskellReviewer.Effects.FileSystem (ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), newLogger)
 import HaskellReviewer.Server.CborJson (cborToJson, renderCborJsonError)
-import HaskellReviewer.Server.Diff (GuardedDiff (..))
 import HaskellReviewer.Server.Wire
   ( DiffEnd (..),
     DiffFiles (..),
@@ -98,7 +98,13 @@ import HaskellReviewer.Server.Wire
     encodeModuleTree,
     helloPayload,
   )
+import HaskellReviewer.Server.Wire.Changes
+  ( coveringChanges,
+    encodeChanges,
+    encodeChangesPending,
+  )
 import HaskellReviewer.Server.Wire.Source (coveringView, encodeSource)
+import HaskellReviewer.Session.Changes (Waiting (..))
 import HaskellReviewer.Session.Index (Progress (..))
 import HaskellReviewer.Session.Prefs (newPrefsStore)
 import HaskellReviewer.Session.Reload (ReloadOutcome (..))
@@ -196,6 +202,10 @@ cases =
     cbor "diff-not-local" (okDiff diffFixtureApi "remote.bin" ""),
     cbor "diff-filtered" (okDiff diffFixtureApi "data.bin" ""),
     cbor "diff-line-endings" (okDiff diffFixtureApi "crlf.txt" ""),
+    -- The Changes view: pending, and every value of the answer.
+    cbor "changes-pending" $
+      pure (encodeChangesPending (Generation 1) Waiting {ready = 12, total = 40}),
+    cbor "changes" (pure (encodeChanges (Generation 1) coveringChanges)),
     -- One per reason a module is text only, a parsed one and one after
     -- CPP.
     cbor "module-parsed" (okCbor projectApi (modulePath "Foo")),

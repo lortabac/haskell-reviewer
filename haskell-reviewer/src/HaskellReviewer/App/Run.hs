@@ -16,6 +16,7 @@ import Control.Concurrent (getNumCapabilities)
 import Control.Concurrent.Async
   ( Async,
     AsyncCancelled (..),
+    cancel,
     cancelWith,
     forConcurrently,
     race,
@@ -51,6 +52,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Data.Time.Clock (UTCTime)
+import HaskellReviewer.App.Changes
+  ( ChangesEnv (..),
+    ChangesJob (..),
+    Computed,
+    runChangesJob,
+    warmUpChanges,
+  )
+import HaskellReviewer.App.Changes qualified as Changes
 import HaskellReviewer.App.Cli
   ( Browser (..),
     CliResult (..),
@@ -70,7 +79,8 @@ import HaskellReviewer.Core.Address
   )
 import HaskellReviewer.Core.Changed (ModuleKey, changedModules, moduleKeys)
 import HaskellReviewer.Core.CommitFiles (outsideChanges)
-import HaskellReviewer.Core.Config (UiDefaults)
+import HaskellReviewer.Core.Config (Config (..), DiffDefaults (..))
+import HaskellReviewer.Core.DeclSimilarity (RenameThreshold)
 import HaskellReviewer.Core.DiffTarget (ChangeIndex, changeIndex, forceChangeIndex)
 import HaskellReviewer.Core.Eol (Filtering (..))
 import HaskellReviewer.Core.FileContent (FileContent, FileNotes (..))
@@ -89,6 +99,7 @@ import HaskellReviewer.Core.Modules
     ModuleIndex (..),
     PackageModules (..),
     buildModuleIndex,
+    renderModuleId,
   )
 import HaskellReviewer.Core.Parser (ParseSettings)
 import HaskellReviewer.Core.Project
@@ -142,6 +153,7 @@ import HaskellReviewer.Effects.Clock
     systemClock,
   )
 import HaskellReviewer.Effects.Config qualified as Config
+import HaskellReviewer.Effects.DiffLimit (diffTimeLimit, guardedLineDiff)
 import HaskellReviewer.Effects.FileSystem
   ( ListError (..),
     ReadError (..),
@@ -194,12 +206,7 @@ import HaskellReviewer.Effects.Trace
     renderTraceFileError,
   )
 import HaskellReviewer.Server.Api (FilesApi (..), newSnapshot, warmUpSideNames)
-import HaskellReviewer.Server.Diff
-  ( DiffRoutes (..),
-    diffTimeLimit,
-    guardedLineDiff,
-    warmUpDiff,
-  )
+import HaskellReviewer.Server.Diff (DiffRoutes (..), warmUpDiff)
 import HaskellReviewer.Server.Events
   ( EventStream (..),
     indexingGap,
@@ -226,6 +233,15 @@ import HaskellReviewer.Server.Wire
   )
 import HaskellReviewer.Server.Wire.Page (warmUpPages)
 import HaskellReviewer.Server.Wire.Source (warmUpSource)
+import HaskellReviewer.Session.Changes
+  ( ChangesProblem (..),
+    ChangesSlot,
+    Watch (..),
+    WatchSide (..),
+    finishChanges,
+    newChangesSlot,
+    watchChanges,
+  )
 import HaskellReviewer.Session.Clients (newClients, waitIdle)
 import HaskellReviewer.Session.Diff
   ( DiffProblem (..),
@@ -402,9 +418,11 @@ In diff mode, once both projects are read, the files are paired
 (D-326): the api/diff-files body and the module markers, which go into
 each snapshot's module tree. Once both sides are built, their changed
 modules go to the front of the queues (D-317). All before any fill;
-the diff slot is filled with the snapshot slots. The object reader of
-diff mode wraps the whole server, so it stops after the listing
-thread.
+the diff slot is filled with the snapshot slots. Before the fill too,
+the Changes slot starts watching the changed modules, or says why not
+(Note [Changes slot] in "HaskellReviewer.Session.Changes"). The object
+reader of diff mode wraps the whole server, so it stops after the
+listing thread.
 
 The snapshot routes wait for their side (Session.Snapshot), so an
 early request is just slower. Each snapshot is fully built before the
@@ -414,6 +432,8 @@ and the warm-ups run once, before any slot is filled.
 Once every slot is filled, the parse workers run in a child of this
 thread, one per capability, in one pool over every listed side's
 index, head first (Note [Indexing] in "HaskellReviewer.Session.Index").
+In diff mode the Changes job runs in another child (Note [Changes job]
+in "HaskellReviewer.App.Changes").
 A request computing parks one of them, never the last. So parsing
 never delays the URL either. No workers if no side was listed: there
 is nothing to index. However the thread ends (a crash, or a cancel at
@@ -449,7 +469,8 @@ gets a 500. Else:
 1. the changed modules go first, as above, and every slot is filled;
 2. the new generation is swapped in (Note [Live] in
    "HaskellReviewer.Session.Live"): new requests see it, old ones keep
-   their snapshot;
+   their snapshot. The old Changes job is cancelled: its slot says
+   stopped;
 3. the old workers are stopped and we wait for them to end (one
    runWorkers per pool, D-314); their modules not done fail with
    "replaced by a reload";
@@ -488,9 +509,9 @@ data Deps = Deps
     newToken :: IO Token,
     -- | Open the listening socket, on the given port or a free one.
     listen :: Logger -> Maybe Port -> IO (Either ListenError Listener),
-    -- | Read config.toml, log its problems, give back the UI defaults.
+    -- | Read config.toml, log its problems, give back both tables.
     -- Never fails. See Note [Config file] in "HaskellReviewer.Core.Config".
-    loadConfig :: Logger -> IO UiDefaults,
+    loadConfig :: Logger -> IO Config,
     -- | Read the highlighting rules, log their problems. Never fails,
     -- and the result is fully built. See Note [Language rules] in
     -- "HaskellReviewer.Core.Lang".
@@ -509,9 +530,14 @@ data Deps = Deps
       Platform ->
       Maybe GhcVersion ->
       IO Project,
-    -- | Build the shared values of the diff route ('warmUpDiff'), in
-    -- diff mode, before its slot is filled. About 50 ms: tests skip it.
+    -- | Build the shared values of the diff route and the Changes view
+    -- ('warmUpDiff', 'warmUpChanges'), in diff mode, before its slots
+    -- are filled. About 50 ms: tests skip it.
     diffWarmUp :: IO (),
+    -- | The Changes job's compute ('Changes.computeChanges'). Tests
+    -- throw or block. See Note [Changes job] in
+    -- "HaskellReviewer.App.Changes".
+    computeChanges :: Clock -> ChangesJob -> IO Computed,
     -- | Build the shared values of the parser, of resolution and of the
     -- page encoder. Each one runs even if one before it throws.
     -- See Note [Forced snapshot] in "HaskellReviewer.Server.Api".
@@ -570,7 +596,8 @@ newRealDeps spawnSetup = do
             warmUpRefs,
             Lang.warmUpLangs
           ],
-        diffWarmUp = warmUpDiff,
+        diffWarmUp = warmUpDiff >> warmUpChanges,
+        computeChanges = Changes.computeChanges,
         readEntry = readSourceEntry,
         parse = Parser.parseGuarded,
         pairFiles = pairListed defaultSettings,
@@ -655,7 +682,7 @@ startUp deps args = do
               logDebug logger (renderSpawnSetup deps.spawnSetup)
               -- On this thread, before warp: see Note [Startup work]. A
               -- bad config is never an exit.
-              defaults <- evaluate =<< deps.loadConfig logger
+              config <- evaluate =<< deps.loadConfig logger
               langs <- evaluate =<< deps.loadLangs logger
               probed <- deps.probeFiles logger root opts.diff
               case probed of
@@ -665,7 +692,7 @@ startUp deps args = do
                   let flag = maybe "" requestFlag opts.diff
                   startupFailed deps (BadProbe flag e) `finally` tracer.close
                 Right probe ->
-                  serve deps logger opts root defaults langs probe tracer shutdown t0 w0
+                  serve deps logger opts root config langs probe tracer shutdown t0 w0
                     `finally` tracer.close
 
 -- | Listen, print the URL, serve until a signal. In diff mode the
@@ -676,7 +703,7 @@ serve ::
   Logger ->
   Options ->
   Root ->
-  UiDefaults ->
+  Config ->
   Langs ->
   Probe ->
   Tracer ->
@@ -684,7 +711,7 @@ serve ::
   MonotonicTime ->
   UTCTime ->
   IO ExitCode
-serve deps logger opts root defaults langs probe tracer shutdown t0 w0 = case probe of
+serve deps logger opts root config langs probe tracer shutdown t0 w0 = case probe of
   BrowseProbe l -> go (BrowseListers l)
   DiffProbe info with -> do
     -- Built here, on this thread, before warp (Q-RTS-BLACKHOLE).
@@ -694,7 +721,7 @@ serve deps logger opts root defaults langs probe tracer shutdown t0 w0 = case pr
     with (go . DiffListers info)
   where
     go listers =
-      serveSides deps logger opts root defaults langs listers tracer shutdown t0 w0
+      serveSides deps logger opts root config langs listers tracer shutdown t0 w0
 
 -- | The listers of a session, by mode.
 data Listers
@@ -708,7 +735,7 @@ serveSides ::
   Logger ->
   Options ->
   Root ->
-  UiDefaults ->
+  Config ->
   Langs ->
   Listers ->
   Tracer ->
@@ -716,7 +743,7 @@ serveSides ::
   MonotonicTime ->
   UTCTime ->
   IO ExitCode
-serveSides deps logger opts root defaults langs listers tracer shutdown t0 w0 = do
+serveSides deps logger opts root config langs listers tracer shutdown t0 w0 = do
   stoppedEarly <- shutdown.stopped
   if stoppedEarly
     then pure ExitSuccess
@@ -735,7 +762,7 @@ serveSides deps logger opts root defaults langs listers tracer shutdown t0 w0 = 
             "prefs: " <> case location of
               Right path -> Text.pack path
               Left problem -> "in memory (" <> renderXdgProblem problem <> ")"
-          prefs <- newPrefsStore logger defaults location
+          prefs <- newPrefsStore logger config.ui location
           warmUpPrefs
           warmUpSearch
           warmUpTextSearch
@@ -830,7 +857,8 @@ serveSides deps logger opts root defaults langs listers tracer shutdown t0 w0 = 
                           logger = logger,
                           tracer = tracer,
                           share = share,
-                          cliGhc = opts.ghc
+                          cliGhc = opts.ghc,
+                          threshold = config.diff.renameThreshold
                         },
                     live = live,
                     reloads = reloads,
@@ -873,7 +901,9 @@ data Builder = Builder
     logger :: Logger,
     tracer :: Tracer,
     share :: SessionShare,
-    cliGhc :: Maybe GhcVersion
+    cliGhc :: Maybe GhcVersion,
+    -- | For the Changes view: @[diff] rename-threshold@.
+    threshold :: RenameThreshold
   }
 
 -- | What the listing thread needs. See Note [Listing after the URL].
@@ -909,17 +939,35 @@ runDriver d session = do
     -- it returns, and only then the next one starts.
     loop gen made swapped = do
       let indexAll = runIndexing b.deps b.logger b.tracer made.snapshots
-      next <- withAsync indexAll $ \indexing -> do
+          changes = mapM_ (runChangesJob (changesEnv b)) made.changes
+      next <- withAsync indexAll $ \indexing -> withAsync changes $ \job -> do
         forM_ swapped (answerSwapped d)
-        waitReload d gen made indexing
+        waitReload d gen made Running {indexing = indexing, changes = job}
       loop next.generation next.made (Just next)
+
+-- | What a generation runs in the background: its workers and its
+-- Changes job.
+data Running = Running
+  { indexing :: Async (),
+    changes :: Async ()
+  }
+
+-- | What the Changes job needs from the builder.
+changesEnv :: Builder -> ChangesEnv
+changesEnv b =
+  ChangesEnv
+    { clock = b.deps.clock,
+      logger = b.logger,
+      tracer = b.tracer,
+      compute = b.deps.computeChanges
+    }
 
 -- | Wait for reload requests, build the next generation off to the
 -- side, swap it in, stop the old workers. If the build fails, answer
 -- at once, keep the old generation and wait again. See Note [Reload
 -- queue] in "HaskellReviewer.Session.Reload".
-waitReload :: Driver -> Generation -> Made -> Async () -> IO Swapped
-waitReload d gen old indexing = do
+waitReload :: Driver -> Generation -> Made -> Running -> IO Swapped
+waitReload d gen old running = do
   batch <- atomically (takeReloads d.reloads)
   t0 <- b.deps.clock.monotonic
   w0 <- b.deps.clock.now
@@ -933,15 +981,18 @@ waitReload d gen old indexing = do
         BuildCrashed msg -> ReloadCrashed msg
       catchCrash (const ()) . logVerbose b.logger $
         "reload: failed, generation " <> generationText gen <> " kept"
-      waitReload d gen old indexing
+      waitReload d gen old running
     Right made -> do
       c <- currentOf next work
       swapLive d.live c
-      -- Its modules not done fail; then the pool is free for the new
-      -- workers (D-313, D-314). Then again: a stop that came before
-      -- runWorkers ran failed nothing. In a finally: a cancel here
-      -- (shutdown) must not leave them Pending either.
-      cancelWith indexing (StopWorkers replaced)
+      -- The old Changes job first: it waits on the old modules, and
+      -- its compute holds a request place. Its slot says stopped.
+      -- Then the old workers: their modules not done fail; then the
+      -- pool is free for the new workers (D-313, D-314). Then again: a
+      -- stop that came before runWorkers ran failed nothing. In a
+      -- finally: a cancel here (shutdown) must not leave them Pending
+      -- either.
+      (cancel running.changes >> cancelWith running.indexing (StopWorkers replaced))
         `finally` forM_
           old.snapshots
           (\snap -> failUnfinished snap.index (IndexCrashed replaced))
@@ -1044,7 +1095,8 @@ data SessionWork
 -- | Diff mode: what @--diff@ resolved to, and the pairing's slot.
 data DiffWork = DiffWork
   { info :: DiffInfo,
-    slot :: DiffSlot
+    slot :: DiffSlot,
+    changes :: ChangesSlot
   }
 
 -- | The slots of a session, with no thunk left in the structure:
@@ -1058,7 +1110,8 @@ newSessionWork = \case
     h <- sideWork HeadSide p.head
     b <- sideWork BaseSide p.base
     slot <- newDiffSlot
-    d <- evaluate DiffWork {info = info, slot = slot}
+    changes <- newChangesSlot
+    d <- evaluate DiffWork {info = info, slot = slot, changes = changes}
     pair <- evaluate Pair {head = h, base = b}
     pure $! DiffModeWork d pair
   where
@@ -1076,6 +1129,12 @@ sessionDiffSlot = \case
   BrowseWork _ -> Nothing
   DiffModeWork d _ -> Just d.slot
 
+-- | The Changes slot, in diff mode.
+sessionChangesSlot :: SessionWork -> Maybe ChangesSlot
+sessionChangesSlot = \case
+  BrowseWork _ -> Nothing
+  DiffModeWork d _ -> Just d.changes
+
 -- | What api/session says.
 sessionInfo :: SessionWork -> SessionInfo
 sessionInfo = \case
@@ -1092,7 +1151,8 @@ currentOf gen work = do
       h <- evaluate p.head.slot
       b <- evaluate p.base.slot
       sides <- evaluate Pair {head = h, base = b}
-      DiffSlots <$!> evaluate DiffLive {pairing = d.slot, sides = sides}
+      DiffSlots
+        <$!> evaluate DiffLive {pairing = d.slot, sides = sides, changes = d.changes}
   evaluate Current {generation = gen, slots = slots}
 
 -- | The current generation's snapshot of a side the session has. Waits
@@ -1179,7 +1239,9 @@ data FilesFrom
 -- that were built with their project read, for the next reload.
 data Made = Made
   { snapshots :: [Snapshot],
-    prepared :: [(Side, Prepared)]
+    prepared :: [(Side, Prepared)],
+    -- | Diff mode, both sides built and paired: the Changes job.
+    changes :: Maybe ChangesJob
   }
 
 -- | A side built.
@@ -1262,7 +1324,14 @@ firstListing b session = do
           -- served, and their modules still need the workers.
           slots <- mapM (awaitSnapshot . (.slot)) work
           -- Nothing kept: a reload lists every side again.
-          pure Made {snapshots = [snap | Right snap <- slots], prepared = []}
+          forM_ (sessionChangesSlot session) $ \slot ->
+            finishChanges slot (Left ChangesNotRun)
+          pure
+            Made
+              { snapshots = [snap | Right snap <- slots],
+                prepared = [],
+                changes = Nothing
+              }
   where
     work = toList (sessionSides session)
 
@@ -1310,7 +1379,11 @@ fillAndReport ::
   Builder -> WarmUps -> SessionWork -> Paired -> [SideDone Built] -> IO Made
 fillAndReport b warmUps session paired done = do
   -- Before the warm-ups and the fill: no worker or request runs yet.
-  changedFirst b.logger done
+  changed <- changedFirst b.logger done
+  -- Before the fill too: the route sees the watch, or why there's none.
+  changesJob <- case session of
+    DiffModeWork d _ -> changesJobFor b d paired done changed
+    BrowseWork _ -> pure Nothing
   t2 <- b.deps.clock.monotonic
   w2 <- b.deps.clock.now
   let built = [x.snapshot | SideDone {result = SideOk x} <- done]
@@ -1377,7 +1450,8 @@ fillAndReport b warmUps session paired done = do
           [ (w.side, x.prepared)
           | SideDone {work = w, result = SideOk x} <- done,
             ProjectReadOk <- [x.prepared.projectRead]
-          ]
+          ],
+        changes = changesJob
       }
   where
     slotValue = \case
@@ -1391,6 +1465,40 @@ fillAndReport b warmUps session paired done = do
     pairingSpan t = Span {name = "pairing", start = t.start, duration = t.duration}
     timed what side t =
       Span {name = spanName what side, start = t.start, duration = t.duration}
+
+-- | In diff mode, with both sides built and paired: watch the changed
+-- modules and make the Changes job. Else the slot says not run. All
+-- forced: request threads read the watch (Q-RTS-BLACKHOLE). See Note
+-- [Changes job] in "HaskellReviewer.App.Changes".
+changesJobFor ::
+  Builder ->
+  DiffWork ->
+  Paired ->
+  [SideDone Built] ->
+  Maybe (Pair [ModuleId]) ->
+  IO (Maybe ChangesJob)
+changesJobFor b d paired done changed =
+  case (paired, changed, lookup HeadSide built, lookup BaseSide built) of
+    (PairedOk o, Just ids, Just h, Just base) -> do
+      let side x is = WatchSide {index = x.snapshot.index, modules = is}
+      let sides = Pair {head = side h ids.head, base = side base ids.base}
+      w <- evaluate Watch {sides = sides}
+      _ <- evaluate (forceIds ids.head + forceIds ids.base)
+      _ <- watchChanges d.changes w
+      Just
+        <$> evaluate
+          ChangesJob
+            { slot = d.changes,
+              sides = Pair {head = h.snapshot, base = base.snapshot},
+              watch = w,
+              fileChanges = o.fileChanges,
+              threshold = b.threshold
+            }
+    _ -> Nothing <$ finishChanges d.changes (Left ChangesNotRun)
+  where
+    built = [(x.work.side, r) | x@SideDone {result = SideOk r} <- done]
+    -- Each id in full: requests compare them.
+    forceIds = foldl' (\n i -> n + Text.length (renderModuleId i)) 0
 
 -- | One side's markers, from the pairing. None if it didn't run.
 markersOf :: Paired -> Side -> Map ModuleId Marker
@@ -1474,20 +1582,22 @@ onSide side p = case side of
   TreeSide -> Nothing
 
 -- | In diff mode, push each side's changed modules to the front of its
--- queue (D-317). Only when both sides are built. A crash only logs a
--- line: indexing works without it.
-changedFirst :: Logger -> [SideDone Built] -> IO ()
+-- queue (D-317), and give them back. Only when both sides are built. A
+-- crash only logs a line: indexing works without it (the Changes view
+-- doesn't).
+changedFirst :: Logger -> [SideDone Built] -> IO (Maybe (Pair [ModuleId]))
 changedFirst logger done = case (lookup HeadSide built, lookup BaseSide built) of
   (Just h, Just b) ->
     try @SomeException (go h b) >>= \case
-      Right () -> pure ()
+      Right ids -> pure (Just ids)
       Left e
         | Just (_ :: SomeAsyncException) <- fromException e -> throwIO e
-        | otherwise ->
+        | otherwise -> do
             logInfo logger $
               "haskell-reviewer: cannot find the changed modules: "
                 <> exceptionMessage e
-  _ -> pure ()
+            pure Nothing
+  _ -> pure Nothing
   where
     built = [(w.side, b) | SideDone {work = w, result = SideOk b} <- done]
     go hb bb = do
@@ -1504,6 +1614,7 @@ changedFirst logger done = case (lookup HeadSide built, lookup BaseSide built) o
           <> " on head, "
           <> showText nb
           <> " on base, indexed first"
+      pure changed
 
 -- | How pairing ended, before the fill.
 data Paired
@@ -1520,6 +1631,8 @@ data PairOutput = PairOutput
     -- | For api/diff/<path…>.
     changes :: ChangeIndex,
     markers :: Pair (Map ModuleId Marker),
+    -- | The pairing's changes, for the Changes view.
+    fileChanges :: [Change],
     timing :: Timing,
     -- | For --verbose, after the fill.
     report :: Text
@@ -1547,6 +1660,7 @@ pairSides deps logger g done diff = case (lookup HeadSide ready, lookup BaseSide
             { body = o.body,
               changes = o.changes,
               markers = o.markers,
+              fileChanges = o.pairing.changes,
               timing = timing,
               report = pairingLine o.pairing <> " in " <> ms
             }
@@ -1799,17 +1913,22 @@ runIndexing deps logger tracer = \case
 stopIndexing :: Live -> IO ()
 stopIndexing live =
   (.slots) <$> readCurrent live >>= \case
-    BrowseSlots s -> stopSlots (BrowseSides s) Nothing
-    DiffSlots d -> stopSlots (DiffSides d.sides) (Just d.pairing)
+    BrowseSlots s -> stopSlots (BrowseSides s) Nothing Nothing
+    DiffSlots d -> stopSlots (DiffSides d.sides) (Just d.pairing) (Just d.changes)
 
 -- | 'stopSlots' for a generation not swapped in (D-313).
 stopWork :: SessionWork -> IO ()
-stopWork work = stopSlots ((.slot) <$> sessionSides work) (sessionDiffSlot work)
+stopWork work =
+  stopSlots
+    ((.slot) <$> sessionSides work)
+    (sessionDiffSlot work)
+    (sessionChangesSlot work)
 
 -- | 'stopIndexing' for these slots.
-stopSlots :: Sides SnapshotSlot -> Maybe DiffSlot -> IO ()
-stopSlots sides diff = do
+stopSlots :: Sides SnapshotSlot -> Maybe DiffSlot -> Maybe ChangesSlot -> IO ()
+stopSlots sides diff changes = do
   forM_ diff $ \slot -> fillDiff slot (Left DiffNotListed)
+  forM_ changes $ \slot -> finishChanges slot (Left ChangesStopped)
   forM_ sides $ \slot -> do
     _ <- fillSnapshot slot (Left (ListCrashed "the listing was stopped"))
     atomically (snapshotSTM slot) >>= \case

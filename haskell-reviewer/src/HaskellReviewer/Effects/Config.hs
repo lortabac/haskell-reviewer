@@ -20,10 +20,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.Config
-  ( ConfigWarning (..),
+  ( Config (..),
+    ConfigWarning (..),
     ParsedConfig (..),
-    UiDefaults,
-    builtinDefaults,
+    builtinConfig,
     parseConfig,
     renderConfigWarning,
   )
@@ -42,7 +42,7 @@ import System.Posix.IO
   )
 
 -- | Find config.toml from the environment, read it, log its problems
--- (one line each, default level) and give back the UI defaults. Never
+-- (one line each, default level) and give back both tables. Never
 -- fails: a missing file is the built-in defaults, silently; any other
 -- problem is a warning and the defaults.
 --
@@ -51,18 +51,18 @@ import System.Posix.IO
 -- changes in between).
 --
 -- With --verbose, says which file it read.
-loadConfig :: Logger -> (String -> Maybe String) -> IO UiDefaults
+loadConfig :: Logger -> (String -> Maybe String) -> IO Config
 loadConfig logger env = case configFile env of
   Left problem -> do
     logVerbose logger ("config: none (" <> renderXdgProblem problem <> ")")
-    pure builtinDefaults
+    pure builtinConfig
   Right path -> do
     result <- try @IOException (readRegularFile configSizeLimit path)
     case result of
       Left e
         | isDoesNotExistError e -> do
             logVerbose logger ("config: " <> Text.pack path <> " (not found)")
-            pure builtinDefaults
+            pure builtinConfig
         | otherwise -> badFile path "cannot read" ("cannot read: " <> ioErrorMessage e)
       Right Nothing -> badFile path "not a regular file" "not a regular file; ignored"
       Right (Just bytes)
@@ -74,13 +74,13 @@ loadConfig logger env = case configFile env of
               logVerbose logger ("config: " <> Text.pack path <> " (found)")
               let parsed = parseConfig text
               mapM_ (logInfo logger . prefixed . renderConfigWarning path) parsed.warnings
-              pure parsed.defaults
+              pure parsed.config
   where
     -- The verbose word, then the warning.
     badFile path state msg = do
       logVerbose logger ("config: " <> Text.pack path <> " (" <> state <> ")")
       logInfo logger (prefixed (Text.pack path <> ": " <> msg))
-      pure builtinDefaults
+      pure builtinConfig
 
 -- | The biggest config file we read, in bytes: 64 KiB.
 configSizeLimit :: Int

@@ -46,6 +46,10 @@ data TextDiff
   = TextDiffed [Run]
   | -- | Over the time limit.
     TextDiffTooSlow
+  | -- | Not run: a side is not parsed, and the caller has no text for
+    -- it. Read as "the text changed" (Note [Other changes] in
+    -- "HaskellReviewer.Core.SemanticDiff.Other").
+    TextNotDiffed
 
 -- | A module on one side.
 data ModuleSide = ModuleSide

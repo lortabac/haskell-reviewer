@@ -9,6 +9,7 @@ module ApiSupport
     diffReady,
     DiffFile (..),
     diffRouteApi,
+    TestChanges (..),
     browseOnly,
     fixtureApi,
     projectApi,
@@ -53,6 +54,7 @@ where
 
 import Control.Concurrent.Async (mapConcurrently_, withAsync)
 import Control.Concurrent.MVar (MVar, readMVar)
+import Control.Concurrent.STM (atomically)
 import Control.Exception (evaluate)
 import Control.Monad (forM, forM_, void, when)
 import Data.Aeson qualified as Aeson
@@ -130,6 +132,7 @@ import HaskellReviewer.Core.Root (CanonicalRoot (..))
 import HaskellReviewer.Core.Sides (Pair (..), Side (..), Sides (..), lookupSide)
 import HaskellReviewer.Core.Xdg (XdgProblem (..))
 import HaskellReviewer.Effects.Clock (Microseconds (..))
+import HaskellReviewer.Effects.DiffLimit (GuardedDiff, diffTimeLimit, guardedLineDiff)
 import HaskellReviewer.Effects.FileSystem (ListError (..), ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), Logger, newLogger)
 import HaskellReviewer.Effects.Parser (parseGuarded)
@@ -137,18 +140,28 @@ import HaskellReviewer.Effects.Source (EntrySource (..), textKeyOf)
 import HaskellReviewer.Server.Api (FilesApi (..))
 import HaskellReviewer.Server.Api qualified as Api (newSnapshot)
 import HaskellReviewer.Server.CborJson (cborToJson)
-import HaskellReviewer.Server.Diff
-  ( DiffRoutes (..),
-    GuardedDiff,
-    diffTimeLimit,
-    guardedLineDiff,
-  )
+import HaskellReviewer.Server.Diff (DiffRoutes (..))
 import HaskellReviewer.Server.Events (EventStream (..))
 import HaskellReviewer.Server.Router (Routes (..), application)
 import HaskellReviewer.Server.Wire (SessionInfo (..), encodeSession)
+import HaskellReviewer.Session.Changes
+  ( ChangesProblem (..),
+    ChangesReady,
+    -- Positional: their field names clash with TestApi's.
+    Watch (Watch),
+    WatchSide (WatchSide),
+    finishChanges,
+    newChangesSlot,
+    watchChanges,
+  )
 import HaskellReviewer.Session.Clients (newClients)
 import HaskellReviewer.Session.Diff (DiffProblem, DiffReady (..), fillDiff, newDiffSlot)
-import HaskellReviewer.Session.Index (IndexDeps (..), IndexJob (..), runWorkers)
+import HaskellReviewer.Session.Index
+  ( IndexDeps (..),
+    IndexJob (..),
+    readStates,
+    runWorkers,
+  )
 import HaskellReviewer.Session.Live (DiffLive (DiffLive), LiveIndexing (LiveIndexing))
 import HaskellReviewer.Session.Prefs (PrefsStore (..), newPrefsStore)
 import HaskellReviewer.Session.Reload (ReloadOutcome)
@@ -200,11 +213,21 @@ data TestApi = TestApi
     diff :: Maybe (Either DiffProblem DiffReady),
     -- | The diff route's line diff. By default as in production.
     lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff,
+    -- | What the Changes slot holds (api/changes), in diff mode.
+    changes :: TestChanges,
     -- | What api/session says. Browse by default.
     session :: SessionInfo,
     -- | What POST api/reload does. 'Nothing' (a 404) by default.
     reload :: Maybe (IO ReloadOutcome)
   }
+
+-- | What the Changes slot holds.
+data TestChanges
+  = -- | Finished with this.
+    ChangesFilled (Either ChangesProblem ChangesReady)
+  | -- | Watching every module of both sides, as listed: pending until
+    -- the workers did them all, then waiting for ever.
+    ChangesWatchAll
 
 -- | The tree snapshot of a browse-mode api.
 treeSnapshot :: TestApi -> IO (Either ListError Snapshot)
@@ -548,6 +571,7 @@ apiFor snap =
         newPrefsStore silent builtinDefaults (Left HomeUnset),
       diff = Nothing,
       lineDiff = guardedLineDiff diffTimeLimit,
+      changes = ChangesFilled (Left ChangesNotRun),
       session = BrowseSession,
       reload = Nothing
     }
@@ -1271,8 +1295,20 @@ sendApiQuery method headers reqBody query api path = do
         none <- newSnapshotSlot
         _ <- fillSnapshot none (Left (ListCrashed "no diff sides"))
         pure Pair {head = none, base = none}
+    changesSlot <- newChangesSlot
+    case api.changes of
+      ChangesFilled x -> void (finishChanges changesSlot x)
+      ChangesWatchAll -> case listed of
+        DiffSides Pair {head = Right h, base = Right b} -> do
+          let side snap = do
+                ids <- Map.keys <$> atomically (readStates snap.index)
+                pure (WatchSide snap.index ids)
+          hw <- side h
+          bw <- side b
+          void (watchChanges changesSlot (Watch Pair {head = hw, base = bw}))
+        _ -> assertFailure "ChangesWatchAll: not two listed sides"
     -- Positional: its field names clash with TestApi's.
-    let live = DiffLive slot sidePair
+    let live = DiffLive slot sidePair changesSlot
     pure DiffRoutes {current = pure live, lineDiff = api.lineDiff}
   clients <- newClients
   let events =

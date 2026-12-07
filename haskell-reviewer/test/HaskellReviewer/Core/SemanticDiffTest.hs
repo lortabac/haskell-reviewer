@@ -37,6 +37,7 @@ import HaskellReviewer.Core.SemanticDiff
     DocsAlso (..),
     Entry (..),
     EntryChange (..),
+    EntryList (..),
     Link (..),
     ModuleMove (..),
     ModuleOther (..),
@@ -52,8 +53,13 @@ import HaskellReviewer.Core.SemanticDiff
     SkippedKind (..),
     UnitKind (..),
     forceChanges,
+    forceEntryList,
+    forceMatched,
     isMoved,
     isRenamed,
+    linkMatched,
+    matchModules,
+    warmUpSemanticDiff,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Span (..))
@@ -119,6 +125,8 @@ tests =
       testProperty "declarations shuffled with their comments: nothing" propShuffle,
       testProperty "other instance variables: nothing" propRename,
       testProperty "the order of the modules doesn't matter" propOrder,
+      testProperty "the stages, forced one by one, give the same" propStages,
+      testCase "the warm-up runs" warmUpSemanticDiff,
       testProperty "a value renamed: moved or renamed only" propRenameValue,
       testProperty "a declaration moved: moved or renamed only" propMoveDecl,
       testProperty "a whole module moved: one notice" propMoveModule,
@@ -526,6 +534,26 @@ propOrder = property $ do
             | even i = HeadOnly hs.side
             | otherwise = BaseOnly bs.side
       pure (ModulePair (looseModule file).id sides)
+
+propStages :: Property
+propStages = property $ do
+  n <- forAll (Gen.int (Range.linear 1 4))
+  pairs <- mapM pairOf [1 .. n]
+  let c = diffPairs defaultRenameThreshold pairs
+      m = matchModules pairs
+  forceMatched m === ()
+  let l = linkMatched defaultRenameThreshold m
+  forceEntryList l === ()
+  (l.entries, l.notices) === (c.entries, c.notices)
+  where
+    pairOf i = do
+      let name = "M" <> Text.pack (show (i :: Int))
+          file = name <> ".hs"
+      b <- forAll (genModule name)
+      h <- forAll (editModule b)
+      bs <- parsedGen file (renderModule b)
+      hs <- parsedGen file (renderModule h)
+      pure (ModulePair (looseModule file).id (onBoth Pair {base = bs, head = hs}))
 
 -- | Each unit is in at most one entry or module move, on each side:
 -- the pairing is one to one.

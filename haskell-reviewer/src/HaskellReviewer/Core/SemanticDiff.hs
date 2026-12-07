@@ -47,9 +47,22 @@ module HaskellReviewer.Core.SemanticDiff
     -- * Operations
     semanticDiff,
     forceChanges,
+
+    -- * Stages
+    Matched,
+    matchModules,
+    forceMatched,
+    EntryList (..),
+    linkMatched,
+    forceEntryList,
+    touchedModules,
+
+    -- * Warm-up
+    warmUpSemanticDiff,
   )
 where
 
+import Control.Exception (evaluate)
 import Data.Containers.ListUtils (nubOrd)
 import Data.IntSet qualified as IntSet
 import Data.List (sortBy, sortOn)
@@ -62,6 +75,7 @@ import Data.Ord (comparing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import HaskellReviewer.Core.DeclSimilarity
   ( Candidate (..),
     KindPairing (..),
@@ -69,11 +83,14 @@ import HaskellReviewer.Core.DeclSimilarity
     RenameThreshold,
     Score,
     TieKey (..),
+    defaultRenameThreshold,
     pairCandidates,
     scoreValue,
   )
 import HaskellReviewer.Core.Decls (Extent (..), Part (..))
-import HaskellReviewer.Core.Modules (ModuleId, renderModuleId)
+import HaskellReviewer.Core.LineDiff (LineDiff (..), Whitespace (..), lineDiff)
+import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
+import HaskellReviewer.Core.Modules (ModuleId (..), renderModuleId)
 import HaskellReviewer.Core.Names
   ( DeclId (..),
     InstanceKey (..),
@@ -81,8 +98,9 @@ import HaskellReviewer.Core.Names
     forceDeclId,
     renderDeclId,
   )
+import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
 import HaskellReviewer.Core.Parser.InstanceKey (RenamedHead (..), isSym, renameKeyNames)
-import HaskellReviewer.Core.RelPath (RelPath)
+import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.Renames qualified as Renames
 import HaskellReviewer.Core.SemanticDiff.Input
   ( ModulePair (..),
@@ -300,12 +318,62 @@ data ModuleMove = ModuleMove
 
 -- | The semantic diff of some modules, with the changes of the file
 -- pairing (for Other changes). See Note [Semantic diff] and Note [Moves
--- and renames].
+-- and renames]. The stages below, one after the other.
 semanticDiff :: RenameThreshold -> [ModulePair] -> [Renames.Change] -> Changes
 semanticDiff t pairs fileChanges =
   Changes
+    { entries = l.entries,
+      notices = l.notices,
+      others = otherChanges (touchedModules l) pairs fileChanges
+    }
+  where
+    l = linkMatched t (matchModules pairs)
+
+-- | Force the whole result, so no thunk is shared with other threads
+-- (Q-RTS-BLACKHOLE).
+forceChanges :: Changes -> ()
+forceChanges c =
+  forceEntryList EntryList {entries = c.entries, notices = c.notices} `seq`
+    forceOthers c.others
+
+-- * Stages
+
+-- | What the per-module matching gives: the pairs matched by id, each
+-- compared, and the units left on one side. Opaque: only
+-- 'linkMatched' reads it.
+newtype Matched = Matched [ModuleDiff]
+
+-- | Match each module's units by id and compare the pairs (Note
+-- [Semantic diff]).
+matchModules :: [ModulePair] -> Matched
+matchModules = Matched . map diffModule
+
+-- | Force the matching: its entries and notices, and the refs left.
+-- For timing the stages: no other thread reads it.
+forceMatched :: Matched -> ()
+forceMatched (Matched rs) = each one rs
+  where
+    one r =
+      each forceEntry r.entries `seq`
+        each forceNotice r.notices `seq`
+          each (\u -> forceDeclRef u.ref) r.pools.base `seq`
+            each (\u -> forceDeclRef u.ref) r.pools.head `seq`
+              Map.size r.oneSided.base `seq`
+                Map.size r.oneSided.head `seq`
+                  ()
+
+-- | The entries and notices, in order.
+data EntryList = EntryList
+  { entries :: [Entry],
+    notices :: [Notice]
+  }
+
+-- | Moves and renames over the units left, then module moves, then
+-- the order (Note [Moves and renames]).
+linkMatched :: RenameThreshold -> Matched -> EntryList
+linkMatched t (Matched results) =
+  EntryList
     { entries = entries,
-      others = otherChanges touched pairs fileChanges,
       notices =
         sortBy noticeOrder $
           filter (not . replacedNotice) (concatMap (.notices) results)
@@ -320,16 +388,6 @@ semanticDiff t pairs fileChanges =
           <> [Changed l.entry | l <- kept]
           <> [Removed p.ref | p <- follows.pass.left.base]
           <> [Added p.ref | p <- follows.pass.left.head]
-    touched =
-      Set.fromList $
-        concat
-          [ case e of
-              Added r -> [r.module_]
-              Removed r -> [r.module_]
-              Changed c -> [c.base.module_, c.head.module_]
-          | e <- entries
-          ]
-    results = map diffModule pairs
     pools =
       Pair
         { base = numbered (concatMap (.pools.base) results),
@@ -361,51 +419,22 @@ semanticDiff t pairs fileChanges =
     moves = moduleMoves oneSided (byKey.links <> renamed.links <> follows.pass.links)
     kept = moves.kept
 
--- | Force the whole result, so no thunk is shared with other threads
--- (Q-RTS-BLACKHOLE).
-forceChanges :: Changes -> ()
-forceChanges c =
-  each entry c.entries `seq` each notice c.notices `seq` forceOthers c.others
-  where
-    entry = \case
-      Added r -> declRef r
-      Removed r -> declRef r
-      Changed e -> changed e
-    changed e =
-      declRef e.base `seq` declRef e.head `seq` change e.change `seq` link e.link
-    change = \case
-      Compared (SignatureChanged d) -> d `seq` ()
-      Compared (BodyChanged d) -> d `seq` ()
-      Compared DocsChanged -> ()
-      Compared FormattingOnly -> ()
-      MovedOrRenamedOnly -> ()
-    link = \case
-      ByKey -> ()
-      Inferred s -> scoreValue s `seq` ()
-      FollowsRenames rs ->
-        each (\r -> declRef r.base `seq` declRef r.head) (NonEmpty.toList rs)
-    declRef r =
-      r.module_ `seq`
-        r.path `seq`
-          forceDeclId r.id `seq`
-            kind r.kind `seq`
-              each (\(p :: Part) -> p `seq` ()) (NonEmpty.toList r.extent.parts)
-    kind = \case
-      InstanceUnit f -> form f
-      _ -> ()
-    form = \case
-      WrittenForm -> ()
-      StandaloneForm k -> strategy k
-      ClauseForm k -> strategy k
-    strategy = \case
-      ViaKey ts -> each (`seq` ()) ts
-      _ -> ()
-    notice = \case
-      SharedKeys k ->
-        k.module_ `seq` forceDeclId k.id `seq` k.count.head `seq` k.count.base `seq` ()
-      RenamesSkipped k -> kind k.kind `seq` k.count.head `seq` k.count.base `seq` ()
-      ModuleMoved m ->
-        m.base `seq` m.head `seq` each changed (NonEmpty.toList m.entries)
+-- | Force the entries and notices (Q-RTS-BLACKHOLE).
+forceEntryList :: EntryList -> ()
+forceEntryList l = each forceEntry l.entries `seq` each forceNotice l.notices
+
+-- | The modules with an entry, on either side: Other changes need
+-- them.
+touchedModules :: EntryList -> Set ModuleId
+touchedModules l =
+  Set.fromList $
+    concat
+      [ case e of
+          Added r -> [r.module_]
+          Removed r -> [r.module_]
+          Changed c -> [c.base.module_, c.head.module_]
+      | e <- l.entries
+      ]
 
 -- * Internal
 
@@ -965,3 +994,170 @@ moduleMoves oneSided links =
 
 each :: (a -> ()) -> [a] -> ()
 each f = foldr (\x r -> f x `seq` r) ()
+
+-- | Force one entry.
+forceEntry :: Entry -> ()
+forceEntry = \case
+  Added r -> forceDeclRef r
+  Removed r -> forceDeclRef r
+  Changed e -> forceChanged e
+
+forceChanged :: ChangedEntry -> ()
+forceChanged e =
+  forceDeclRef e.base `seq` forceDeclRef e.head `seq` change e.change `seq` link e.link
+  where
+    change = \case
+      Compared (SignatureChanged d) -> d `seq` ()
+      Compared (BodyChanged d) -> d `seq` ()
+      Compared DocsChanged -> ()
+      Compared FormattingOnly -> ()
+      MovedOrRenamedOnly -> ()
+    link = \case
+      ByKey -> ()
+      Inferred s -> scoreValue s `seq` ()
+      FollowsRenames rs ->
+        each (\r -> forceDeclRef r.base `seq` forceDeclRef r.head) (NonEmpty.toList rs)
+
+forceDeclRef :: DeclRef -> ()
+forceDeclRef r =
+  r.module_ `seq`
+    r.path `seq`
+      forceDeclId r.id `seq`
+        forceKind r.kind `seq`
+          each (\(p :: Part) -> p `seq` ()) (NonEmpty.toList r.extent.parts)
+
+forceKind :: UnitKind -> ()
+forceKind = \case
+  InstanceUnit f -> form f
+  _ -> ()
+  where
+    form = \case
+      WrittenForm -> ()
+      StandaloneForm k -> strategy k
+      ClauseForm k -> strategy k
+    strategy = \case
+      ViaKey ts -> each (`seq` ()) ts
+      _ -> ()
+
+forceNotice :: Notice -> ()
+forceNotice = \case
+  SharedKeys k ->
+    k.module_ `seq` forceDeclId k.id `seq` k.count.head `seq` k.count.base `seq` ()
+  RenamesSkipped k -> forceKind k.kind `seq` k.count.head `seq` k.count.base `seq` ()
+  ModuleMoved m ->
+    m.base `seq` m.head `seq` each forceChanged (NonEmpty.toList m.entries)
+
+-- * Warm-up
+
+-- | Run every stage, and Other changes, once on small modules, on one
+-- thread, before request threads use the code (Q-RTS-BLACKHOLE). The
+-- modules have each class of change, a rename, a module move, a
+-- module not parsed and one too slow.
+warmUpSemanticDiff :: IO ()
+warmUpSemanticDiff = do
+  a <- path "A.hs"
+  b <- path "B.hs"
+  c <- path "C.hs"
+  d <- path "D.hs"
+  e <- path "E.hs"
+  let side p t = case parseSource defaultParseSettings t of
+        Parsed pm ->
+          ModuleSide
+            { path = p,
+              settings = defaultParseSettings,
+              content = SideParsed ParsedSide {text = t, parsed = pm}
+            }
+        TextOnly _ ->
+          ModuleSide {path = p, settings = defaultParseSettings, content = SideNotParsed}
+      one p s = ModulePair {module_ = LooseModule p, sides = s}
+      both p ls x y =
+        let sides = Pair {base = side p x, head = side p y}
+         in one p (BothSides OnBoth {sides = sides, lines = ls})
+      diffed x y = TextDiffed (lineDiff KeepWhitespace Pair {base = x, head = y}).runs
+      bad = "module D where\nx = (\n"
+      pairs =
+        [ both a (diffed warmBase warmHead) warmBase warmHead,
+          one b (BaseOnly (side b moved)),
+          one c (HeadOnly (side c moved)),
+          both d TextNotDiffed bad (bad <> "\n"),
+          both e TextDiffTooSlow "module E where\n" "module E where\nx = 1\n"
+        ]
+      files = [Renames.Added b, Renames.Removed c]
+      m = matchModules pairs
+  _ <- evaluate (forceMatched m)
+  let l = linkMatched defaultRenameThreshold m
+  _ <- evaluate (forceEntryList l)
+  _ <- evaluate (forceOthers (otherChanges (touchedModules l) pairs files))
+  _ <- evaluate (forceChanges (semanticDiff defaultRenameThreshold pairs files))
+  pure ()
+  where
+    moved = "module M where\n\nmoved :: Int\nmoved = 1\n"
+    -- Fixed, good paths: a bad one is a bug.
+    path f =
+      maybe (ioError (userError "warmUpSemanticDiff: bad path")) pure $
+        relPathFromSegments [f]
+    -- The main module, base and head.
+    warmBase =
+      Text.unlines
+        [ "{-# LANGUAGE DeriveFunctor #-}",
+          "module A (f, g, h, k, oldName, T (..)) where",
+          "",
+          "import Data.List (sort)",
+          "",
+          "-- | Docs.",
+          "h :: Int",
+          "h = 1",
+          "",
+          "f :: Int -> Int",
+          "f x = x",
+          "",
+          "g :: Int",
+          "g = 1",
+          "",
+          "k :: Int",
+          "k = 1",
+          "",
+          "oldName :: [Int] -> [Int]",
+          "oldName xs = sort (map (+ 1) xs) ++ [1, 2, 3]",
+          "",
+          "data T = T Int deriving Show",
+          "",
+          "class C a where",
+          "  m :: a -> Int",
+          "",
+          "instance C T where",
+          "  m _ = 1"
+        ]
+
+    warmHead =
+      Text.unlines
+        [ "{-# LANGUAGE DeriveFunctor #-}",
+          "module A (f, g, h, k, newName, T (..), C (..)) where",
+          "",
+          "import Data.List (sort)",
+          "import Data.Maybe (fromMaybe)",
+          "",
+          "-- | Other docs.",
+          "h :: Int",
+          "h = 1",
+          "",
+          "f :: Integer -> Int",
+          "f x = fromInteger x",
+          "",
+          "g :: Int",
+          "g = 2",
+          "",
+          "k :: Int",
+          "k =  1",
+          "",
+          "newName :: [Int] -> [Int]",
+          "newName xs = sort (map (+ 1) xs) ++ [1, 2, 3]",
+          "",
+          "data T = T Int deriving (Show, Eq)",
+          "",
+          "class C a where",
+          "  m :: a -> Int",
+          "",
+          "instance C T where",
+          "  m _ = 2"
+        ]

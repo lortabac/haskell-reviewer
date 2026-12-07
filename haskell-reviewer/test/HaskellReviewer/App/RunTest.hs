@@ -61,9 +61,10 @@ import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Version (versionBranch)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
+import HaskellReviewer.App.Changes (ChangesJob (..), computeChanges, warmUpChanges)
 import HaskellReviewer.App.Run (Deps (..), run)
 import HaskellReviewer.Core.Address (Port (..), Token, tokenFromBytes, tokenText)
-import HaskellReviewer.Core.Config (builtinDefaults)
+import HaskellReviewer.Core.Config (builtinConfig)
 import HaskellReviewer.Core.FileContent (FileContent (..))
 import HaskellReviewer.Core.FileList
   ( EntryKind (..),
@@ -122,6 +123,7 @@ import HaskellReviewer.Effects.Git
 import HaskellReviewer.Effects.GitObjects (defaultReaderSettings, withObjectReader)
 import HaskellReviewer.Effects.Log (LogLevel (..), Logger, logInfo, newLogger)
 import HaskellReviewer.Effects.Pairing (pairListed)
+import HaskellReviewer.Effects.Parser qualified as Parser
 import HaskellReviewer.Effects.Revisions (DiffError (..))
 import HaskellReviewer.Effects.Shutdown (Shutdown (..))
 import HaskellReviewer.Effects.Source
@@ -139,8 +141,10 @@ import HaskellReviewer.Effects.Source
 import HaskellReviewer.Effects.Spawn (SoftLimit (..), SpawnSetup (..))
 import HaskellReviewer.Effects.Trace (Span (..), TraceFileError (..), Tracer (..))
 import HaskellReviewer.Server.CborJson (cborToJson)
+import HaskellReviewer.Server.Diff (warmUpDiff)
 import HaskellReviewer.Server.Listen (ListenError (..), Listener (..))
 import HaskellReviewer.Session.Project qualified as Session.Project
+import HaskellReviewer.Session.Snapshot (Generation (..), Snapshot (..))
 import Network.HTTP.Types (Header)
 import Network.Wai (Application, Request (..), defaultRequest, responseToStream)
 import Network.Wai.Internal (ResponseReceived (..))
@@ -268,7 +272,7 @@ tests =
               (fake.deps)
                 { loadConfig = \logger -> do
                     logInfo logger "haskell-reviewer: /c/config.toml:2:9: bad"
-                    pure builtinDefaults
+                    pure builtinConfig
                 }
         code <- run deps []
         code @?= ExitSuccess
@@ -295,6 +299,7 @@ tests =
       diffTests,
       cabalChangeTests,
       renamesTests,
+      changesTests,
       testCase "--port is passed to listen" $ do
         fake <- newFake
         ports <- newIORef []
@@ -1803,6 +1808,140 @@ renamesTests =
     limitTwo d = d {pairFiles = pairListed defaultSettings {renameLimit = RenameLimit 2}}
     crashing d = d {pairFiles = \_ -> ioError (userError "boom")}
 
+-- * Changes view
+
+-- | api/changes through 'run', the real probe and the real parser on
+-- @changes.sh@ (D-386). Golden in fixtures/repos.
+changesTests :: TestTree
+changesTests =
+  testGroup
+    "changes"
+    [ goldenVsString "api/changes: every kind of change" golden $
+        runChanges "HEAD~1..HEAD" id $ \fake app -> do
+          waitLines fake "changes: " 1
+          r <- getSidePath app ["changes"]
+          (r.status, lookup "Content-Type" r.headers) @?= (200, Just "application/cbor")
+          out <- readIORef fake.console
+          let line l = "changes: " `Text.isPrefixOf` l && "; waited " `Text.isInfixOf` l
+          assertBool (show out) (length (filter line out) == 1)
+          names <- map (.name) <$> readIORef fake.spans
+          forM_ changesSpans $ \n -> assertBool (show names) (n `elem` names)
+          j <- either (assertFailure . show) pure (cborToJson r.body)
+          pure (j <> "\n"),
+      testCase "the compute throws: one line, then 500" $ do
+        let boom d = d {computeChanges = \_ _ -> ioError (userError "boom")}
+        runChanges "HEAD~1..HEAD" boom $ \fake app -> do
+          let line = "haskell-reviewer: cannot compute changes: user error (boom)"
+          ok <- waitFor 10 (elem line <$> readIORef fake.console)
+          assertBool "no line" ok
+          r <- getSidePath app ["changes"]
+          (r.status, r.body) @?= (500, "cannot compute changes")
+          out <- readIORef fake.console
+          length (filter (line ==) out) @?= 1
+          assertBool (show out) (not (any ("changes: " `Text.isPrefixOf`) out)),
+      testCase "pairing crashes: api/changes answers 500, no wait" $ do
+        let crashing d = d {pairFiles = \_ -> ioError (userError "boom")}
+        runChanges "HEAD~1..HEAD" crashing $ \_ app -> do
+          r <- within10 (getSidePath app ["changes"])
+          (r.status, r.body) @?= (500, "cannot pair files"),
+      testCase "--diff HEAD: a reload computes again, generation 2" $
+        runChangesAt "HEAD" id $ \repo fake app -> do
+          waitLines fake "changes: " 1
+          before <- getSidePath app ["changes"]
+          before.status @?= 200
+          assertBool (show before.body) (not ("val:extra" `inJson` before))
+          appendFile (repo </> "src" </> "B.hs") "\nextra :: Int\nextra = 9\n"
+          r <- reload app
+          (r.status, r.body) @?= (200, "{\"generation\":2}")
+          waitLines fake "changes: " 2
+          after <- getSidePath app ["changes"]
+          after.status @?= 200
+          assertBool (show after.body) ("\"generation\":2" `inJson` after)
+          assertBool (show after.body) ("\"id\":\"val:extra\"" `inJson` after),
+      skipOnGhc912 "a reload stops a job still computing: old 500, new answer" $ do
+        gate <- newEmptyMVar
+        started <- newEmptyMVar
+        let blocking d =
+              d
+                { computeChanges = \clock job -> do
+                    when (job.sides.head.generation == Generation 1) $ do
+                      putMVar started ()
+                      readMVar gate
+                    computeChanges clock job
+                }
+        runChangesAt "HEAD" blocking $ \repo fake app -> do
+          within10 (takeMVar started)
+          -- Waits for the answer of generation 1: blocked in STM.
+          withAsync (getSidePath app ["changes"]) $ \old -> do
+            blocked <-
+              waitFor 10 $
+                (== ThreadBlocked BlockedOnSTM) <$> threadStatus (asyncThreadId old)
+            assertBool "the old request is not waiting" blocked
+            appendFile (repo </> "src" </> "B.hs") "\nextra :: Int\nextra = 9\n"
+            r <- reload app
+            (r.status, r.body) @?= (200, "{\"generation\":2}")
+            o <- within10 (wait old)
+            (o.status, o.body) @?= (500, "cannot compute changes")
+          waitLines fake "changes: " 1
+          after <- getSidePath app ["changes"]
+          after.status @?= 200
+          assertBool (show after.body) ("\"generation\":2" `inJson` after)
+          -- Keeps the gate alive to the end: else the GC could wake the
+          -- stopped job with BlockedIndefinitelyOnMVar.
+          putMVar gate ()
+    ]
+  where
+    golden = "../fixtures/repos/changes.api.json"
+    changesSpans =
+      [ "changes-wait",
+        "changes",
+        "changes-lines",
+        "changes-match",
+        "changes-renames",
+        "changes-other",
+        "changes-encode"
+      ]
+
+-- | Wait up to 10 s until the console has this many lines that start
+-- so.
+waitLines :: Fake -> Text -> Int -> Assertion
+waitLines fake prefix n = do
+  let count = length . filter (prefix `Text.isPrefixOf`) <$> readIORef fake.console
+  ok <- waitFor 10 ((>= n) <$> count)
+  out <- readIORef fake.console
+  assertBool (show out) ok
+
+-- | 10 s, a safety net.
+within10 :: IO a -> IO a
+within10 act =
+  timeout 10_000_000 act >>= maybe (assertFailure "not within 10 s") pure
+
+-- | @changes.sh@, served with @--diff@ and the real parser.
+runChanges :: String -> (Deps -> Deps) -> (Fake -> Application -> IO a) -> IO a
+runChanges diff tweak act = runChangesAt diff tweak (\_ -> act)
+
+-- | Like 'runChanges', with the repo's path.
+runChangesAt ::
+  String -> (Deps -> Deps) -> (FilePath -> Fake -> Application -> IO a) -> IO a
+runChangesAt diff tweak act = withCanonicalTemp $ \tmp -> do
+  let repo = tmp </> "repo"
+  fixtureRepo "changes" [repo]
+  Dir.createDirectory (tmp </> "home")
+  setup <- gitSetup (tmp </> "home") gitProbeTimeLimit
+  let change _ d =
+        tweak
+          d
+            { checkRoot = \p -> pure (Right (Root p)),
+              probeFiles = probeFilesWith setup,
+              readEntry = readSourceEntry,
+              parse = Parser.parseGuarded,
+              warmUp = [Parser.warmUpParser],
+              diffWarmUp = warmUpDiff >> warmUpChanges
+            }
+      args =
+        [repo, "--idle-exit", "0", "--verbose", "--diff", diff, "--trace-file", "t.jsonl"]
+  withRunningProbe args change (act repo)
+
 -- | What 'runRenames' saw.
 data RenamesRun = RenamesRun
   { status :: Int,
@@ -2215,7 +2354,7 @@ newFake = do
             openTracer = \_ _ -> pure (Right tracer),
             newToken = pure fakeToken,
             listen = \_ _ -> pure (Right listener),
-            loadConfig = \_ -> pure builtinDefaults,
+            loadConfig = \_ -> pure builtinConfig,
             loadLangs = \_ -> pure noLangs,
             -- In memory: never the real ui.json.
             prefsPath = pure (Left HomeUnset),
@@ -2227,6 +2366,7 @@ newFake = do
             -- HaskellReviewer.Core.PackageGlobTest.
             warmUp = [],
             diffWarmUp = pure (),
+            computeChanges = computeChanges,
             readEntry = \_ _ _ -> pure (Right (TextContent "module A where\n")),
             parse = \_ _ -> pure textOnly,
             pairFiles = pairListed defaultSettings,

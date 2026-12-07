@@ -129,7 +129,14 @@ on base (the quiet line: the first piece the other side lacks).
 
 Other cases:
 - a side not parsed, the module on both sides: if the text or the
-  settings differ, "not parsed" with the sides;
+  settings differ, "not parsed" with the sides. A caller with no text
+  for a side not parsed gives no line diff ('TextNotDiffed'): that
+  counts as "the text changed". The caller only passes changed
+  modules, but a module with an unknown blob (a dirty work-tree file)
+  counts as changed even when its text is the same: then it is
+  reported as not parsed (rare). Callers always diff two parsed
+  sides, so 'TextNotDiffed' never comes with both parsed; if it did,
+  it would read as too slow;
 - a module on one side only, not parsed: "not parsed" on that side;
   parsed with no declaration but splices (a re-export module): a file
   line, added or removed, always. So a pure rename of such a module
@@ -351,6 +358,9 @@ onBoth entries o = case (o.sides.base.content, o.sides.head.content) of
     | b.text == h.text -> Nothing
     | otherwise -> case o.lines of
         TextDiffTooSlow -> Just OtherTooSlow
+        -- Can't happen: callers diff two parsed sides. See Note
+        -- [Other changes].
+        TextNotDiffed -> Just OtherTooSlow
         TextDiffed runs ->
           OutsideUnits
             <$> NonEmpty.nonEmpty (areaChanges entries runs Pair {base = b, head = h})
@@ -361,6 +371,7 @@ onBoth entries o = case (o.sides.base.content, o.sides.head.content) of
   where
     textChanged = case o.lines of
       TextDiffTooSlow -> True
+      TextNotDiffed -> True
       TextDiffed rs -> any (\r -> r.op /= Equal) rs
     notParsedOn bc hc = case (bc, hc) of
       (SideNotParsed, SideNotParsed) -> NotParsedOnBoth

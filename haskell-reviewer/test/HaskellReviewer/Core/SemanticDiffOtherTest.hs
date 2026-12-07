@@ -72,6 +72,7 @@ tests =
       testCase "both sides not parsed: nothing if equal, else both" bothNotParsed,
       testCase "one side not parsed, same text, other settings: not parsed" oneNotParsed,
       testCase "line diff too slow" tooSlow,
+      testCase "not diffed: text changed if not parsed, too slow if parsed" notDiffed,
       testCase "file lines: module paths left out, in path order" fileLines,
       testCase "every area, with its first line" everyArea,
       testCase "no module line" noModuleLine,
@@ -224,6 +225,22 @@ tooSlow = do
                 found = bothOn OtherTooSlow
               }
         ]
+
+-- | 'TextNotDiffed': see Note [Other changes].
+notDiffed :: Assertion
+notDiffed = do
+  let s x = (side aPath defaultParseSettings x).side
+      t = "module A where\nf = 1\n"
+      run sides =
+        ( diffPairs
+            defaultRenameThreshold
+            [ModulePair (looseModule "A.hs").id (BothSides (OnBoth sides TextNotDiffed))]
+        ).others
+      one f = [InModule ModuleOther {module_ = (looseModule "A.hs").id, found = bothOn f}]
+  -- Same text and settings, base not parsed: still counts as changed.
+  run Pair {base = notParsedSide, head = s t} @?= one (NotParsed NotParsedOnBase)
+  run Pair {base = s t, head = s "module A where\nf = 2\n"} @?= one OtherTooSlow
+  run Pair {base = s t, head = s t} @?= []
 
 fileLines :: Assertion
 fileLines =
