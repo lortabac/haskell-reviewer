@@ -42,12 +42,18 @@ async function expectLinkSides(page: Page, side: "base" | "head") {
   // The diff view's URLs have no side segment (D-341), but a line hash
   // names one: it must be the page's.
   const isDiff = (l: { href: string }) => l.href.includes("/diff/");
+  // The Changes view has no side at all (D-388).
+  const isChanges = (l: { href: string }) => /\/changes(#|$)/.test(l.href);
   for (const l of links.filter(isDiff)) {
     const hashSide = /#(base|head)-L/.exec(l.href)?.[1];
     if (hashSide !== undefined) expect(hashSide, l.href).toBe(side);
   }
   expect(
-    new Set(links.filter((l) => !l.ghost && !isDiff(l)).map((l) => l.side)),
+    new Set(
+      links
+        .filter((l) => !l.ghost && !isDiff(l) && !isChanges(l))
+        .map((l) => l.side),
+    ),
   ).toEqual(new Set([side]));
   for (const g of links.filter((l) => l.ghost)) {
     expect(g.side, g.href).toBe(other);

@@ -203,7 +203,10 @@ describe("sides in URLs (D-332)", () => {
       a.getAttribute("href"),
     );
     expect(hrefs.length).toBeGreaterThan(0);
-    for (const h of hrefs) expect(h).toMatch(/^\/tok\/(docs|src|md)\/base\//);
+    // Changes has no side (SPEC §4.1).
+    for (const h of hrefs) {
+      expect(h).toMatch(/^\/tok\/((docs|src|md)\/base\/|changes$)/);
+    }
   });
 });
 

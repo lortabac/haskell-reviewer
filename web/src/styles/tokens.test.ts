@@ -108,6 +108,7 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
       ...hl,
       ...changes,
       ...diffBgs.map(([b]) => b),
+      "head-mark",
     ]) {
       expect(t[name], `token --color-${name}`).toBeDefined();
     }
@@ -153,6 +154,8 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
       ...["fg", "muted", "link", ...hl].map((f): [string, string] => [f, b]),
       [sign, b],
     ]),
+    // Changes view: marked head tokens (D-388).
+    ...["fg", ...hl].map((f): [string, string] => [f, "head-mark"]),
   ];
 
   it.each(textPairs)("text %s on %s is >= 4.5:1 in both themes", (a, b) => {

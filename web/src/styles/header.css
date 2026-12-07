@@ -3,9 +3,10 @@
    sides, search. Then the status lines (they take what is left, one
    line, cut) and at the right Reload, Copy location and ⋯.
    - 80rem and up: one row.
-   - 64 to 80rem: one row, no app name.
+   - 64 to 80rem: one row, no app name, smaller gaps and item
+     padding (the fourth view, Changes, must fit: D-388).
    - 48 to 64rem: two rows; the status lines and the right group go to
-     the second one.
+     the second one. The smaller gaps stay below 80rem.
    - Narrower: rows as needed, search on its own row. */
 .frame-header {
   display: flex;
@@ -383,4 +384,23 @@
 .frame-header .header-controls [data-tip]::after {
   right: 0;
   left: auto;
+}
+
+/* Below 80rem, smaller gaps: the fourth view (Changes, D-388) must fit
+   too. After the rules they change. */
+@media (width < 80rem) {
+  .frame-header {
+    gap: 0.375rem;
+  }
+
+  .view-switch,
+  .side-group {
+    gap: 2px;
+  }
+
+  .view-link,
+  .view-missing,
+  .side-item {
+    padding-inline: var(--space-1);
+  }
 }

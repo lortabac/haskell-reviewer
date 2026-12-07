@@ -3,7 +3,7 @@
 // goes to the same place on that side, like b, or is off: aria-disabled
 // but focusable, the reason in a tip and said on use. Home and other
 // pages with no side: both off. The diff page shows both sides: both
-// off, b works there.
+// off, b works there. The Changes view: both off, b says why.
 import { useLocation, useResolvedPath } from "@solidjs/router";
 import { createUniqueId, For, type JSX, Match, Switch } from "solid-js";
 import { withBase } from "../files/paths";
@@ -28,6 +28,7 @@ export function SideGroup(): JSX.Element {
     if (t === undefined) return { kind: "off", why: noOtherSide, key: false };
     if (t.kind === "here")
       return { kind: "off", why: bothSidesText, key: true };
+    if (t.kind === "both-off") return { kind: "off", why: t.why, key: false };
     if (s === otherSide(t.side)) return { kind: "current" };
     return t.kind === "go"
       ? { kind: "go", href: t.top }

@@ -111,9 +111,14 @@ test("?: the overlay, focus on the switch, Tab wraps, Esc puts focus back", asyn
   ).toBeVisible();
   await expect(toggle(page)).toBeFocused();
   await expect(toggle(page)).toBeChecked();
-  await expect(dialog(page).locator("tbody tr")).toHaveCount(22);
+  await expect(dialog(page).locator("tbody tr")).toHaveCount(23);
   await expect(dialog(page)).toContainText("Copy the name or path");
   await expect(dialog(page)).toContainText("Next declaration or hunk");
+  // D-379: 3 Changes, 4 Diff.
+  const row = (label: string) =>
+    dialog(page).locator("tbody tr", { hasText: label });
+  await expect(row("Changes view").locator("kbd")).toHaveText("3");
+  await expect(row("Diff view").locator("kbd")).toHaveText("4");
   const close = dialog(page).getByRole("button", { name: "Close" });
   // Tab and Shift+Tab stay inside.
   await page.keyboard.press("Shift+Tab");

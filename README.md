@@ -53,8 +53,8 @@ open tab. See `haskell-reviewer --help` for the other flags (`--port`,
 
 - **Sidebar**: the module tree. In diff mode, changed modules are marked
   and "changed only" hides the rest.
-- **Views**: Docs, Source and (in diff mode) Diff, switched in the header
-  or with `1` `2` `3`.
+- **Views**: Docs, Source and (in diff mode) Changes and Diff, switched
+  in the header or with `1` `2` `3` `4`.
 - **Search**: `/` finds modules, declarations and files; `"text"` in
   double quotes searches file contents.
 - **Sides**: in diff mode, `b` shows the same place on the other side

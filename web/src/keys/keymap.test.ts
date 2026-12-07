@@ -35,16 +35,29 @@ describe("keymap", () => {
     for (const k of ["/", "j", "k", "Enter", "g", "d", "r", "s", "f"]) {
       expect(keys).toContain(k);
     }
-    for (const k of ["1", "2", "3", "Esc", "?", "y", "n", "p", "b", "]", "["]) {
+    for (const k of [
+      "1",
+      "2",
+      "3",
+      "4",
+      "Esc",
+      "?",
+      "y",
+      "n",
+      "p",
+      "b",
+      "]",
+      "[",
+    ]) {
       expect(keys).toContain(k);
     }
     expect(keymap.find((r) => r.id === "open")?.bindings).toEqual([]);
   });
 
-  it("Shift only on ? / 1 2 3", () => {
+  it("Shift only on ? / 1 2 3 4", () => {
     const withShift = keymap
       .filter((r) => r.bindings.some((b) => b.includes("Shift")))
       .map((r) => r.keys.join(""));
-    expect(withShift.sort()).toEqual(["/", "1", "2", "3", "?"].sort());
+    expect(withShift.sort()).toEqual(["/", "1", "2", "3", "4", "?"].sort());
   });
 });

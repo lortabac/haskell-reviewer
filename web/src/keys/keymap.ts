@@ -1,7 +1,7 @@
 // The single-key shortcuts (SPEC §5.3, D-297, D-298): one table for
 // the dispatcher and the ? overlay. Bindings are tinykeys strings,
 // matched by event.key. Shift is allowed only where the key itself
-// may need it on some layouts (? / 1 2 3).
+// may need it on some layouts (? / 1 2 3 4).
 
 export type ActionId =
   | "search"
@@ -20,6 +20,7 @@ export type ActionId =
   | "copy"
   | "docsView"
   | "sourceView"
+  | "changesView"
   | "diffView"
   | "otherSide"
   | "reload"
@@ -54,33 +55,34 @@ export const keymap: readonly KeyRow[] = [
     bindings: ["j"],
     keys: ["j"],
     label: "Next declaration or hunk",
-    where: "Docs, source, diff",
-    control: "Tab (docs), Outline list (source), Next change button (diff)",
+    where: "Docs, source, Changes, diff",
+    control:
+      "Tab (docs, Changes), Outline list (source), Next change button (diff)",
   },
   {
     id: "prev",
     bindings: ["k"],
     keys: ["k"],
     label: "Previous declaration or hunk",
-    where: "Docs, source, diff",
+    where: "Docs, source, Changes, diff",
     control:
-      "Shift+Tab (docs), Outline list (source), Previous change button (diff)",
+      "Shift+Tab (docs, Changes), Outline list (source), Previous change button (diff)",
   },
   {
     id: "nextChange",
     bindings: ["n"],
     keys: ["n"],
     label: "Next change",
-    where: "Diff, source (diff mode)",
-    control: "Next change button",
+    where: "Diff, source (diff mode), Changes",
+    control: "Next change button; Tab (Changes)",
   },
   {
     id: "prevChange",
     bindings: ["p"],
     keys: ["p"],
     label: "Previous change",
-    where: "Diff, source (diff mode)",
-    control: "Previous change button",
+    where: "Diff, source (diff mode), Changes",
+    control: "Previous change button; Shift+Tab (Changes)",
   },
   {
     id: "nextFile",
@@ -174,9 +176,17 @@ export const keymap: readonly KeyRow[] = [
     control: "Source link in the header",
   },
   {
-    id: "diffView",
+    id: "changesView",
     bindings: ["[Shift]+3"],
     keys: ["3"],
+    label: "Changes view",
+    where: "Diff mode",
+    control: "Changes link in the header",
+  },
+  {
+    id: "diffView",
+    bindings: ["[Shift]+4"],
+    keys: ["4"],
     label: "Diff view",
     where: "Diff mode",
     control: "Diff link in the header",

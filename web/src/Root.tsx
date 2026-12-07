@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 import { defaultPrefs, type Prefs } from "./api/prefs";
 import { defaultSide, sessionSides } from "./api/session";
+import { ChangesProvider } from "./changes/store";
 import { CopyLocation } from "./copy/CopyLocation";
 import { DiffFilesProvider } from "./diff/store";
 import { ReloadApply } from "./events/ReloadApply";
@@ -74,29 +75,31 @@ export function Root(
         pending={props.pendingPrefs}
       >
         <DiffFilesProvider>
-          <ModulesProvider>
-            <KeysProvider>
-              <ReloadApply remount={() => setEpoch((e) => e + 1)}>
-                <PageFrame>
-                  <Show
-                    when={wrongSide()}
-                    fallback={
-                      // Keyed: a side change (an edited URL) or a reload
-                      // mounts the page again. The router keeps route
-                      // components when only params change, so their
-                      // resources would keep the old side. Reading
-                      // props.children here builds new routes.
-                      <Show when={pageKey()} keyed>
-                        {(s) => <Keyed on={s}>{props.children}</Keyed>}
-                      </Show>
-                    }
-                  >
-                    {(typed) => <WrongSide side={typed()} />}
-                  </Show>
-                </PageFrame>
-              </ReloadApply>
-            </KeysProvider>
-          </ModulesProvider>
+          <ChangesProvider>
+            <ModulesProvider>
+              <KeysProvider>
+                <ReloadApply remount={() => setEpoch((e) => e + 1)}>
+                  <PageFrame>
+                    <Show
+                      when={wrongSide()}
+                      fallback={
+                        // Keyed: a side change (an edited URL) or a reload
+                        // mounts the page again. The router keeps route
+                        // components when only params change, so their
+                        // resources would keep the old side. Reading
+                        // props.children here builds new routes.
+                        <Show when={pageKey()} keyed>
+                          {(s) => <Keyed on={s}>{props.children}</Keyed>}
+                        </Show>
+                      }
+                    >
+                      {(typed) => <WrongSide side={typed()} />}
+                    </Show>
+                  </PageFrame>
+                </ReloadApply>
+              </KeysProvider>
+            </ModulesProvider>
+          </ChangesProvider>
         </DiffFilesProvider>
       </PrefsProvider>
     </SideContext.Provider>

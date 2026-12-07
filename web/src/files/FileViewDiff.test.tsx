@@ -1,4 +1,4 @@
-// The source view in diff mode (D-348): signs, n / p, 3 (Show diff
+// The source view in diff mode (D-348): signs, n / p, 4 (Show diff
 // here is gone, D-366).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cbor, stubFetch } from "../../test/fixtures";
@@ -225,7 +225,7 @@ describe("source view signs", () => {
     );
     expect(labels(main)).toEqual(["1", "2", "3"]);
     expect(urls(fetch).some((u) => u.startsWith("/tok/api/diff/"))).toBe(false);
-    press("3", "Digit3");
+    press("4", "Digit4");
     expect(status()).toBe("No changes in this file.");
     expect(button(main, "Next change")).toBeUndefined();
     press("n");
@@ -360,10 +360,10 @@ describe("n / p and the buttons", () => {
   });
 });
 
-describe("3, the diff here", () => {
+describe("4, the diff here", () => {
   const where = () => `${location.pathname}${location.hash}`;
 
-  it("3 goes to the diff at the cursor's line; no Show diff here", async () => {
+  it("4 goes to the diff at the cursor's line; no Show diff here", async () => {
     const { main } = open("/tok/src/head/src/A.hs#L4");
     await ready(main);
     await vi.waitFor(() => expect(labels(main)[3]).toBe("4, modified"));
@@ -375,11 +375,11 @@ describe("3, the diff here", () => {
       ),
     ).toEqual(["Find", "Previous change", "Next change", "References"]);
     expect(button(main, "Next change")?.dataset.tip).toBe("Key: n");
-    press("3", "Digit3");
+    press("4", "Digit4");
     await vi.waitFor(() => expect(where()).toBe("/tok/diff/src/A.hs#head-L4"));
   });
 
-  it("3 from the base side of a rename", async () => {
+  it("4 from the base side of a rename", async () => {
     const { main } = open("/tok/src/base/src/R1.hs#L2", {
       "/tok/api/file/base/src/R1.hs": [200, file(3)],
       "/tok/api/diff/src/R2.hs": [
@@ -400,7 +400,7 @@ describe("3, the diff here", () => {
     });
     await ready(main);
     await vi.waitFor(() => expect(labels(main)[1]).toBe("2, removed"));
-    press("3", "Digit3");
+    press("4", "Digit4");
     await vi.waitFor(() => expect(where()).toBe("/tok/diff/src/R2.hs#base-L2"));
   });
 
@@ -424,7 +424,7 @@ describe("3, the diff here", () => {
     );
     await ready(b.main);
     expect(nav()?.textContent).not.toContain("Diff");
-    press("3", "Digit3");
+    press("4", "Digit4");
     expect(status()).toBe("Not in diff mode.");
   });
 
@@ -440,7 +440,7 @@ describe("3, the diff here", () => {
         ),
       ).toContain("Diff (not available)"),
     );
-    press("3", "Digit3");
+    press("4", "Digit4");
     expect(status()).toBe("No changes in this file.");
   });
 });

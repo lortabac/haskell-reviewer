@@ -129,6 +129,8 @@ function pages(mode: Mode): string[] {
     `md/${s}/README.md`,
     `refs/${s}/A?decl=val%3Aa`,
     `search/${s}?q=answer`,
+    // The Changes view; browse mode: "Not in diff mode."
+    "changes",
     `src/${s}/data.bin`,
     // Not found.
     `docs/${s}/Nope`,

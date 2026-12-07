@@ -3,9 +3,13 @@
 
 const itemSel = "li.subdecl, section.decl";
 
-// The declarations a reader can see: not in a closed <details>.
-export function sections(root: ParentNode): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>("section.decl")].filter(
+// The declarations a reader can see: not in a closed <details>. sel:
+// what a declaration is (the Changes view's entries too).
+export function sections(
+  root: ParentNode,
+  sel = "section.decl",
+): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(sel)].filter(
     (el) =>
       el.closest("details:not([open])") === null &&
       el.closest("[hidden]") === null,
@@ -41,9 +45,13 @@ export function ownOf<T extends Element>(item: Element, sel: string): T[] {
 
 // j / k: focus the next or previous declaration. From the focused
 // one, else from the top of the screen. No hash change.
-export function stepSection(root: Element, dir: 1 | -1): boolean {
-  const all = sections(root);
-  const from = focusedIn(root, "section.decl");
+export function stepSection(
+  root: Element,
+  dir: 1 | -1,
+  sel = "section.decl",
+): boolean {
+  const all = sections(root, sel);
+  const from = focusedIn(root, sel);
   let to: HTMLElement | undefined;
   if (from !== undefined && all.includes(from)) {
     to = all[all.indexOf(from) + dir];

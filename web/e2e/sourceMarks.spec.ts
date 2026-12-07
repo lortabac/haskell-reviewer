@@ -125,7 +125,7 @@ test("the buttons move the cursor and keep focus", async ({
   await expect(status(page)).toHaveText("line 1, lines removed above");
 });
 
-test("3: the diff at the line; Back returns; no Show diff here (D-366)", async ({
+test("4: the diff at the line; Back returns; no Show diff here (D-366)", async ({
   page,
   startServer,
   marksProject,
@@ -133,7 +133,7 @@ test("3: the diff at the line; Back returns; no Show diff here (D-366)", async (
   const server = await start(startServer, marksProject.root);
   await open(page, server, "head/src/Marks.hs#L4", "7, modified");
   await cell(page, 4).click();
-  await page.keyboard.press("3");
+  await page.keyboard.press("4");
   await expect(page).toHaveURL(/\/diff\/src\/Marks\.hs#head-L4$/);
   const g = page.getByRole("grid", { name: /^Diff of / });
   await expect(
@@ -169,14 +169,14 @@ test("the header Diff item", async ({ page, startServer, marksProject }) => {
   await expect(page).toHaveURL(/\/diff\/src\/Marks\.hs#head-L1$/);
 });
 
-test("base of a rename: 3 goes to the head path, base line", async ({
+test("base of a rename: 4 goes to the head path, base line", async ({
   page,
   startServer,
   marksProject,
 }) => {
   const server = await start(startServer, marksProject.root);
   await open(page, server, "base/ren/Old.hs#L3", "3, modified");
-  await page.keyboard.press("3");
+  await page.keyboard.press("4");
   await expect(page).toHaveURL(/\/diff\/ren\/New\.hs#base-L3$/);
   await expect(
     page.locator('[role="rowheader"][aria-label="removed line 3"]'),
@@ -199,7 +199,7 @@ test("added and removed files are marked; unchanged says why", async ({
   ).toHaveCount(1);
   await expect(page.locator(".code-chg")).toHaveCount(0);
   await expect(page.locator(".code-view-changes")).toHaveCount(1);
-  await page.keyboard.press("3");
+  await page.keyboard.press("4");
   await expect(status(page)).toHaveText("No changes in this file.");
   await expect(page.getByRole("button", { name: "Next change" })).toHaveCount(
     0,

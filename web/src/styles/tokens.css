@@ -16,6 +16,7 @@
    Diff view rows (D-341): fg, muted, link and each hl-* on diff-added,
    diff-removed and their -cursor bands; change-added on the added
    ones, change-removed on the removed ones; focus on all four.
+   Changes view heads: fg and each hl-* on head-mark.
    Don't put text in muted/border or muted/mark (dark theme): both are
    under 4.5:1.
 
@@ -79,6 +80,10 @@
   --color-diff-added-cursor: light-dark(#d4f8dc, #1a3427);
   --color-diff-removed: light-dark(#fff0ee, #25171c);
   --color-diff-removed-cursor: light-dark(#ffe7e4, #341d24);
+
+  /* Changes view (D-388): the tint of a head token that differs from
+     the other side (it also gets an underline). */
+  --color-head-mark: light-dark(#fff0b3, #3a2f00);
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;

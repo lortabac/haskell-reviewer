@@ -65,7 +65,7 @@ describe("the ? overlay", () => {
     );
     const rows = dialog()?.querySelectorAll("tbody tr") ?? [];
     expect(rows.length).toBe(keymap.length);
-    expect(rows.length).toBe(22);
+    expect(rows.length).toBe(23);
     const u = [...rows].find((r) => r.textContent?.includes("Unified or side"));
     expect(u?.textContent).toContain("u");
     expect(u?.textContent).toContain(

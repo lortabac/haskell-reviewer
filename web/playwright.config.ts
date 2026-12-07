@@ -14,6 +14,7 @@ const ci = process.env.CI !== undefined && process.env.CI !== "";
 // names: e2e/ is flat, and testMatch is relative to testDir.
 const engineOnly = [
   "a11y.spec.ts",
+  "changesView.spec.ts",
   "copy.spec.ts",
   "cursorLine.spec.ts",
   "diff.spec.ts",
