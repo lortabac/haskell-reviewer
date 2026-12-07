@@ -19,8 +19,12 @@ import {
 } from "./files";
 import {
   areas,
+  changesDeclUrl,
   changesUrl,
+  declDiffKinds,
+  declLineKinds,
   decodeChanges,
+  decodeDeclAnswer,
   entryChanges,
   linkKinds,
   noticeKinds as changesNoticeKinds,
@@ -147,6 +151,10 @@ const decoders: Record<string, (value: unknown) => unknown> = {
   "diff-line-endings": decodeDiffView,
   "changes-pending": decodeChanges,
   changes: decodeChanges,
+  "changes-decl": decodeDeclAnswer,
+  "changes-decl-added": decodeDeclAnswer,
+  "changes-decl-too-slow": decodeDeclAnswer,
+  "changes-not-found": decodeDeclAnswer,
   "module-parsed": decodeModulePage,
   "module-parse-error": decodeModulePage,
   "module-pragma-error": decodeModulePage,
@@ -203,7 +211,7 @@ const cborNames = Object.keys(decoders).filter(
     (n.startsWith("source-") && n !== "source-not-found") ||
     n.startsWith("markdown-") ||
     (n.startsWith("diff-") && !n.startsWith("diff-files")) ||
-    n.startsWith("changes"),
+    (n.startsWith("changes") && n !== "changes-not-found"),
 );
 
 const sorted = (xs: Iterable<string>) => [...new Set(xs)].sort();
@@ -457,13 +465,24 @@ describe("API fixtures", () => {
       withEntry({ ...entry, head: { ...ref, code: [["var", "f", 3]] } }),
       withEntry({ ...entry, head: { ...ref, marks: [-1] } }),
       { ...good, notices: [{ kind: "renames-skipped", unitKind: "x" }] },
+      // The old shapes: one module.
+      {
+        ...good,
+        notices: [
+          { kind: "shared-keys", module: "A", id: "x", base: 2, head: 2 },
+        ],
+      },
+      {
+        ...good,
+        notices: [{ kind: "module-moved", base: "A", head: "B", entries: [] }],
+      },
       { ...good, others: [{ kind: "file", status: "copied", path: "a" }] },
       {
         ...good,
         others: [
           {
             kind: "outside",
-            module: "A",
+            modules: ["A"],
             basePath: "a",
             headPath: "a",
             areas: [{ area: "body", side: "head", line: 1 }],
@@ -473,6 +492,60 @@ describe("API fixtures", () => {
     ]) {
       expect(() => decodeChanges(bad)).toThrow(DecodeError);
     }
+  });
+
+  it("the decl fixtures cover every value", () => {
+    const answers = [
+      "changes-decl",
+      "changes-decl-added",
+      "changes-decl-too-slow",
+    ].map((n) => decodeDeclAnswer(fixture(n)));
+    const ready = answers.flatMap((a) => (a.kind === "ready" ? [a] : []));
+    expect(ready.length).toBe(3);
+    const sides = ready.flatMap((a) => [a.base, a.head]);
+    expect(sides.some((s) => s === null)).toBe(true);
+    const lines = sides.flatMap((s) => (s ? s.lines : []));
+    expect(sorted(lines.map((l) => l.kind))).toEqual(sorted(declLineKinds));
+    expect(sorted(ready.map((a) => a.diff.kind))).toEqual(
+      sorted(declDiffKinds),
+    );
+    const missing = decodeDeclAnswer(fixture("changes-not-found"));
+    expect(missing).toEqual({
+      generation: 1,
+      kind: "not-found",
+      what: "entry",
+    });
+    const pending = decodeDeclAnswer(fixture("changes-pending"));
+    expect(pending.kind).toBe("pending");
+  });
+
+  it("changes decl: bad values are errors", () => {
+    const good = fixture("changes-decl") as Record<string, unknown>;
+    const base = good.base as Record<string, unknown>;
+    for (const bad of [
+      { ...good, kind: "done" },
+      { ...good, ignoreWhitespace: "no" },
+      { ...good, diff: { kind: "not-text" } },
+      { ...good, diff: { kind: "lines", runs: [["same", 1]] } },
+      {
+        ...good,
+        base: { ...base, lines: [{ kind: "code", line: 0, text: "" }] },
+      },
+      { ...good, base: { ...base, lines: [{ kind: "elided", count: 0 }] } },
+      { ...good, base: { ...base, lines: [{ kind: "gap", count: 1 }] } },
+      { generation: 1, kind: "not-found", what: "decl" },
+    ]) {
+      expect(() => decodeDeclAnswer(bad)).toThrow(DecodeError);
+    }
+  });
+
+  it("changes decl URL: params encoded, line and ws only when given", () => {
+    expect(changesDeclUrl("head", "p:lib:A", "val:f", null, false)).toBe(
+      "/api/changes/decl?side=head&module=p%3Alib%3AA&decl=val%3Af",
+    );
+    expect(changesDeclUrl("base", "A", "val:+&", 12, true)).toBe(
+      "/api/changes/decl?side=base&module=A&decl=val%3A%2B%26&line=12&ws=ignore",
+    );
   });
 
   it("changes URL", () => {

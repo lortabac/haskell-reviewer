@@ -40,7 +40,8 @@ import Data.Time.Clock (UTCTime)
 import HaskellReviewer.Core.DeclSimilarity (RenameThreshold)
 import HaskellReviewer.Core.LineDiff (LineDiff (..), Whitespace (..))
 import HaskellReviewer.Core.ModuleModel (ParsedModule (..))
-import HaskellReviewer.Core.Modules (ModuleId)
+import HaskellReviewer.Core.Modules (ModuleId, ModuleIndex (..))
+import HaskellReviewer.Core.RelPath (RelPath)
 import HaskellReviewer.Core.Renames qualified as Renames
 import HaskellReviewer.Core.SemanticDiff
   ( Change (..),
@@ -62,6 +63,15 @@ import HaskellReviewer.Core.SemanticDiff
     matchModules,
     touchedModules,
     warmUpSemanticDiff,
+  )
+import HaskellReviewer.Core.SemanticDiff.Components
+  ( MergedEntry (..),
+    MergedNotice (..),
+    forceMerged,
+    mergeComponents,
+    mergeNotices,
+    mergeOthers,
+    moveEntries,
   )
 import HaskellReviewer.Core.SemanticDiff.DeclDiff (warmUpDeclDiff)
 import HaskellReviewer.Core.SemanticDiff.HeadMarks
@@ -102,7 +112,9 @@ import HaskellReviewer.Session.Changes
     WatchSide (..),
     awaitWatched,
     buildPairs,
+    declTargets,
     finishChanges,
+    forceDecls,
     slotSide,
   )
 import HaskellReviewer.Session.Index (slotView, withRequest)
@@ -128,10 +140,16 @@ indexing (Note [Listing after the URL] in "HaskellReviewer.App.Run"):
    - the core, stage by stage ('matchModules', 'linkMatched',
      'otherChanges' in "HaskellReviewer.Core.SemanticDiff"), each
      forced, so the log can say where the time went;
+   - a file in several components: its entries and other changes
+     merged (Note [Components] in
+     "HaskellReviewer.Core.SemanticDiff.Components");
    - the heads: code and marks (Note [Changes view] in
      "HaskellReviewer.Server.Wire.Changes"). A module side's lines are
      cut once;
-   - encode and force the body.
+   - the decls for api/changes/decl: each entry's sides by module and
+     id, with the module side's text (the slot's, shared);
+   - encode and force the body and the decls (the merge too: in the
+     encode stage).
 3. Fill the slot, then log and trace (after: a slow trace file can't
    hold up requests).
 
@@ -275,24 +293,33 @@ computeChanges clock job = do
   let others = otherChanges (touchedModules list) pairs job.fileChanges
   (_, otherStage) <- timed clock (evaluate (forceOthers others))
   let sources = moduleSources pairs
+      known = (\s -> s.modules.ids) <$> job.sides
+      merged = mergeComponents known list.entries
+      mergedNotices = mergeNotices (modulePaths pairs) list.notices
+      mergedOthers = mergeOthers others
+      moved = concat [moveEntries m | MergedModuleMove m <- mergedNotices]
+      decls = declTargets (fmap (.text) <$> sources) (merged <> moved)
       view =
         ChangesView
           { modules = (.modules) <$> job.sides,
-            entries = map (entryView sources) list.entries,
-            notices = list.notices,
-            others = others
+            entries = map (entryView sources) merged,
+            notices = mergedNotices,
+            others = mergedOthers
           }
       body = encodeChanges job.sides.head.generation view
-  (_, encodeStage) <- timed clock (evaluate (LBS.length body))
-  ready <- evaluate ChangesReady {body = body}
+  (_, encodeStage) <- timed clock $ do
+    _ <- evaluate (forceMerged merged mergedNotices mergedOthers)
+    _ <- evaluate (forceDecls decls)
+    evaluate (LBS.length body)
+  ready <- evaluate ChangesReady {body = body, decls = decls}
   pure
     Computed
       { ready = ready,
         counts =
           Counts
-            { entries = length list.entries,
-              notices = length list.notices,
-              others = length others
+            { entries = length merged,
+              notices = length mergedNotices,
+              others = length mergedOthers
             },
         stages =
           Stages
@@ -347,9 +374,11 @@ budgetedDiff clock spent texts = do
         DiffDone d -> TextDiffed d.runs
         DiffTimedOut -> TextDiffTooSlow
 
--- | A parsed module side's lines and tokens, for the heads.
+-- | A parsed module side's text, lines and tokens, for the heads and
+-- the decls.
 data SideText = SideText
-  { lines :: SourceLines,
+  { text :: Text,
+    lines :: SourceLines,
     tokens :: Tokens
   }
 
@@ -371,14 +400,31 @@ moduleSources pairs = Pair {base = texts baseSide, head = texts headSide}
       BothSides o -> Just o.sides.head
     sideText s = case s.content of
       SideParsed ps ->
-        Just SideText {lines = sourceLines ps.text, tokens = ps.parsed.tokens}
+        Just
+          SideText
+            { text = ps.text,
+              lines = sourceLines ps.text,
+              tokens = ps.parsed.tokens
+            }
       SideNotParsed -> Nothing
+
+-- | Each module's path on each side, for merging notices.
+modulePaths :: [ModulePair] -> ModuleId -> Pair (Maybe RelPath)
+modulePaths pairs = \m -> Map.findWithDefault none m table
+  where
+    none = Pair {base = Nothing, head = Nothing}
+    table = Map.fromList [(p.module_, paths p.sides) | p <- pairs]
+    paths = \case
+      BaseOnly s -> Pair {base = Just s.path, head = Nothing}
+      HeadOnly s -> Pair {base = Nothing, head = Just s.path}
+      BothSides o -> Just . (.path) <$> o.sides
 
 -- | An entry and its heads. See Note [Changes view] in
 -- "HaskellReviewer.Server.Wire.Changes".
-entryView :: Pair (Map ModuleId SideText) -> Entry -> EntryView
-entryView sources e = EntryView {entry = e, heads = heads}
+entryView :: Pair (Map ModuleId SideText) -> MergedEntry -> EntryView
+entryView sources m = EntryView {entry = e, also = m.also, heads = heads}
   where
+    e = m.entry
     plain r src = headCode <$> source r src <*> pure []
     heads = case e of
       Added r -> Pair {base = Nothing, head = plain r sources.head}

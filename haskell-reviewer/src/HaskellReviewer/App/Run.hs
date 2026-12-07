@@ -153,7 +153,7 @@ import HaskellReviewer.Effects.Clock
     systemClock,
   )
 import HaskellReviewer.Effects.Config qualified as Config
-import HaskellReviewer.Effects.DiffLimit (diffTimeLimit, guardedLineDiff)
+import HaskellReviewer.Effects.DiffLimit (diffTimeLimit, guardedDeclDiff, guardedLineDiff)
 import HaskellReviewer.Effects.FileSystem
   ( ListError (..),
     ReadError (..),
@@ -821,7 +821,8 @@ serveSides deps logger opts root config langs listers tracer shutdown t0 w0 = do
                   Just
                     DiffRoutes
                       { current = diffCurrent live,
-                        lineDiff = guardedLineDiff diffTimeLimit
+                        lineDiff = guardedLineDiff diffTimeLimit,
+                        declDiff = guardedDeclDiff diffTimeLimit
                       }
               routes =
                 Routes

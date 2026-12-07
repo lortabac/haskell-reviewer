@@ -677,7 +677,15 @@ methods are the class's. Top-level splices
 have no name: see Other changes.
 
 **Matching**. Declarations are matched across sides by *(module, id)*, the
-id as in URLs (§4.1); instances by their instance key (below). A key seen
+id as in URLs (§4.1); instances by their instance key (below). A file in
+several components (a test-suite that lists a library's module) is one
+module per component: its entries come once, listing every module, and
+so do its notices and other changes (D-387). Renames there count once,
+so instances follow them. A declaration moved out of (or into) such a
+file is one moved entry listing every module of that side, when those
+modules are still there on the other side; a component that no longer
+lists the file (or newly lists it) shows its declarations as removed
+(or added). A key seen
 twice in one module side pairs by order. When such a key gives an entry,
 the view shows a notice ("n instances share a key; paired in order"); a
 shared key whose instances are all untouched gives none. Instances that
@@ -2297,7 +2305,19 @@ a framework would cost more than it saves.
   the changed tokens marked, for the main side and both sides of a
   signature change), the notices and the other changes. Same 405, mode
   404 and pairing 500s as `api/diff`; 500 "cannot compute changes" if
-  there is no answer. Every module of
+  there is no answer.
+  `GET api/changes/decl?side=head|base&module=<ref>&decl=<id>[&line=<n>][&ws=ignore]`
+  (CBOR, D-387) gives one entry's diff: for each side its path and the
+  whole lines of its extent parts, with the count of lines left out
+  between parts that don't touch (null for a side the entry doesn't
+  have), and the runs, or too slow (2 s). No highlight: the client has
+  the tokens from `api/source`. The module and id name the entry on
+  that side, as in `api/changes`; `line` picks among entries that
+  share a key (the first line of that side's extent), else the first.
+  Same 405, mode 404, pairing 500s, pending and 500 as `api/changes`;
+  bad params a plain 400; no such entry a 404 `{generation, kind:
+  "not-found", what: "entry"}`; a crash 500 "cannot diff declaration".
+  Every module of
   `api/modules/<side>` has `change` and `settingsChanged` (null and
   false in browse mode). Every response
   carries its snapshot generation id, and the client caches by

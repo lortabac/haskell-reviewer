@@ -8,6 +8,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
@@ -18,13 +19,19 @@ import HaskellReviewer.Core.DeclSimilarity
   )
 import HaskellReviewer.Core.Decls (Extent (..), Part (..))
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
+import HaskellReviewer.Core.Modules (ModuleId (..))
 import HaskellReviewer.Core.Names (renderDeclId)
 import HaskellReviewer.Core.Parser
   ( ParseSettings (..),
     defaultParseSettings,
     parseSource,
   )
-import HaskellReviewer.Core.RelPath (RelPath)
+import HaskellReviewer.Core.Project
+  ( ComponentName (..),
+    ModuleName (..),
+    PackageName (..),
+  )
+import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.SemanticDiff
   ( Area (..),
     AreaChange (..),
@@ -61,6 +68,7 @@ import HaskellReviewer.Core.SemanticDiff
     matchModules,
     warmUpSemanticDiff,
   )
+import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..), mergeComponents)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Span (..))
 import HaskellReviewer.Effects.Parser (parseGuarded)
@@ -130,7 +138,11 @@ tests =
       testProperty "a value renamed: moved or renamed only" propRenameValue,
       testProperty "a declaration moved: moved or renamed only" propMoveDecl,
       testProperty "a whole module moved: one notice" propMoveModule,
-      testProperty "a type renamed: its instances follow" propRenameType
+      testProperty "a type renamed: its instances follow" propRenameType,
+      testCase "a file in two components: its rename counts once" copiesFollow,
+      testCase "the same rename in two files: left out" twoFilesRename,
+      testCase "copies with another extent: left out" otherExtentRename,
+      testCase "uneven copies across modules: one pair, the rest removed" unevenCopies
     ]
 
 -- * Helpers
@@ -676,3 +688,92 @@ propRenameType = property $ do
     renameAll m = do
       rename <- Gen.bool
       pure (if rename then m {decls = map renameType m.decls} else m)
+
+-- * A file in several components (D-387)
+
+-- | Modules of package p: component, module name, file, base and head
+-- text.
+copiesDiff :: [(ComponentName, Text, Text, Maybe Text, Maybe Text)] -> Changes
+copiesDiff ms = diffPairs defaultRenameThreshold (map one ms)
+  where
+    one (c, n, file, b, h) =
+      ModulePair
+        (ComponentModule (PackageName "p") c (ModuleName n))
+        (fromMaybe (error "no side") (pairSides (side file <$> b) (side file <$> h)))
+    side file t =
+      let p = fromMaybe (error "bad path") (relPathFromSegments [file])
+       in sideText p defaultParseSettings t (parseSource defaultParseSettings t)
+
+-- | A module with a type and its written instance.
+typeModule :: Text -> Text -> Text
+typeModule m t =
+  Text.unlines
+    [ "module " <> m <> " where",
+      "",
+      "data " <> t <> " = " <> t <> " Int Int Bool",
+      "",
+      "instance Eq " <> t <> " where",
+      "  " <> t <> " a _ _ == " <> t <> " b _ _ = a == b"
+    ]
+
+-- | Module A with this type.
+fooA :: Text -> Text
+fooA = typeModule "A"
+
+-- | The ids of the entries that follow a rename, with their base
+-- modules.
+following :: Changes -> [(Text, ModuleId)]
+following c =
+  [ (renderDeclId e.head.id, e.base.module_)
+  | Changed e <- c.entries,
+    FollowsRenames _ <- [e.link]
+  ]
+
+copiesFollow :: Assertion
+copiesFollow = do
+  let c =
+        copiesDiff
+          [ (Lib, "A", "A.hs", Just (fooA "Foo"), Just (fooA "Bar")),
+            (Test "t", "A", "A.hs", Just (fooA "Foo"), Just (fooA "Bar"))
+          ]
+  map fst (following c) @?= ["inst:Eq:Bar", "inst:Eq:Bar"]
+
+twoFilesRename :: Assertion
+twoFilesRename = do
+  let c =
+        copiesDiff
+          [ (Lib, "X", "X.hs", Just (typeModule "X" "Foo"), Just (typeModule "X" "Bar")),
+            (Lib, "Y", "Y.hs", Just (typeModule "Y" "Foo"), Just (typeModule "Y" "Bar"))
+          ]
+  following c @?= []
+  sort [i | ("removed", i) <- summary c] @?= ["inst:Eq:Foo", "inst:Eq:Foo"]
+
+otherExtentRename :: Assertion
+otherExtentRename = do
+  let shifted t = "\n" <> fooA t
+      c =
+        copiesDiff
+          [ (Lib, "A", "A.hs", Just (fooA "Foo"), Just (fooA "Bar")),
+            (Test "t", "A", "A.hs", Just (shifted "Foo"), Just (shifted "Bar"))
+          ]
+  following c @?= []
+
+unevenCopies :: Assertion
+unevenCopies = do
+  let libP = ComponentModule (PackageName "p") Lib (ModuleName "P")
+      testP = ComponentModule (PackageName "p") (Test "t") (ModuleName "P")
+      libQ = ComponentModule (PackageName "p") Lib (ModuleName "Q")
+      c =
+        copiesDiff
+          [ (Lib, "P", "P.hs", Just (typeModule "P" "Qux"), Nothing),
+            (Test "t", "P", "P.hs", Just (typeModule "P" "Qux"), Nothing),
+            (Lib, "Q", "Q.hs", Nothing, Just (typeModule "Q" "Quux"))
+          ]
+      removed = [(renderDeclId r.id, r.module_) | Removed r <- c.entries]
+  following c @?= [("inst:Eq:Quux", libP)]
+  sort removed @?= [("inst:Eq:Qux", testP), ("type:Qux", testP)]
+  -- test:t:P is gone on head: the removed copies stay.
+  let merged k = mergeComponents k c.entries
+      known = Pair {base = Set.fromList [libP, testP], head = Set.fromList [libQ]}
+  [(renderDeclId r.id, r.module_) | m <- merged known, Removed r <- [m.entry]]
+    @?= removed

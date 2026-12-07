@@ -1107,7 +1107,7 @@ diffTests =
               rawHttp server.port (requestBytes "POST" (goodHost server) path origin)
             post.status @?= 405
             (_, err) <- stopServer server sigTERM
-            let line l = "changes: 18 entries, 0 notices, 5 other in " `isPrefixOf` l
+            let line l = "changes: 10 entries, 0 notices, 4 other in " `isPrefixOf` l
             assertBool err (length (filter line (lines err)) == 1),
         testCase "BASE...HEAD: base is the merge base" $ do
           t <- get

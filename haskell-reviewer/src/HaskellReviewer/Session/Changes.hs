@@ -13,6 +13,10 @@ module HaskellReviewer.Session.Changes
     WatchSide (..),
     ChangesProblem (..),
     ChangesReady (..),
+    DeclKey (..),
+    RenderedId (..),
+    DeclTarget (..),
+    DeclSide (..),
     ChangesNow (..),
     Waiting (..),
 
@@ -26,6 +30,10 @@ module HaskellReviewer.Session.Changes
     -- * Building the input
     slotSide,
     buildPairs,
+
+    -- * Decls for api/changes/decl
+    declTargets,
+    forceDecls,
   )
 where
 
@@ -40,20 +48,28 @@ import Control.Concurrent.STM
   )
 import Control.Monad (forM_)
 import Data.ByteString.Lazy qualified as LBS
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Merge.Strict qualified as Merge
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as Text
+import HaskellReviewer.Core.Decls (Extent (..))
 import HaskellReviewer.Core.Modules (ModuleId)
+import HaskellReviewer.Core.Names (renderDeclId)
+import HaskellReviewer.Core.RelPath (RelPath)
 import HaskellReviewer.Core.SemanticDiff
-  ( ModulePair (..),
+  ( DeclRef (..),
+    ModulePair (..),
     ModuleSide (..),
     OnBoth (..),
     PairSides (..),
     ParsedSide (..),
     SideContent (..),
     TextDiff (..),
+    entryRefs,
   )
+import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Session.Index
   ( Index,
@@ -83,8 +99,8 @@ is not done, and waits again once all are done, for the job's answer.
 A watched module always gets done: the workers fill it, or it fails
 when they stop.
 
-Q-RTS-BLACKHOLE: request threads read the slot. The Watch and the
-body are forced before they go in.
+Q-RTS-BLACKHOLE: request threads read the slot. The Watch, the body
+and the decls are forced before they go in.
 -}
 
 -- | Where a generation's Changes answer goes. See Note [Changes slot].
@@ -115,8 +131,37 @@ data ChangesProblem
     ChangesCrashed Text
   deriving (Eq, Show)
 
--- | The answer: the encoded body of api/changes.
-newtype ChangesReady = ChangesReady {body :: LBS.ByteString}
+-- | The answer: the encoded body of api/changes, and what
+-- api/changes/decl needs.
+data ChangesReady = ChangesReady
+  { body :: LBS.ByteString,
+    -- | Each side's entries by module and id. More than one for a key
+    -- several units share, in the list's order.
+    decls :: Pair (Map DeclKey (NonEmpty DeclTarget))
+  }
+
+-- | A declaration on one side: its module and id.
+data DeclKey = DeclKey
+  { module_ :: ModuleId,
+    id :: RenderedId
+  }
+  deriving (Eq, Ord, Show)
+
+-- | A declaration id as rendered ('renderDeclId'), as the client sends
+-- it.
+newtype RenderedId = RenderedId Text
+  deriving (Eq, Ord, Show)
+
+-- | One entry: what its diff needs on each side.
+newtype DeclTarget = DeclTarget {sides :: Pair (Maybe DeclSide)}
+
+-- | One side of an entry.
+data DeclSide = DeclSide
+  { path :: RelPath,
+    extent :: Extent,
+    -- | The whole file's text, the one in the slot.
+    text :: Text
+  }
 
 -- | What a request sees.
 data ChangesNow
@@ -212,6 +257,53 @@ buildPairs diff sides = mapM pairOf (Map.toAscList plans)
     linesOf p = case (p.base.content, p.head.content) of
       (SideParsed b, SideParsed h) -> diff Pair {base = b.text, head = h.text}
       _ -> pure TextNotDiffed
+
+-- * Decls for api/changes/decl
+
+-- | Each side's entries by module and id, for api/changes/decl: the
+-- list's entries, then the module moves' entries. A merged entry is
+-- there under each of its modules. The texts are each module side's,
+-- parsed (entries only come from parsed ones).
+declTargets ::
+  Pair (Map ModuleId Text) ->
+  [MergedEntry] ->
+  Pair (Map DeclKey (NonEmpty DeclTarget))
+declTargets texts entries =
+  Pair {base = keyed (.base) (.base), head = keyed (.head) (.head)}
+  where
+    found = [(entryRefs m.entry, m.also) | m <- entries]
+    keyed pickRef pickAlso =
+      Map.fromListWith
+        (\new old -> old <> new)
+        [ (DeclKey {module_ = m, id = RenderedId (renderDeclId r.id)}, target refs :| [])
+        | (refs, also) <- found,
+          Just r <- [pickRef refs],
+          m <- r.module_ : pickAlso also
+        ]
+    target refs =
+      DeclTarget
+        { sides =
+            Pair
+              { base = sideOf texts.base refs.base,
+                head = sideOf texts.head refs.head
+              }
+        }
+    sideOf t r = do
+      ref <- r
+      text <- Map.lookup ref.module_ t
+      pure DeclSide {path = ref.path, extent = ref.extent, text = text}
+
+-- | Force the decls (Q-RTS-BLACKHOLE). The texts are the slots' and
+-- strict: forced to WHNF only.
+forceDecls :: Pair (Map DeclKey (NonEmpty DeclTarget)) -> ()
+forceDecls p = one p.base `seq` one p.head
+  where
+    one = Map.foldrWithKey (\k ts r -> key k `seq` foldr target r ts) ()
+    key k = let RenderedId i = k.id in k.module_ `seq` Text.length i `seq` ()
+    target t r = side t.sides.base `seq` side t.sides.head `seq` r
+    side = \case
+      Nothing -> ()
+      Just s -> s.path `seq` s.text `seq` foldr (\x r -> x `seq` r) () s.extent.parts
 
 -- * Internal
 

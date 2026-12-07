@@ -9,6 +9,10 @@ module HaskellReviewer.Server.Diff
 
     -- * Warm-up
     warmUpDiff,
+
+    -- * Shared with the Changes routes
+    whitespaceParam,
+    badRequest,
   )
 where
 
@@ -60,10 +64,12 @@ import HaskellReviewer.Core.Renames
     ModifiedFile (..),
     RenamedFile (..),
   )
+import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclLine)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Similarity (Score (..))
 import HaskellReviewer.Effects.DiffLimit
-  ( GuardedDiff (..),
+  ( GuardedDeclDiff,
+    GuardedDiff (..),
     diffTimeLimit,
     guardedLineDiff,
   )
@@ -161,7 +167,10 @@ data DiffRoutes = DiffRoutes
     -- "HaskellReviewer.Session.Live").
     current :: IO DiffLive,
     -- | Production: 'guardedLineDiff' 'diffTimeLimit'.
-    lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff
+    lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff,
+    -- | api\/changes\/decl's diff. Production: 'guardedDeclDiff'
+    -- 'diffTimeLimit'.
+    declDiff :: Whitespace -> Pair [DeclLine] -> IO GuardedDeclDiff
   }
 
 -- | See Note [Diff route]. 'Nothing': browse mode.

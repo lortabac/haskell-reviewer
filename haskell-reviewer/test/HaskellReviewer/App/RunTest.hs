@@ -1828,6 +1828,24 @@ changesTests =
           forM_ changesSpans $ \n -> assertBool (show names) (n `elem` names)
           j <- either (assertFailure . show) pure (cborToJson r.body)
           pure (j <> "\n"),
+      goldenVsString "api/changes/decl: a signature change and a move" declGolden $
+        runChanges "HEAD~1..HEAD" id $ \fake app -> do
+          waitLines fake "changes: " 1
+          let decl q = do
+                r <- getSideQuery app ["changes", "decl"] q
+                let cborType = Just "application/cbor"
+                (r.status, lookup "Content-Type" r.headers) @?= (200, cborType)
+                either (assertFailure . show) pure (cborToJson r.body)
+          f <- decl "?side=head&module=p:lib:A&decl=val:f"
+          m <- decl "?side=base&module=p:lib:A&decl=val:m"
+          -- A merged entry: the test-suite's module finds it too.
+          t <- decl "?side=head&module=p:test:t:A&decl=val:f"
+          t @?= f
+          pure (f <> "\n" <> m <> "\n"),
+      goldenVsString "a file in two components: each change once" sharedGolden $
+        changesOf "changes-shared",
+      goldenVsString "a component drops a shared file: removed there" dropGolden $
+        changesOf "changes-drop",
       testCase "the compute throws: one line, then 500" $ do
         let boom d = d {computeChanges = \_ _ -> ioError (userError "boom")}
         runChanges "HEAD~1..HEAD" boom $ \fake app -> do
@@ -1892,6 +1910,17 @@ changesTests =
     ]
   where
     golden = "../fixtures/repos/changes.api.json"
+    declGolden = "../fixtures/repos/changes-decl.api.json"
+    sharedGolden = "../fixtures/repos/changes-shared.api.json"
+    dropGolden = "../fixtures/repos/changes-drop.api.json"
+    -- api/changes on this fixture repo, as JSON.
+    changesOf name =
+      runChangesOf name "HEAD~1..HEAD" id $ \_ fake app -> do
+        waitLines fake "changes: " 1
+        r <- getSidePath app ["changes"]
+        r.status @?= 200
+        j <- either (assertFailure . show) pure (cborToJson r.body)
+        pure (j <> "\n")
     changesSpans =
       [ "changes-wait",
         "changes",
@@ -1923,9 +1952,18 @@ runChanges diff tweak act = runChangesAt diff tweak (\_ -> act)
 -- | Like 'runChanges', with the repo's path.
 runChangesAt ::
   String -> (Deps -> Deps) -> (FilePath -> Fake -> Application -> IO a) -> IO a
-runChangesAt diff tweak act = withCanonicalTemp $ \tmp -> do
+runChangesAt = runChangesOf "changes"
+
+-- | Like 'runChangesAt', on this fixture repo.
+runChangesOf ::
+  String ->
+  String ->
+  (Deps -> Deps) ->
+  (FilePath -> Fake -> Application -> IO a) ->
+  IO a
+runChangesOf name diff tweak act = withCanonicalTemp $ \tmp -> do
   let repo = tmp </> "repo"
-  fixtureRepo "changes" [repo]
+  fixtureRepo name [repo]
   Dir.createDirectory (tmp </> "home")
   setup <- gitSetup (tmp </> "home") gitProbeTimeLimit
   let change _ d =
@@ -2090,6 +2128,13 @@ getSide app what side = getSidePath app [what, side]
 getSidePath :: Application -> [Text] -> IO ApiResult
 getSidePath app path =
   callApp app "GET" "127.0.0.1:4321" (tokenText fakeToken : "api" : path)
+
+-- | GET api/<path...> with this raw query string (with its @?@).
+getSideQuery :: Application -> [Text] -> BS.ByteString -> IO ApiResult
+getSideQuery app path query =
+  callAppBody app "GET" [] NoBody query host (tokenText fakeToken : "api" : path)
+  where
+    host = "127.0.0.1:4321"
 
 inBody :: BS.ByteString -> ApiResult -> Bool
 inBody needle r = needle `BS.isInfixOf` LBS.toStrict r.body

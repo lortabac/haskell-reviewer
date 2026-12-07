@@ -1,20 +1,30 @@
--- | The Changes view: GET api\/changes (D-386). See Note [Changes view].
+-- | The Changes view: GET api\/changes (D-386) and api\/changes\/decl
+-- (D-387). See Note [Changes view] and Note [Declaration answer].
 module HaskellReviewer.Server.Wire.Changes
   ( -- * Types
     ChangesView (..),
     EntryView (..),
+    DeclView (..),
+    SideLines (..),
+    DeclRuns (..),
 
     -- * Bodies
     encodeChanges,
     encodeChangesPending,
+    encodeDeclAnswer,
+    encodeChangesNotFound,
 
     -- * Warm-up
     coveringChanges,
+    coveringDecls,
     warmUpChangesWire,
   )
 where
 
 import Control.Exception (evaluate)
+import Data.Aeson ((.=))
+import Data.Aeson qualified as Aeson
+import Data.Aeson.Encoding qualified as Encoding
 import Data.ByteString.Lazy qualified as LBS
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -23,6 +33,7 @@ import Data.Text (Text)
 import HaskellReviewer.Core.Code (CodeClass (..), CodeToken (..))
 import HaskellReviewer.Core.DeclSimilarity (SimToken (..), scoreValue, similarity)
 import HaskellReviewer.Core.Decls (Extent (..), Part (..), PartRole (..), mkExtent)
+import HaskellReviewer.Core.LineDiff (Op (..), Run (..), Whitespace (..))
 import HaskellReviewer.Core.Modules (ModuleId (..), ModuleIndex (..), moduleRef)
 import HaskellReviewer.Core.Names
   ( DeclId (..),
@@ -57,8 +68,6 @@ import HaskellReviewer.Core.SemanticDiff
     ModuleMove (..),
     ModuleOther (..),
     NotParsedOn (..),
-    Notice (..),
-    Other (..),
     OtherFound (..),
     SettingsGroup (..),
     SettingsOwner (..),
@@ -69,6 +78,18 @@ import HaskellReviewer.Core.SemanticDiff
     UnitKind (..),
     isMoved,
     isRenamed,
+  )
+import HaskellReviewer.Core.SemanticDiff.Components
+  ( MergedKey (..),
+    MergedModuleOther (..),
+    MergedMove (..),
+    MergedNotice (..),
+    MergedOther (..),
+  )
+import HaskellReviewer.Core.SemanticDiff.DeclDiff
+  ( CodeLineAt (..),
+    DeclLine (..),
+    ElidedLines (..),
   )
 import HaskellReviewer.Core.SemanticDiff.HeadMarks (HeadCode (..))
 import HaskellReviewer.Core.Sides (Pair (..))
@@ -105,16 +126,17 @@ in the core's order (Note [Semantic diff] in
 docsAlso only with signature or body. moved and renamed: the two refs
 are in other modules, or have other ids. link is null for added and
 removed. A score is 0 to 100, rounded down. A name is
-{"module":<module ref>,"id":"type:T"}. A ref:
+{"module":<module ref>,"id":"type:T"}: one module, the first copy's
+for a file in several components (the entry's refs list them all). A ref:
 
 > {"modules":["Data.Foo"],"path":"src/Data/Foo.hs","id":"val:f",
 >  "kind":"type"|"class"|"method"|"faminst"|"instance"|"patsyn"|"value",
 >  "lines":[3,7],"code":<code>|null,"marks":[0,4]}
 
-modules: module refs (D-44), from that side's module tree; a list for
-a file in several components, but always one item until T05b merges
-components. lines: the first and last line of
-the extent, docs included. code: the head, as on the module page but
+modules: module refs (D-44), from that side's module tree; more than
+one for a file in several components (Note [Components] in
+"HaskellReviewer.Core.SemanticDiff.Components"). lines: the first and
+last line of the extent, docs included. code: the head, as on the module page but
 with no links ([class, text], "sp" a space), for the entry's main side
 (head, base for removed), and for both sides of a signature change;
 else null. A value with no signature has the empty list. marks: the
@@ -124,30 +146,66 @@ change. Entries of a module move have no code.
 
 A notice:
 
-> {"kind":"shared-keys","module":<module ref>,"id":"inst:Show:T",
+> {"kind":"shared-keys","modules":[<module ref>],"id":"inst:Show:T",
 >  "base":2,"head":2}
 > {"kind":"renames-skipped","unitKind":"value","base":1200,"head":1300}
-> {"kind":"module-moved","base":<module ref>,"head":<module ref>,
+> {"kind":"module-moved","base":[<module ref>],"head":[<module ref>],
 >  "entries":[<entry>]}
+
+The module lists of a module move are each side's modules; its
+entries' refs list them too.
 
 Another change (Note [Other changes] in
 "HaskellReviewer.Core.SemanticDiff.Other"):
 
-> {"kind":"not-parsed","module":<ref>,"on":"base"|"head"|"both",
+> {"kind":"not-parsed","modules":[<ref>],"on":"base"|"head"|"both",
 >  "basePath":p|null,"headPath":p|null}
-> {"kind":"outside","module":<ref>,"basePath":p,"headPath":p,
+> {"kind":"outside","modules":[<ref>],"basePath":p,"headPath":p,
 >  "areas":[{"area":"file-pragmas"|"header"|"export-list"|"imports"
 >           |"splice"|"other"|"no-token","side":"base"|"head","line":4}]}
-> {"kind":"too-slow","module":<ref>,"basePath":p,"headPath":p}
+> {"kind":"too-slow","modules":[<ref>],"basePath":p,"headPath":p}
 > {"kind":"settings","package":"p"|null,"component":"lib"|null,
 >  "count":3}
 > {"kind":"file","status":"added"|"removed"|"modified"|"renamed",
 >  "path":p,"oldPath":p|null}
 
 A module ref in a notice or another change comes from head's module
-tree if the module is on head, else base's. A settings line with null
-package and component is for loose modules. A file path is the head
-path (base for removed); oldPath only for renamed.
+tree if the module is on head, else base's; modules as in a ref. A
+settings line with null package and component is for loose modules. A
+file path is the head path (base for removed); oldPath only for
+renamed.
+-}
+
+{- Note [Declaration answer]
+
+GET api/changes/decl (Note [Changes route] in
+"HaskellReviewer.Server.Changes"), as CBOR. Pending: as api/changes.
+Then:
+
+> {"generation":1,"kind":"ready","ignoreWhitespace":false,
+>  "base":<side>|null,"head":<side>|null,"diff":<diff>}
+
+A side is null when the entry has none (added: base). Else:
+
+> {"path":"src/A.hs",
+>  "lines":[{"kind":"code","line":5,"text":"f :: Int"},
+>           {"kind":"elided","count":2}]}
+
+the lines of the extent, as in Note [Declaration diff] in
+"HaskellReviewer.Core.SemanticDiff.DeclDiff" ([] in the rare case
+that cutting them passed the time limit: then the diff is too-slow).
+The diff:
+
+> {"kind":"lines","runs":[["equal",1],["delete",1],["insert",2]]}
+> {"kind":"too-slow"}
+
+Runs as in api/diff, over these lines: each item counts as one, an
+elided one too. A missing side is no lines. No highlight: the client
+has the tokens from api/source.
+
+No such entry (or module): a 404 with JSON
+
+> {"generation":1,"kind":"not-found","what":"entry"}
 -}
 
 -- | What the ready answer says, besides the generation.
@@ -155,15 +213,37 @@ data ChangesView = ChangesView
   { -- | Each side's modules, for the module refs.
     modules :: Pair ModuleIndex,
     entries :: [EntryView],
-    notices :: [Notice],
-    others :: [Other]
+    notices :: [MergedNotice],
+    others :: [MergedOther]
   }
 
--- | An entry and its heads, by side. See Note [Changes view].
+-- | An entry, its other modules and its heads, by side. See Note
+-- [Changes view].
 data EntryView = EntryView
   { entry :: Entry,
+    -- | As in 'HaskellReviewer.Core.SemanticDiff.Components.MergedEntry'.
+    also :: Pair [ModuleId],
     heads :: Pair (Maybe HeadCode)
   }
+
+-- | What api\/changes\/decl says, besides the generation. See Note
+-- [Declaration answer].
+data DeclView = DeclView
+  { whitespace :: Whitespace,
+    sides :: Pair (Maybe SideLines),
+    diff :: DeclRuns
+  }
+
+-- | One side of a declaration.
+data SideLines = SideLines
+  { path :: RelPath,
+    lines :: [DeclLine]
+  }
+
+-- | The diff, or why there is none.
+data DeclRuns
+  = DeclRuns [Run]
+  | DeclTooSlow
 
 -- | See Note [Changes view].
 encodeChanges :: Generation -> ChangesView -> LBS.ByteString
@@ -186,6 +266,42 @@ encodeChangesPending (Generation g) w =
       ("total", Cbor.int w.total)
     ]
 
+-- | See Note [Declaration answer].
+encodeDeclAnswer :: Generation -> DeclView -> LBS.ByteString
+encodeDeclAnswer (Generation g) v =
+  Cbor.cborBody . Cbor.obj $
+    [ ("generation", Cbor.word64 g),
+      ("kind", Cbor.text "ready"),
+      ("ignoreWhitespace", Cbor.bool (v.whitespace == IgnoreWhitespace)),
+      ("base", Cbor.nullable side v.sides.base),
+      ("head", Cbor.nullable side v.sides.head),
+      ("diff", diff v.diff)
+    ]
+  where
+    side s = Cbor.obj [("path", path s.path), ("lines", Cbor.list line s.lines)]
+    line = \case
+      CodeLine c ->
+        Cbor.obj
+          [kind "code", ("line", Cbor.int (lineNo c.line)), ("text", Cbor.text c.text)]
+      Elided (ElidedLines n) -> Cbor.obj [kind "elided", ("count", Cbor.int n)]
+    diff = \case
+      DeclRuns rs -> Cbor.obj [kind "lines", ("runs", Cbor.list run rs)]
+      DeclTooSlow -> Cbor.obj [kind "too-slow"]
+    run r = Cbor.list id [Cbor.text (opName r.op), Cbor.int r.count]
+    opName = \case
+      Equal -> "equal"
+      Delete -> "delete"
+      Insert -> "insert"
+
+-- | The 404 of api\/changes\/decl, as JSON:
+-- @{"generation":1,"kind":"not-found","what":"entry"}@.
+encodeChangesNotFound :: Generation -> LBS.ByteString
+encodeChangesNotFound (Generation g) =
+  Encoding.encodingToLazyByteString . Aeson.pairs $
+    ("generation" .= g)
+      <> ("kind" .= ("not-found" :: Text))
+      <> ("what" .= ("entry" :: Text))
+
 -- * Warm-up
 
 -- | Every value of the answer: each change, link, kind, notice and
@@ -195,8 +311,17 @@ coveringChanges =
   ChangesView
     { modules = Pair {base = resolveWarmUpIndex, head = resolveWarmUpIndex},
       entries =
-        [ EntryView {entry = Added (declRef modA TypeUnit typeT), heads = onHead},
-          EntryView {entry = Removed (declRef modA ClassUnit classC), heads = onBase},
+        [ EntryView
+            { entry = Added (declRef modA TypeUnit typeT),
+              also = noAlso,
+              heads = onHead
+            },
+          -- A file in two components.
+          EntryView
+            { entry = Removed (declRef modA ClassUnit classC),
+              also = Pair {base = [modB], head = []},
+              heads = onBase
+            },
           changed (Compared (SignatureChanged DocsChangedToo)) ByKey sameId withMarks,
           changed (Compared (SignatureChanged DocsSame)) ByKey sameId bothNoMarks,
           changed (Compared (BodyChanged DocsChangedToo)) ByKey sameId onHead,
@@ -207,40 +332,54 @@ coveringChanges =
           changed MovedOrRenamedOnly (FollowsRenames (renamePair :| [])) instances onHead
         ],
       notices =
-        [ SharedKeys SharedKey {module_ = modA, id = instId, count = counts 2 3},
-          RenamesSkipped SkippedKind {kind = ValueUnit, count = counts 1200 1300},
-          ModuleMoved ModuleMove {base = modA, head = modB, entries = movedEntry :| []}
+        -- Shared files: other modules.
+        [ MergedSharedKeys
+            MergedKey
+              { key = SharedKey {module_ = modA, id = instId, count = counts 2 3},
+                also = [modB]
+              },
+          MergedSkipped SkippedKind {kind = ValueUnit, count = counts 1200 1300},
+          MergedModuleMove
+            MergedMove
+              { move = ModuleMove {base = modA, head = modB, entries = movedEntry :| []},
+                also = Pair {base = [modB], head = [modA]}
+              }
         ],
       others =
-        [ InModule ModuleOther {module_ = modA, found = OnlyBase pathA},
-          InModule ModuleOther {module_ = modB, found = OnlyHead pathB},
-          both (NotParsed NotParsedOnBase),
-          both (NotParsed NotParsedOnHead),
-          both (NotParsed NotParsedOnBoth),
-          both (OutsideUnits allAreas),
-          both OtherTooSlow,
-          SettingsOnly
-            SettingsGroup
-              { owner = InComponent libW,
-                count = 3
-              },
-          SettingsOnly SettingsGroup {owner = LooseModules, count = 1},
-          FileOther (Renames.Added pathB),
-          FileOther (Renames.Removed pathA),
-          FileOther (Renames.Modified modifiedA),
-          FileOther
-            ( Renames.Renamed
-                Renames.RenamedFile
-                  { from = pathA,
-                    to = pathB,
-                    score = Similarity.maxScore,
-                    step = Renames.ExactStep,
-                    exec = Renames.SameExec
-                  }
-            )
-        ]
+        plainOthers
+          <> [ MergedInModule
+                 MergedModuleOther {other = bothOther OtherTooSlow, also = [modB]}
+             ]
     }
   where
+    plainOthers =
+      [ inModule ModuleOther {module_ = modA, found = OnlyBase pathA},
+        inModule ModuleOther {module_ = modB, found = OnlyHead pathB},
+        both (NotParsed NotParsedOnBase),
+        both (NotParsed NotParsedOnHead),
+        both (NotParsed NotParsedOnBoth),
+        both (OutsideUnits allAreas),
+        both OtherTooSlow,
+        MergedSettings
+          SettingsGroup
+            { owner = InComponent libW,
+              count = 3
+            },
+        MergedSettings SettingsGroup {owner = LooseModules, count = 1},
+        MergedFile (Renames.Added pathB),
+        MergedFile (Renames.Removed pathA),
+        MergedFile (Renames.Modified modifiedA),
+        MergedFile
+          ( Renames.Renamed
+              Renames.RenamedFile
+                { from = pathA,
+                  to = pathB,
+                  score = Similarity.maxScore,
+                  step = Renames.ExactStep,
+                  exec = Renames.SameExec
+                }
+          )
+      ]
     -- Modules of the warm-up index: refs in their short form.
     modA = ComponentModule (PackageName "w") Lib (ModuleName "Defs")
     modB = LooseModule pathB
@@ -294,7 +433,8 @@ coveringChanges =
         }
     changed c l p hs =
       let e = ChangedEntry {base = p.base, head = p.head, change = c, link = l}
-       in EntryView {entry = Changed e, heads = hs}
+       in EntryView {entry = Changed e, also = noAlso, heads = hs}
+    noAlso = Pair {base = [], head = []}
     movedEntry =
       ChangedEntry
         { base = declRef modA FamInstUnit (Named DType "F"),
@@ -302,12 +442,13 @@ coveringChanges =
           change = MovedOrRenamedOnly,
           link = ByKey
         }
-    both f =
-      InModule
-        ModuleOther
-          { module_ = modA,
-            found = Both BothOther {paths = Pair {base = pathA, head = pathB}, found = f}
-          }
+    both = inModule . bothOther
+    bothOther f =
+      ModuleOther
+        { module_ = modA,
+          found = Both BothOther {paths = Pair {base = pathA, head = pathB}, found = f}
+        }
+    inModule o = MergedInModule MergedModuleOther {other = o, also = []}
     allAreas = areaAt FilePragmas 1 :| zipWith areaAt [HeaderArea ..] [2 ..]
     areaAt a n =
       AreaChange {area = a, first = if even n then OnHead (Line n) else OnBase (Line n)}
@@ -322,11 +463,31 @@ coveringChanges =
     -- A value with no signature.
     noSig = Pair {base = Nothing, head = Just HeadCode {code = [], marks = []}}
 
--- | Encode 'coveringChanges' and a pending answer, on one thread,
--- before request threads do (Q-RTS-BLACKHOLE).
+-- | Declaration answers with every value: each kind of line and diff,
+-- a missing side, both whitespace modes. For the warm-up.
+coveringDecls :: [DeclView]
+coveringDecls =
+  [ DeclView {whitespace = ws, sides = sides, diff = d}
+  | ws <- [KeepWhitespace, IgnoreWhitespace],
+    sides <- [both, Pair {base = Nothing, head = Just one}],
+    d <- [DeclRuns [Run Equal 1, Run Delete 1, Run Insert 2], DeclTooSlow]
+  ]
+  where
+    both = Pair {base = Just one, head = Just one}
+    one = SideLines {path = p, lines = [code 1 "f :: A", elided, code 4 "f = 1"]}
+    elided = Elided (ElidedLines 2)
+    code n t = CodeLine CodeLineAt {line = Line n, text = t}
+    p = case relPathFromSegments ["src", "A.hs"] of
+      Just x -> x
+      Nothing -> error "coveringDecls: bad path"
+
+-- | Encode 'coveringChanges', 'coveringDecls', a pending answer and the
+-- 404, on one thread, before request threads do (Q-RTS-BLACKHOLE).
 warmUpChangesWire :: IO ()
 warmUpChangesWire = do
   _ <- evaluate (LBS.length (encodeChanges (Generation 1) coveringChanges))
+  mapM_ (evaluate . LBS.length . encodeDeclAnswer (Generation 1)) coveringDecls
+  _ <- evaluate (LBS.length (encodeChangesNotFound (Generation 1)))
   let w = Waiting {ready = 1, total = 2}
   _ <- evaluate (LBS.length (encodeChangesPending (Generation 1) w))
   pure ()
@@ -335,11 +496,12 @@ warmUpChangesWire = do
 
 entry :: Pair ModuleIndex -> EntryView -> Cbor.Encoding
 entry idx v = case v.entry of
-  Added r ->
-    oneSided "added" Pair {base = Nothing, head = Just (ref idx.head r v.heads.head)}
-  Removed r ->
-    oneSided "removed" Pair {base = Just (ref idx.base r v.heads.base), head = Nothing}
-  Changed c -> changedEntry idx v.heads c
+  Added r -> oneSided "added" Pair {base = Nothing, head = Just (onHead r)}
+  Removed r -> oneSided "removed" Pair {base = Just (onBase r), head = Nothing}
+  Changed c -> changedEntry idx v.also v.heads c
+  where
+    onHead r = ref idx.head v.also.head r v.heads.head
+    onBase r = ref idx.base v.also.base r v.heads.base
 
 -- | An added or removed entry: no flags, no link, the ref on its side.
 oneSided :: Text -> Pair (Maybe Cbor.Encoding) -> Cbor.Encoding
@@ -354,17 +516,22 @@ oneSided change refs =
       ("head", Cbor.nullable id refs.head)
     ]
 
--- | A changed entry, with these heads.
-changedEntry :: Pair ModuleIndex -> Pair (Maybe HeadCode) -> ChangedEntry -> Cbor.Encoding
-changedEntry idx heads c =
+-- | A changed entry, with these other modules and heads.
+changedEntry ::
+  Pair ModuleIndex ->
+  Pair [ModuleId] ->
+  Pair (Maybe HeadCode) ->
+  ChangedEntry ->
+  Cbor.Encoding
+changedEntry idx also heads c =
   Cbor.obj
     [ ("change", Cbor.text name),
       ("docsAlso", Cbor.bool (docs == DocsChangedToo)),
       ("moved", Cbor.bool (isMoved c)),
       ("renamed", Cbor.bool (isRenamed c)),
       ("link", link idx c.link),
-      ("base", ref idx.base c.base heads.base),
-      ("head", ref idx.head c.head heads.head)
+      ("base", ref idx.base also.base c.base heads.base),
+      ("head", ref idx.head also.head c.head heads.head)
     ]
   where
     (name, docs) = case c.change of
@@ -396,11 +563,11 @@ link idx = \case
           ("id", Cbor.text (renderDeclId r.id))
         ]
 
--- | A ref, with its head if it has one.
-ref :: ModuleIndex -> DeclRef -> Maybe HeadCode -> Cbor.Encoding
-ref idx r h =
+-- | A ref, with its other modules and its head if it has one.
+ref :: ModuleIndex -> [ModuleId] -> DeclRef -> Maybe HeadCode -> Cbor.Encoding
+ref idx also r h =
   Cbor.obj
-    [ ("modules", Cbor.list Cbor.text [moduleRef idx r.module_]),
+    [ ("modules", Cbor.list (Cbor.text . moduleRef idx) (r.module_ : also)),
       ("path", path r.path),
       ("id", Cbor.text (renderDeclId r.id)),
       ("kind", Cbor.text (kindName r.kind)),
@@ -424,50 +591,44 @@ kindName = \case
   PatSynUnit -> "patsyn"
   ValueUnit -> "value"
 
-notice :: Pair ModuleIndex -> Notice -> Cbor.Encoding
+notice :: Pair ModuleIndex -> MergedNotice -> Cbor.Encoding
 notice idx = \case
-  SharedKeys k ->
-    Cbor.obj
-      [ kind "shared-keys",
-        ("module", Cbor.text (eitherRef idx k.module_)),
-        ("id", Cbor.text (renderDeclId k.id)),
-        ("base", Cbor.int k.count.base),
-        ("head", Cbor.int k.count.head)
-      ]
-  RenamesSkipped k ->
+  MergedSharedKeys m ->
+    let k = m.key
+     in Cbor.obj
+          [ kind "shared-keys",
+            ("modules", Cbor.list (Cbor.text . eitherRef idx) (k.module_ : m.also)),
+            ("id", Cbor.text (renderDeclId k.id)),
+            ("base", Cbor.int k.count.base),
+            ("head", Cbor.int k.count.head)
+          ]
+  MergedSkipped k ->
     Cbor.obj
       [ kind "renames-skipped",
         ("unitKind", Cbor.text (kindName k.kind)),
         ("base", Cbor.int k.count.base),
         ("head", Cbor.int k.count.head)
       ]
-  ModuleMoved m ->
-    Cbor.obj
-      [ kind "module-moved",
-        ("base", Cbor.text (moduleRef idx.base m.base)),
-        ("head", Cbor.text (moduleRef idx.head m.head)),
-        ( "entries",
-          Cbor.list
-            (changedEntry idx Pair {base = Nothing, head = Nothing})
-            (NonEmpty.toList m.entries)
-        )
-      ]
+  MergedModuleMove mm ->
+    let m = mm.move
+     in Cbor.obj
+          [ kind "module-moved",
+            ("base", Cbor.list (Cbor.text . moduleRef idx.base) (m.base : mm.also.base)),
+            ("head", Cbor.list (Cbor.text . moduleRef idx.head) (m.head : mm.also.head)),
+            ( "entries",
+              Cbor.list
+                (changedEntry idx mm.also noHeads)
+                (NonEmpty.toList m.entries)
+            )
+          ]
+  where
+    -- Entries of a module move have no heads.
+    noHeads = Pair {base = Nothing, head = Nothing}
 
-other :: Pair ModuleIndex -> Other -> Cbor.Encoding
+other :: Pair ModuleIndex -> MergedOther -> Cbor.Encoding
 other idx = \case
-  InModule m -> case m.found of
-    OnlyBase p -> notParsed m "base" (Just p) Nothing
-    OnlyHead p -> notParsed m "head" Nothing (Just p)
-    Both b -> case b.found of
-      NotParsed on ->
-        notParsed m (onName on) (Just b.paths.base) (Just b.paths.head)
-      OutsideUnits as ->
-        Cbor.obj $
-          kind "outside"
-            : inModule m b
-              <> [("areas", Cbor.list area (NonEmpty.toList as))]
-      OtherTooSlow -> Cbor.obj (kind "too-slow" : inModule m b)
-  SettingsOnly g ->
+  MergedInModule merged -> inModuleOther idx merged
+  MergedSettings g ->
     let (package, component) = case g.owner of
           InComponent c ->
             (Just (packageText c.package), Just (Project.renderComponentName c.component))
@@ -478,7 +639,7 @@ other idx = \case
             ("component", Cbor.nullable Cbor.text component),
             ("count", Cbor.int g.count)
           ]
-  FileOther c ->
+  MergedFile c ->
     let (status, old) = case c of
           Renames.Added _ -> ("added", Nothing)
           Renames.Removed _ -> ("removed", Nothing)
@@ -491,17 +652,36 @@ other idx = \case
             ("oldPath", Cbor.nullable path old)
           ]
   where
-    moduleField m = ("module", Cbor.text (eitherRef idx m.module_))
-    notParsed m on b h =
+    packageText (PackageName p) = p
+
+-- | An Other change in a module.
+inModuleOther :: Pair ModuleIndex -> MergedModuleOther -> Cbor.Encoding
+inModuleOther idx merged = case m.found of
+  OnlyBase p -> notParsed "base" (Just p) Nothing
+  OnlyHead p -> notParsed "head" Nothing (Just p)
+  Both b -> case b.found of
+    NotParsed on ->
+      notParsed (onName on) (Just b.paths.base) (Just b.paths.head)
+    OutsideUnits as ->
+      Cbor.obj $
+        kind "outside"
+          : inModule b
+            <> [("areas", Cbor.list area (NonEmpty.toList as))]
+    OtherTooSlow -> Cbor.obj (kind "too-slow" : inModule b)
+  where
+    m = merged.other
+    moduleField =
+      ("modules", Cbor.list (Cbor.text . eitherRef idx) (m.module_ : merged.also))
+    notParsed on b h =
       Cbor.obj
         [ kind "not-parsed",
-          moduleField m,
+          moduleField,
           ("on", Cbor.text on),
           ("basePath", Cbor.nullable path b),
           ("headPath", Cbor.nullable path h)
         ]
-    inModule m b =
-      [ moduleField m,
+    inModule b =
+      [ moduleField,
         ("basePath", path b.paths.base),
         ("headPath", path b.paths.head)
       ]
@@ -519,7 +699,6 @@ other idx = \case
         (side, l) = case a.first of
           OnHead x -> ("head", x)
           OnBase x -> ("base", x)
-    packageText (PackageName p) = p
 
 areaName :: Area -> Text
 areaName = \case

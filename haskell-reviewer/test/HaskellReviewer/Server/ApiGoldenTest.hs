@@ -9,6 +9,7 @@ import ApiSupport
     DiffFile (..),
     RequestBody (..),
     TestApi (..),
+    declsApi,
     diffReady,
     diffRouteApi,
     fixtureApi,
@@ -22,6 +23,7 @@ import ApiSupport
     projectApi,
     refsApi,
     refsGatedOn,
+    sampleDecls,
     searchApi,
     sendApi,
     sourceApi,
@@ -84,7 +86,7 @@ import HaskellReviewer.Core.Revspec
 import HaskellReviewer.Core.Sides (Pair (..), Side (..), Sides (..))
 import HaskellReviewer.Core.Similarity (Score (..), maxScore)
 import HaskellReviewer.Core.Xdg (XdgProblem (..))
-import HaskellReviewer.Effects.DiffLimit (GuardedDiff (..))
+import HaskellReviewer.Effects.DiffLimit (GuardedDeclDiff (..), GuardedDiff (..))
 import HaskellReviewer.Effects.FileSystem (ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), newLogger)
 import HaskellReviewer.Server.CborJson (cborToJson, renderCborJsonError)
@@ -206,6 +208,20 @@ cases =
     cbor "changes-pending" $
       pure (encodeChangesPending (Generation 1) Waiting {ready = 12, total = 40}),
     cbor "changes" (pure (encodeChanges (Generation 1) coveringChanges)),
+    -- One entry's diff (api/changes/decl): both sides with elided
+    -- lines, added, too slow; no such entry.
+    cbor "changes-decl" (okDecl declsFixture "?side=head&module=A&decl=val:f"),
+    cbor "changes-decl-added" (okDecl declsFixture "?side=head&module=B&decl=val:g"),
+    cbor "changes-decl-too-slow" $
+      okDecl
+        declsFixture {declDiff = \_ ls -> pure (DeclDiffTimedOut (Just ls))}
+        "?side=base&module=A&decl=val:f",
+    json "changes-not-found" $ do
+      let q = "?side=head&module=A&decl=val:x"
+      r <- getApiQuery declsFixture ["api", "changes", "decl"] q
+      r.status @?= 404
+      lookup "Content-Type" r.headers @?= Just "application/json"
+      pure (r.body <> "\n"),
     -- One per reason a module is text only, a parsed one and one after
     -- CPP.
     cbor "module-parsed" (okCbor projectApi (modulePath "Foo")),
@@ -501,6 +517,18 @@ diffFixtureApi =
     link p t =
       file p EntrySymlink (Right (Link LinkInfo {target = t, resolved = Nothing}))
     tooLarge = TooLarge TooLargeInfo {size = FileSize 2_000_000, limit = textLimit}
+
+-- | 'declsApi' with 'sampleDecls'.
+declsFixture :: TestApi
+declsFixture = declsApi sampleDecls
+
+-- | GET api/changes/decl with this query: a 200 with CBOR.
+okDecl :: TestApi -> ByteString -> IO LBS.ByteString
+okDecl api query = do
+  r <- getApiQuery api ["api", "changes", "decl"] query
+  r.status @?= 200
+  lookup "Content-Type" r.headers @?= Just "application/cbor"
+  pure r.body
 
 -- | GET api/diff/<path…> with this query: a 200 with CBOR.
 okDiff :: TestApi -> Text -> ByteString -> IO LBS.ByteString

@@ -15,6 +15,7 @@ module HaskellReviewer.Core.SemanticDiff
     -- * Output
     Changes (..),
     Entry (..),
+    entryRefs,
     ChangedEntry (..),
     Link (..),
     isMoved,
@@ -258,6 +259,13 @@ data Link
     FollowsRenames (NonEmpty (Pair DeclRef))
   deriving (Eq, Show)
 
+-- | An entry's ref on each side: one for added and removed.
+entryRefs :: Entry -> Pair (Maybe DeclRef)
+entryRefs = \case
+  Added r -> Pair {base = Nothing, head = Just r}
+  Removed r -> Pair {base = Just r, head = Nothing}
+  Changed c -> Pair {base = Just c.base, head = Just c.head}
+
 -- | Now in another module.
 isMoved :: ChangedEntry -> Bool
 isMoved e = e.base.module_ /= e.head.module_
@@ -470,7 +478,9 @@ sorted by their entry key, so the input order doesn't matter. Then:
      Left out: an old name renamed more than once, a new name reached
      from two old ones (keys have no module, so both are ambiguous),
      and an operator renamed to a plain name or back (keys print them
-     in other places);
+     in other places). A file in several components renames once per
+     module: such copies (same names, same path, id, kind and extent
+     on each side, other modules) count as one rename, the first;
    - a removed instance or family instance whose key names an old name
      (the class, the family or in the head) gets a new key, the names
      replaced ('renameKeyNames', Note [Renamed keys]);
@@ -480,7 +490,8 @@ sorted by their entry key, so the input order doesn't matter. Then:
      by one on the new key, with both counts, when the group holds
      every unit it counts;
    - left over: a new key removed once and added once over the whole
-     diff pairs too (the type moved and was renamed);
+     diff pairs too (the type moved and was renamed). Copies of a file
+     in several components count once and pair in order;
    - one to one, in pool order;
    - compared with each old name (base) and its new name (head) as one
      placeholder, as in step 2, the via type too. Names match by
@@ -797,10 +808,15 @@ data Rename = Rename
 renames :: [Linked] -> Renames
 renames links = Map.filter (\r -> Map.lookup r.new newCount == Just 1) once
   where
-    once = Map.mapMaybe one (Map.fromListWith (<>) found)
+    once = Map.mapMaybe one (Map.fromListWith (flip (<>)) found)
+    -- Copies (a file in several components) count once: the first.
     one = \case
-      [r] -> Just r
+      r : rs | all (sameRename r) rs -> Just r
       _ -> Nothing
+    sameRename a b =
+      a.new == b.new
+        && copies a.refs.base b.refs.base
+        && copies a.refs.head b.refs.head
     newCount = Map.fromListWith (+) [(r.new, 1 :: Int) | r <- Map.elems once]
     found =
       [ (old, [Rename {old = old, new = new, refs = Pair {base = e.base, head = e.head}}])
@@ -935,15 +951,29 @@ sameModule fs ps =
     followedKey f = (f.unit.ref.module_, kindRank f.unit.ref.kind, f.key)
     heads = inOrder (\p -> (p.ref.module_, kindRank p.ref.kind, p.ref.id)) ps
 
--- | Across modules: a new key removed once and added once.
+-- | Across modules: a new key removed once and added once. Copies (a
+-- file in several components) count once: they pair in order, one to
+-- one.
 acrossModules :: [Followed] -> [Pooled] -> [(Followed, Pooled)]
 acrossModules fs ps =
   [ (f, h)
-  | (k, [f]) <- Map.toList (inOrder (\f -> (kindRank f.unit.ref.kind, f.key)) fs),
-    Just [h] <- [Map.lookup k heads]
+  | (k, f1 : fr) <- Map.toList (inOrder (\f -> (kindRank f.unit.ref.kind, f.key)) fs),
+    Just (h1 : hr) <- [Map.lookup k heads],
+    all (copies f1.unit.ref . (.unit.ref)) fr,
+    all (copies h1.ref . (.ref)) hr,
+    (f, h) <- zip (f1 : fr) (h1 : hr)
   ]
   where
     heads = inOrder (\p -> (kindRank p.ref.kind, p.ref.id)) ps
+
+-- | The same unit of a file in another module (another component).
+copies :: DeclRef -> DeclRef -> Bool
+copies a b =
+  a.module_ /= b.module_
+    && a.path == b.path
+    && a.id == b.id
+    && a.kind == b.kind
+    && a.extent == b.extent
 
 -- | Group by a key, each group in list order.
 inOrder :: (Ord k) => (a -> k) -> [a] -> Map k [a]

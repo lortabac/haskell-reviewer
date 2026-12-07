@@ -1,14 +1,16 @@
 #!/bin/sh
 # The Changes view (D-386): one commit with each kind of change, for
 # api/changes. Diff HEAD~1..HEAD. Package p: a library of A, B, C (D on
-# head) and a test-suite that has A too, so A is in two components.
+# head) and a test-suite that has A too, so A is in two components: its
+# entries are merged, each listing both modules (D-387).
 #
 #   A.f        signature changed (Int -> Integer)
 #   A.g        body changed
 #   A.h        docs changed
 #   A.k        formatting only
-#   A.m        moved to B, same text (A is in two components, so by
-#              the similarity pass: D-386)
+#   A.m        moved to B, same text (A is in two components, so it
+#              is removed twice: the similarity pass pairs the
+#              library's copy, the test-suite's joins it, D-387)
 #   A.oldName  renamed to newName, same body
 #   A.T        deriving Show -> (Show, Eq): an Eq instance added
 #   A          export list changed
