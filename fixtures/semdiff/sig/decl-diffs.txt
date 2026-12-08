@@ -2,5 +2,7 @@
 - 2 . | f :: Int -> Int
 + . 2 | f :: Integer -> Integer
 = 3 3 | f x = x + 1
+line marks base 2: 6-9 Int 13-16 Int
+line marks head 2: 6-13 Integer 17-24 Integer
 marks base: 2:6-2:9 Int 2:13-2:16 Int
 marks head: 2:6-2:13 Integer 2:17-2:24 Integer

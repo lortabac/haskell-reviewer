@@ -1,5 +1,6 @@
 == class:C A.hs
 - 2 . | class C a where
 + . 2 | class Eq a => C a where
+line marks head 2: 7-14 Eq a =>
 marks base:
 marks head: 2:7-2:9 Eq 2:10-2:11 a 2:12-2:14 =>

@@ -41,12 +41,14 @@ import HaskellReviewer.Core.SemanticDiff (DeclRef (..), Entry (..), UnitKind (..
 import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
+import HaskellReviewer.Core.Tokens (noTokens)
 import HaskellReviewer.Effects.DiffLimit (GuardedDeclDiff (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), newLogger)
 import HaskellReviewer.Server.Wire.Changes (coveringChanges, encodeChanges)
 import HaskellReviewer.Session.Changes
   ( ChangesProblem (..),
     ChangesReady (..),
+    FileSource (..),
     declTargets,
   )
 import HaskellReviewer.Session.Diff (DiffProblem (..))
@@ -233,7 +235,12 @@ declTests =
             texts =
               Pair
                 { base = Map.empty,
-                  head = Map.fromList [(LooseModule (pathOf "src/A.hs"), "k = 1\n")]
+                  head =
+                    Map.fromList
+                      [ ( LooseModule (pathOf "src/A.hs"),
+                          FileSource {text = "k = 1\n", tokens = noTokens}
+                        )
+                      ]
                 }
             two = declsApi (declTargets texts [merged])
         forM_ ["A", "B"] $ \m -> do
@@ -243,13 +250,13 @@ declTests =
           (m, str (field "path" (field "head" v)), lineKinds (field "head" v))
             @?= (m, "src/A.hs", ["code 1"]),
       testCase "too slow, lines not cut in time: no lines" $ do
-        let slow = api {declDiff = \_ _ -> pure (DeclDiffTimedOut Nothing)}
+        let slow = api {declDiff = \_ _ _ -> pure (DeclDiffTimedOut Nothing)}
         r <- getApiQuery slow declPath fQuery
         v <- cborValue r.body
         str (field "kind" (field "diff" v)) @?= "too-slow"
         (lineKinds (field "base" v), lineKinds (field "head" v)) @?= ([], []),
       testCase "too slow: the lines, no runs" $ do
-        let slow = api {declDiff = \_ ls -> pure (DeclDiffTimedOut (Just ls))}
+        let slow = api {declDiff = \_ _ ls -> pure (DeclDiffTimedOut (Just ls))}
         r <- getApiQuery slow declPath fQuery
         r.status @?= 200
         v <- cborValue r.body
@@ -259,7 +266,7 @@ declTests =
         logged <- newIORef []
         let boom =
               api
-                { declDiff = \_ _ -> throwIO (ErrorCall "boom"),
+                { declDiff = \_ _ _ -> throwIO (ErrorCall "boom"),
                   logger = newLogger LevelInfo (\l -> modifyIORef' logged (l :))
                 }
         r <- getApiQuery boom declPath fQuery

@@ -1,0 +1,106 @@
+// Other changes (SPEC §4.6, D-389): what no entry shows, one line
+// per item, in the answer's order. Each line links to the file diff;
+// an area links to its line. A settings line has no file: no link.
+import { A } from "@solidjs/router";
+import { For, type JSX, Match, Switch } from "solid-js";
+import type { OtherChange } from "../api/changes";
+import { diffHref } from "../diff/urls";
+import { ChangeSign } from "../ui/ChangeSign";
+import {
+  areaText,
+  changesTexts,
+  notParsedText,
+  renamedFromText,
+  settingsText,
+} from "./words";
+
+export function OtherChanges(props: { others: OtherChange[] }): JSX.Element {
+  return (
+    <details class="changes-others" open>
+      <summary>
+        <h2>
+          {changesTexts.others} ({props.others.length})
+        </h2>
+      </summary>
+      <ul class="change-other-list">
+        <For each={props.others}>{(o) => <OtherLine other={o} />}</For>
+      </ul>
+    </details>
+  );
+}
+
+function PathLink(props: { path: string }): JSX.Element {
+  return (
+    <A class="change-other-path" href={diffHref(props.path)}>
+      {props.path}
+    </A>
+  );
+}
+
+function OtherLine(props: { other: OtherChange }): JSX.Element {
+  // Narrowed views of the item, one per kind.
+  const of = <K extends OtherChange["kind"]>(k: K) => {
+    const o = props.other;
+    return o.kind === k ? (o as Extract<OtherChange, { kind: K }>) : undefined;
+  };
+  return (
+    <li class="change-other">
+      <Switch>
+        <Match when={of("not-parsed")}>
+          {(o) => (
+            <>
+              <PathLink path={o().headPath ?? o().basePath ?? ""} />:{" "}
+              {notParsedText(o().on)}
+            </>
+          )}
+        </Match>
+        <Match when={of("outside")}>
+          {(o) => (
+            <>
+              <PathLink path={o().headPath} />:{" "}
+              <For each={o().areas}>
+                {(a, i) => (
+                  <>
+                    {i() > 0 ? ", " : ""}
+                    <A
+                      href={diffHref(o().headPath, {
+                        at: { side: a.side, line: a.line },
+                      })}
+                    >
+                      {areaText(a.area, a.side, a.line)}
+                    </A>
+                  </>
+                )}
+              </For>
+            </>
+          )}
+        </Match>
+        <Match when={of("too-slow")}>
+          {(o) => (
+            <>
+              <PathLink path={o().headPath} />: {changesTexts.tooSlow}
+            </>
+          )}
+        </Match>
+        <Match when={of("settings")}>
+          {(o) => settingsText(o().package, o().component, o().count)}
+        </Match>
+        <Match when={of("file")}>
+          {(o) => (
+            <>
+              <ChangeSign
+                change={o().status}
+                word={
+                  o().oldPath === null
+                    ? undefined
+                    : renamedFromText(o().oldPath ?? "")
+                }
+              />{" "}
+              <PathLink path={o().path} />
+            </>
+          )}
+        </Match>
+      </Switch>
+    </li>
+  );
+}

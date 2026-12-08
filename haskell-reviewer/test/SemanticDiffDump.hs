@@ -7,6 +7,8 @@ import Control.Applicative ((<|>))
 import Data.Aeson (Series, pairs, (.=))
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, pair)
 import Data.ByteString.Lazy qualified as LBS
+import Data.Foldable (toList)
+import Data.IntMap.Strict qualified as IntMap
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Ratio (denominator, numerator)
 import Data.Text (Text)
@@ -60,16 +62,20 @@ import HaskellReviewer.Core.SemanticDiff
   )
 import HaskellReviewer.Core.SemanticDiff.DeclDiff
   ( CodeLineAt (..),
+    ColRange (..),
     DeclDiff (..),
     DeclLine (..),
     ElidedLines (..),
+    LineMarks,
     declDiff,
     declLines,
+    lineMarks,
   )
 import HaskellReviewer.Core.SemanticDiff.HeadMarks (HeadSource (..), headMarks)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.SourceText (sliceSpan, sourceLines)
-import HaskellReviewer.Core.Span (Line (..), renderSpan)
+import HaskellReviewer.Core.Span (Col (..), Line (..), renderSpan)
+import HaskellReviewer.Core.Tokens (noTokens)
 import Numeric (showFFloat)
 
 -- | The entries, then the notices, then the other changes (only if
@@ -289,28 +295,38 @@ areaText = \case
 -- * Declaration diffs
 
 -- | Per entry: a title, the diff rows (@op base-line head-line | text@),
--- and for a signature change the head marks of each side.
+-- the line marks of each side (@line marks base 2: 6-9 Int@), and for
+-- a signature change the head marks of each side.
 dumpDeclDiffs :: [ModulePair] -> Changes -> LBS.ByteString
 dumpDeclDiffs ps c =
   LBS.fromStrict (Text.Encoding.encodeUtf8 (Text.unlines (concatMap declEntry c.entries)))
   where
     declEntry = \case
-      Added r -> section r r [] (sideLines WhichHead r) []
-      Removed r -> section r r (sideLines WhichBase r) [] []
+      Added r ->
+        section r r [] (sideLines WhichHead r) noTokens (sideTokens WhichHead r) []
+      Removed r ->
+        section r r (sideLines WhichBase r) [] (sideTokens WhichBase r) noTokens []
       Changed e ->
         section
           e.base
           e.head
           (sideLines WhichBase e.base)
           (sideLines WhichHead e.head)
+          (sideTokens WhichBase e.base)
+          (sideTokens WhichHead e.head)
           ( case e.change of
               Compared (SignatureChanged _) -> marks e
               _ -> []
           )
-    section b h bl hl extra =
-      ("== " <> title b h)
-        : rowsOf (declDiff KeepWhitespace Pair {head = hl, base = bl})
-          <> extra
+    section b h bl hl bt ht extra =
+      let d = declDiff KeepWhitespace Pair {head = hl, base = bl}
+          lm = lineMarks Pair {head = ht, base = bt} d.lines d.runs
+       in ("== " <> title b h)
+            : rowsOf d
+              <> lineMarkRows "base" bl lm.base
+              <> lineMarkRows "head" hl lm.head
+              <> extra
+    sideTokens which r = (parsedOf which r).parsed.tokens
     title b h
       | b.path == h.path && b.id == h.id = renderDeclId b.id <> " " <> relPathText b.path
       | otherwise =
@@ -349,6 +365,22 @@ dumpDeclDiffs ps c =
        in [ shown "marks base:" WhichBase e.base m.base,
             shown "marks head:" WhichHead e.head m.head
           ]
+
+-- | A side's line marks, one row per marked line.
+lineMarkRows :: Text -> [DeclLine] -> LineMarks -> [Text]
+lineMarkRows side ls ms =
+  [ Text.unwords (["line marks", side, showT n <> ":"] <> map (shown l.text) (toList rs))
+  | (i, rs) <- IntMap.toList ms,
+    CodeLine l : _ <- [drop i ls],
+    let Line n = l.line
+  ]
+  where
+    showT = Text.pack . show
+    shown t r =
+      let Col a = r.start
+          Col b = r.end
+          piece = Text.take (fromIntegral (b - a)) (Text.drop (fromIntegral a - 1) t)
+       in showT a <> "-" <> showT b <> " " <> piece
 
 -- | A side, for the dump.
 data Which = WhichBase | WhichHead

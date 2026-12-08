@@ -15,17 +15,23 @@ where
 
 import Control.Exception (evaluate)
 import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.IntMap.Strict qualified as IntMap
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.LineDiff (LineDiff (..), Run (..), Whitespace, lineDiff)
 import HaskellReviewer.Core.SemanticDiff.DeclDiff
   ( CodeLineAt (..),
+    ColRange (..),
     DeclDiff (..),
     DeclLine (..),
     ElidedLines (..),
+    LineMarks,
     declDiff,
+    lineMarks,
   )
 import HaskellReviewer.Core.Sides (Pair (..))
+import HaskellReviewer.Core.Span (Col (..))
+import HaskellReviewer.Core.Tokens (Tokens)
 import HaskellReviewer.Effects.Clock (Microseconds (..), Nanoseconds (..))
 import System.Timeout (timeout)
 
@@ -47,8 +53,10 @@ with the same 2 s limit, and 20 s for all of them
 
 A declaration's diff (api/changes/decl, D-387) has the same 2 s limit:
 'guardedDeclDiff'. It first forces both sides' lines (the file is cut
-in lines there), then the diff. Past the limit it gives the lines if
-they were done, so the answer never cuts them outside the limit.
+in lines there), then the diff and its line marks (Note [Line marks]
+in "HaskellReviewer.Core.SemanticDiff.DeclDiff"). Past the limit it
+gives the lines if they were done, so the answer never cuts them
+outside the limit.
 -}
 
 -- | A line diff with a time limit.
@@ -79,24 +87,28 @@ guardedLineDiff (Microseconds limit) ws p =
 -- | A declaration's diff with a time limit. Both carry the lines,
 -- forced.
 data GuardedDeclDiff
-  = DeclDiffDone DeclDiff
+  = -- | The diff and each side's line marks.
+    DeclDiffDone DeclDiff (Pair LineMarks)
   | -- | The lines, if they were done in time.
     DeclDiffTimedOut (Maybe (Pair [DeclLine]))
 
--- | The lines, then 'declDiff', forced, within this time. Exceptions
--- go through. See Note [Diff time limit].
+-- | The lines, then 'declDiff' and 'lineMarks' (each side's lines
+-- with its file's tokens), forced, within this time. Exceptions go
+-- through. See Note [Diff time limit].
 guardedDeclDiff ::
-  Microseconds -> Whitespace -> Pair [DeclLine] -> IO GuardedDeclDiff
-guardedDeclDiff (Microseconds limit) ws p = do
+  Microseconds -> Whitespace -> Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff
+guardedDeclDiff (Microseconds limit) ws toks p = do
   cut <- newIORef Nothing
   let run = do
         _ <- evaluate (forceLines p.base + forceLines p.head)
         writeIORef cut (Just p)
         let d = declDiff ws p
         _ <- evaluate (foldl' (\n r -> n + r.count) 0 d.runs)
-        pure d
+        let m = lineMarks toks d.lines d.runs
+        _ <- evaluate (forceMarks m.base + forceMarks m.head)
+        pure (d, m)
   timeout limit run >>= \case
-    Just d -> pure (DeclDiffDone d)
+    Just (d, m) -> pure (DeclDiffDone d m)
     Nothing -> DeclDiffTimedOut <$> readIORef cut
 
 -- * Internal
@@ -108,6 +120,12 @@ forceLines = foldl' (\n l -> n + size l) 0
     size = \case
       CodeLine c -> Text.length c.text
       Elided (ElidedLines k) -> k
+
+-- | Forces a side's marks.
+forceMarks :: LineMarks -> Int
+forceMarks = IntMap.foldl' (foldl' (\n r -> n + col r.start + col r.end)) 0
+  where
+    col (Col c) = fromIntegral c
 
 -- | Forces the whole diff.
 forceLineDiff :: LineDiff -> Int

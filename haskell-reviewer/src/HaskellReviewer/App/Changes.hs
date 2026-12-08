@@ -108,6 +108,7 @@ import HaskellReviewer.Session.Changes
   ( ChangesProblem (..),
     ChangesReady (..),
     ChangesSlot,
+    FileSource (..),
     Watch (..),
     WatchSide (..),
     awaitWatched,
@@ -298,7 +299,7 @@ computeChanges clock job = do
       mergedNotices = mergeNotices (modulePaths pairs) list.notices
       mergedOthers = mergeOthers others
       moved = concat [moveEntries m | MergedModuleMove m <- mergedNotices]
-      decls = declTargets (fmap (.text) <$> sources) (merged <> moved)
+      decls = declTargets (fmap fileSource <$> sources) (merged <> moved)
       view =
         ChangesView
           { modules = (.modules) <$> job.sides,
@@ -381,6 +382,10 @@ data SideText = SideText
     lines :: SourceLines,
     tokens :: Tokens
   }
+
+-- | A module side's text and tokens, for api/changes/decl.
+fileSource :: SideText -> FileSource
+fileSource t = FileSource {text = t.text, tokens = t.tokens}
 
 -- | Each side's parsed modules. Lazy: a module's lines are cut once,
 -- only if an entry needs them.

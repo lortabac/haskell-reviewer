@@ -26,6 +26,7 @@ import Data.Aeson ((.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Encoding qualified as Encoding
 import Data.ByteString.Lazy qualified as LBS
+import Data.IntMap.Strict qualified as IntMap
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set qualified as Set
@@ -88,8 +89,10 @@ import HaskellReviewer.Core.SemanticDiff.Components
   )
 import HaskellReviewer.Core.SemanticDiff.DeclDiff
   ( CodeLineAt (..),
+    ColRange (..),
     DeclLine (..),
     ElidedLines (..),
+    LineMarks,
   )
 import HaskellReviewer.Core.SemanticDiff.HeadMarks (HeadCode (..))
 import HaskellReviewer.Core.Sides (Pair (..))
@@ -188,20 +191,24 @@ Then:
 A side is null when the entry has none (added: base). Else:
 
 > {"path":"src/A.hs",
->  "lines":[{"kind":"code","line":5,"text":"f :: Int"},
+>  "lines":[{"kind":"code","line":5,"text":"f :: Int","marks":[[6,9]]},
 >           {"kind":"elided","count":2}]}
 
 the lines of the extent, as in Note [Declaration diff] in
 "HaskellReviewer.Core.SemanticDiff.DeclDiff" ([] in the rare case
 that cutting them passed the time limit: then the diff is too-slow).
-The diff:
+A code line's marks: the column ranges of its tokens that differ from
+its paired line (Note [Line marks] there), [from, to], code points
+from 1, end exclusive, as api/source's runs. Often []: equal lines,
+lines with no pair, too slow. The diff:
 
 > {"kind":"lines","runs":[["equal",1],["delete",1],["insert",2]]}
 > {"kind":"too-slow"}
 
 Runs as in api/diff, over these lines: each item counts as one, an
 elided one too. A missing side is no lines. No highlight: the client
-has the tokens from api/source.
+has the tokens from api/source. Marks are here: they need the tokens
+of both sides.
 
 No such entry (or module): a 404 with JSON
 
@@ -237,7 +244,9 @@ data DeclView = DeclView
 -- | One side of a declaration.
 data SideLines = SideLines
   { path :: RelPath,
-    lines :: [DeclLine]
+    lines :: [DeclLine],
+    -- | By the index of the line in 'lines'.
+    marks :: LineMarks
   }
 
 -- | The diff, or why there is none.
@@ -278,12 +287,22 @@ encodeDeclAnswer (Generation g) v =
       ("diff", diff v.diff)
     ]
   where
-    side s = Cbor.obj [("path", path s.path), ("lines", Cbor.list line s.lines)]
-    line = \case
+    side s =
+      Cbor.obj
+        [ ("path", path s.path),
+          ("lines", Cbor.list id (zipWith (line s.marks) [0 ..] s.lines))
+        ]
+    line marks i = \case
       CodeLine c ->
         Cbor.obj
-          [kind "code", ("line", Cbor.int (lineNo c.line)), ("text", Cbor.text c.text)]
+          [ kind "code",
+            ("line", Cbor.int (lineNo c.line)),
+            ("text", Cbor.text c.text),
+            ("marks", Cbor.list mark (maybe [] NonEmpty.toList (IntMap.lookup i marks)))
+          ]
       Elided (ElidedLines n) -> Cbor.obj [kind "elided", ("count", Cbor.int n)]
+    mark r = Cbor.list Cbor.int [colNo r.start, colNo r.end]
+    colNo (Col c) = fromIntegral c
     diff = \case
       DeclRuns rs -> Cbor.obj [kind "lines", ("runs", Cbor.list run rs)]
       DeclTooSlow -> Cbor.obj [kind "too-slow"]
@@ -474,7 +493,12 @@ coveringDecls =
   ]
   where
     both = Pair {base = Just one, head = Just one}
-    one = SideLines {path = p, lines = [code 1 "f :: A", elided, code 4 "f = 1"]}
+    one =
+      SideLines
+        { path = p,
+          lines = [code 1 "f :: A", elided, code 4 "f = 1"],
+          marks = IntMap.fromList [(0, ColRange {start = Col 6, end = Col 7} :| [])]
+        }
     elided = Elided (ElidedLines 2)
     code n t = CodeLine CodeLineAt {line = Line n, text = t}
     p = case relPathFromSegments ["src", "A.hs"] of

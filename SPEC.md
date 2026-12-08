@@ -851,7 +851,8 @@ Layout:
 - Declarations are grouped by **primary class, then by module**, in this
   order: signature changes, added, removed, body changes, docs changes,
   moved or renamed only, formatting only. Moves and renames are shown as
-  flags inside these groups, and a filter can show flagged entries only.
+  flags inside these groups, and a filter can show movements only (moved
+  or renamed, D-389).
   Types and classes come before functions within each group. This puts
   API-level changes on top, in line with *types first*.
 - For signature changes, the old and new heads are shown one above the other
@@ -891,6 +892,44 @@ Layout:
   start of the first line don't count. A signature change can have no
   marks (only the instance form or strategy, or a WARNING or DEPRECATED
   pragma, changed).
+- Entry details (D-389). Under each entry an actions row: "Show diff"
+  / "Hide diff" (key `s` on the focused entry), "Source" (the source
+  view at the entry's first line, head's, base's for a removed one;
+  `Enter` on a focused entry does the same, D-11), and for an inferred
+  pair "Show as removed + added". The diff is a small table (base and
+  head line numbers, − or +, the code) in a box that scrolls sideways,
+  its caption the path (`base → head` when it moved), highlighted from
+  `api/source`, with intra-line marks: in a changed block the i-th
+  removed line pairs with the i-th added one, and the tokens that
+  differ (GHC tokens after CPP, by kind and text, Myers; comments too)
+  are marked. A line with no tokens (blank, left out by CPP) has no
+  marks, nor does its pair; nor a pair with more than half its tokens
+  changed on both lines, a line of more than 500 tokens, or an entry
+  with more than 20,000 tokens on its paired lines. An entry over 400
+  lines on a side (or 400 rows), too slow or with no lines: a link to
+  the file diff instead ("Too long to show here (n lines).", "Too
+  long to show here (n lines in the diff).", "Diff too slow.").
+  States: "Loading diff…", "Couldn't load the diff.", "Entry not
+  found. Reload to see the latest changes.".
+- "Show as removed + added" (only for inferred pairs): the entry
+  becomes a removed half (base) and an added half (head), in the
+  Removed and Added groups, each with a pill "was paired with <name>"
+  and a "Pair again" button. Entries that follow that rename split
+  too. Focus goes to the added half ("Shown as removed + added."), or
+  back to the pair ("Paired again."). Client only, not saved on the server.
+- A checkbox "Movements only" (`?only=movements`, tip "Keep only
+  entries that moved or were renamed, even when they also changed in
+  other ways"): entries flagged moved or renamed, those that follow a
+  rename and split halves; the module-moved and renames-skipped
+  notices stay. Summary "4 of 30 entries shown (movements only).",
+  none: "No movements."; a hash whose entry it hides: "Not shown:
+  Movements only is on.".
+- Open groups, entries with their diff shown, split pairs and the
+  focused entry (saved before leaving the page) are kept in
+  the history entry: Back to the page gets them back and focuses that
+  entry. A hash focuses its entry once (a
+  new answer after a reload doesn't), and only when focus is nowhere
+  or in the page.
 - **Affected (not modified)**: a final, collapsed section that lists
   untouched declarations which *directly use* a declaration classified as
   *signature changed* or *removed*. "Directly use" means one level of
@@ -937,7 +976,14 @@ Layout:
   non-module path) come from the file pairing, with their sign. Modules
   on one side only with no declaration but splices are listed as added
   or removed files too (so a pure rename of one shows as removed and
-  added).
+  added). The section (D-389): `<details>` "Other changes (n)", open,
+  after the groups, one line per item in the answer's order: the path
+  (head's, base's for a module only there) linking to its file diff,
+  then "Not parsed on head: see the file diff", "Diff too slow: see
+  the file diff", or each changed area as a link to the diff at its
+  line ("imports, line 7", "splice, base line 3"); a settings line
+  ("flags:lib: Settings changed: 1 module, no declaration changed")
+  has no link; a file: its sign (+ − ~ →) and path.
 
 **Navigation**: the view has no identifier links, so that it stays a
 summary. Hovering an identifier still shows its type or signature. Clicking
@@ -1079,10 +1125,10 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff) |
 | `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`; docs M4) |
 | `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
-| `Enter` | Open the focused item (in the source view: follow the link); native, no binding |
+| `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
-| `s` | Toggle the inline source of the focused declaration |
+| `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389) |
 | `f` | Find in file (source and diff views) |
 | `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `2` and `4` act on the focused entry: the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. Until the declaration landings (M4/T10), `3` and the Changes item go to the top of `/changes`, and on `/changes` `1`, `2` and `4` say there is nothing (D-388) |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
@@ -2339,8 +2385,11 @@ a framework would cost more than it saves.
   (CBOR, D-387) gives one entry's diff: for each side its path and the
   whole lines of its extent parts, with the count of lines left out
   between parts that don't touch (null for a side the entry doesn't
-  have), and the runs, or too slow (2 s). No highlight: the client has
-  the tokens from `api/source`. The module and id name the entry on
+  have), and the runs, or too slow (2 s). Each code line has its marks:
+  the column ranges of the tokens that differ from its paired line on
+  the other side (the i-th removed line of a changed block with the
+  i-th added one), computed with the diff, within the same 2 s (D-389).
+  No highlight: the client has the tokens from `api/source`. The module and id name the entry on
   that side, as in `api/changes`; `line` picks among entries that
   share a key (the first line of that side's extent), else the first.
   Same 405, mode 404, pairing 500s, pending and 500 as `api/changes`;

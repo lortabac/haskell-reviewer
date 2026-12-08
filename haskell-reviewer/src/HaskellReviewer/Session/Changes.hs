@@ -17,6 +17,7 @@ module HaskellReviewer.Session.Changes
     RenderedId (..),
     DeclTarget (..),
     DeclSide (..),
+    FileSource (..),
     ChangesNow (..),
     Waiting (..),
 
@@ -71,6 +72,7 @@ import HaskellReviewer.Core.SemanticDiff
   )
 import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
+import HaskellReviewer.Core.Tokens (Tokens)
 import HaskellReviewer.Session.Index
   ( Index,
     Indexed (..),
@@ -160,7 +162,15 @@ data DeclSide = DeclSide
   { path :: RelPath,
     extent :: Extent,
     -- | The whole file's text, the one in the slot.
-    text :: Text
+    text :: Text,
+    -- | The whole file's tokens, for the line marks.
+    tokens :: Tokens
+  }
+
+-- | A parsed module side's text and tokens.
+data FileSource = FileSource
+  { text :: Text,
+    tokens :: Tokens
   }
 
 -- | What a request sees.
@@ -262,10 +272,10 @@ buildPairs diff sides = mapM pairOf (Map.toAscList plans)
 
 -- | Each side's entries by module and id, for api/changes/decl: the
 -- list's entries, then the module moves' entries. A merged entry is
--- there under each of its modules. The texts are each module side's,
+-- there under each of its modules. The sources are each module side's,
 -- parsed (entries only come from parsed ones).
 declTargets ::
-  Pair (Map ModuleId Text) ->
+  Pair (Map ModuleId FileSource) ->
   [MergedEntry] ->
   Pair (Map DeclKey (NonEmpty DeclTarget))
 declTargets texts entries =
@@ -290,11 +300,17 @@ declTargets texts entries =
         }
     sideOf t r = do
       ref <- r
-      text <- Map.lookup ref.module_ t
-      pure DeclSide {path = ref.path, extent = ref.extent, text = text}
+      src <- Map.lookup ref.module_ t
+      pure
+        DeclSide
+          { path = ref.path,
+            extent = ref.extent,
+            text = src.text,
+            tokens = src.tokens
+          }
 
--- | Force the decls (Q-RTS-BLACKHOLE). The texts are the slots' and
--- strict: forced to WHNF only.
+-- | Force the decls (Q-RTS-BLACKHOLE). The texts and tokens are the
+-- slots' and strict: forced to WHNF only.
 forceDecls :: Pair (Map DeclKey (NonEmpty DeclTarget)) -> ()
 forceDecls p = one p.base `seq` one p.head
   where
@@ -303,7 +319,9 @@ forceDecls p = one p.base `seq` one p.head
     target t r = side t.sides.base `seq` side t.sides.head `seq` r
     side = \case
       Nothing -> ()
-      Just s -> s.path `seq` s.text `seq` foldr (\x r -> x `seq` r) () s.extent.parts
+      Just s ->
+        s.path `seq` s.text `seq` s.tokens `seq` forceParts s.extent.parts
+    forceParts = foldr (\x r -> x `seq` r) ()
 
 -- * Internal
 

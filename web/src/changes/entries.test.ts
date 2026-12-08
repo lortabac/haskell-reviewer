@@ -3,20 +3,26 @@ import { type ChangeEntry, type DeclRef, decodeChanges } from "../api/changes";
 import type { ModuleOrder } from "../modules/order";
 import { changesFixture } from "../../test/changes";
 import {
+  canSplit,
   entryFlags,
   entryHash,
+  entryKey,
+  isMovement,
+  movementsOnly,
+  splitEntries,
   entryOwnHash,
   entryLocation,
   entryTitle,
   groupEntries,
   hasNoMarks,
   idName,
+  mainRef,
   markSet,
   moduleRank,
   openByCount,
   parseEntryHash,
 } from "./entries";
-import { noMarksNote, pendingText, summaryText } from "./words";
+import { filteredText, noMarksNote, pendingText, summaryText } from "./words";
 
 function ready() {
   const c = decodeChanges(changesFixture("semantic"));
@@ -277,5 +283,118 @@ describe("entry hash", () => {
 
   it("an entry's own hash: its main side's ref and id", () => {
     expect(entryOwnHash(entry())).toBe("#A@val%3Af");
+  });
+});
+
+describe("movements and split pairs (D-389)", () => {
+  const inferred = entry({
+    change: "body",
+    renamed: true,
+    link: { kind: "inferred", score: 87 },
+    base: ref({ id: "val:old", lines: [3, 4], code: null }),
+    head: ref({ id: "val:new", lines: [9, 10] }),
+  });
+  const follows = entry({
+    change: "moved-or-renamed",
+    renamed: true,
+    link: {
+      kind: "follows",
+      renames: [
+        {
+          base: { module: "A", id: "val:old" },
+          head: { module: "A", id: "val:new" },
+        },
+      ],
+    },
+    base: ref({ id: "inst:Show:Old", kind: "instance", lines: [20, 20] }),
+    head: ref({ id: "inst:Show:New", kind: "instance", lines: [30, 30] }),
+  });
+  const plain = entry({ head: ref({ id: "val:g", lines: [5, 6] }) });
+  const moved = entry({ moved: true, head: ref({ id: "val:m" }) });
+
+  it("movements: moved, renamed, following a rename", () => {
+    expect([inferred, follows, plain, moved].map(isMovement)).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ]);
+  });
+
+  it("only inferred pairs split", () => {
+    expect([inferred, follows, plain].map(canSplit)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("a split pair and its followers become halves", () => {
+    const key = entryKey(inferred);
+    const out = splitEntries([plain, inferred, follows], new Set([key]));
+    expect(out.map((e) => [e.change, mainRef(e)?.id])).toEqual([
+      ["body", "val:g"],
+      ["removed", "val:old"],
+      ["added", "val:new"],
+      ["removed", "inst:Show:Old"],
+      ["added", "inst:Show:New"],
+    ]);
+    // The added half keeps the pair's key; both halves undo the pair.
+    expect(entryKey(out[2]!)).toBe(key);
+    expect(out[1]?.half?.pairs).toEqual([key]);
+    expect(out[3]?.half?.pairs).toEqual([key]);
+    expect(out[3]?.half?.pairKey).toBe(entryKey(follows));
+    expect(entryFlags(out[1]!, (r) => r)).toEqual([
+      { kind: "text", text: "was paired with new" },
+    ]);
+    // Not split: as they are.
+    expect(splitEntries([inferred], new Set())).toEqual([inferred]);
+  });
+
+  it("halves sort into place: kind, line, id", () => {
+    const late = entry({
+      change: "added",
+      link: null,
+      base: null,
+      head: ref({ id: "val:z", lines: [20, 20] }),
+    });
+    const type = entry({
+      change: "added",
+      link: null,
+      base: null,
+      head: ref({ id: "type:T", kind: "type", lines: [40, 40] }),
+    });
+    const out = splitEntries(
+      [type, late, inferred],
+      new Set([entryKey(inferred)]),
+    );
+    const g = groupEntries(out, [], () => 0);
+    const added = g.groups.find((x) => x.change === "added");
+    expect(added?.modules[0]?.entries.map((e) => e.head?.id)).toEqual([
+      "type:T",
+      "val:new",
+      "val:z",
+    ]);
+  });
+
+  it("movements only: halves stay, notices of other entries go", () => {
+    const halves = splitEntries([inferred], new Set([entryKey(inferred)]));
+    const r = movementsOnly(
+      [plain, moved, ...halves],
+      [
+        { kind: "shared-keys", modules: ["A"], id: "val:g", base: 2, head: 2 },
+        { kind: "shared-keys", modules: ["A"], id: "val:m", base: 2, head: 2 },
+        { kind: "renames-skipped", unitKind: "value", base: 9, head: 9 },
+      ],
+    );
+    expect(r.entries.map((e) => mainRef(e)?.id)).toEqual([
+      "val:m",
+      "val:old",
+      "val:new",
+    ]);
+    expect(
+      r.notices.map((n) => (n.kind === "shared-keys" ? n.id : n.kind)),
+    ).toEqual(["val:m", "renames-skipped"]);
+    expect(filteredText(4, 30)).toBe("4 of 30 entries shown (movements only).");
   });
 });

@@ -24,6 +24,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as LBS
 import Data.Char (isDigit)
+import Data.IntMap.Strict qualified as IntMap
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -36,6 +37,7 @@ import HaskellReviewer.Core.RelPath (relPathFromSegments)
 import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclDiff (..), DeclLine, declLines)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
+import HaskellReviewer.Core.Tokens (Tokens, noTokens)
 import HaskellReviewer.Effects.DiffLimit
   ( GuardedDeclDiff (..),
     diffTimeLimit,
@@ -113,9 +115,9 @@ GET api/changes/decl?side=head|base&module=<ref>&decl=<id>[&line=<n>]
   line, or none starts there: the first in the list's order. No
   entry, or an unknown module: 404 with JSON.
 - Then, in 'withRequest' on head's index: the lines of each side's
-  extent and their diff, with the 2 s limit (Note [Diff time limit] in
-  "HaskellReviewer.Effects.DiffLimit"), and the encode. A crash: one
-  log line, 500 "cannot diff declaration".
+  extent, their diff and line marks, with the 2 s limit (Note [Diff
+  time limit] in "HaskellReviewer.Effects.DiffLimit"), and the encode.
+  A crash: one log line, 500 "cannot diff declaration".
 
 No cache: each request diffs again. The decls were forced before the
 slot was filled (Q-RTS-BLACKHOLE).
@@ -187,7 +189,7 @@ warmUpChangesRoute = do
   let text = "f :: A\n-- x\nf = 1\n"
       extent = mkExtent (part 1 HeadPart :| [part 3 BodyPart])
       part l role = Part {span = Span (Line l) (Col 1) (Line l) (Col 6), role = role}
-      one = DeclSide {path = path, extent = extent, text = text}
+      one = DeclSide {path = path, extent = extent, text = text, tokens = noTokens}
       target = DeclTarget {sides = Pair {base = Just one, head = Nothing}}
   _ <- evaluate (startsAt (Line 3) target.sides.base)
   v <- diffView (guardedDeclDiff diffTimeLimit KeepWhitespace) KeepWhitespace target
@@ -325,22 +327,26 @@ startsAt l = \case
 -- | Both sides' lines and their diff. The lines come from the guard,
 -- forced in its limit: none if it ran out first.
 diffView ::
-  (Pair [DeclLine] -> IO GuardedDeclDiff) -> Whitespace -> DeclTarget -> IO DeclView
+  (Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff) ->
+  Whitespace ->
+  DeclTarget ->
+  IO DeclView
 diffView diff ws target = do
   let cut s = declLines s.text s.extent
-  d <- diff (maybe [] cut <$> target.sides)
-  let (ls, runs) = case d of
-        DeclDiffDone x -> (x.lines, DeclRuns x.runs)
-        DeclDiffTimedOut (Just l) -> (l, DeclTooSlow)
-        DeclDiffTimedOut Nothing -> (Pair {base = [], head = []}, DeclTooSlow)
-      side s l = SideLines {path = s.path, lines = l}
+      none = Pair {base = IntMap.empty, head = IntMap.empty}
+  d <- diff (maybe noTokens (.tokens) <$> target.sides) (maybe [] cut <$> target.sides)
+  let (ls, marks, runs) = case d of
+        DeclDiffDone x m -> (x.lines, m, DeclRuns x.runs)
+        DeclDiffTimedOut (Just l) -> (l, none, DeclTooSlow)
+        DeclDiffTimedOut Nothing -> (Pair {base = [], head = []}, none, DeclTooSlow)
+      side s l m = SideLines {path = s.path, lines = l, marks = m}
   pure
     DeclView
       { whitespace = ws,
         sides =
           Pair
-            { base = side <$> target.sides.base <*> pure ls.base,
-              head = side <$> target.sides.head <*> pure ls.head
+            { base = side <$> target.sides.base <*> pure ls.base <*> pure marks.base,
+              head = side <$> target.sides.head <*> pure ls.head <*> pure marks.head
             },
         diff = runs
       }

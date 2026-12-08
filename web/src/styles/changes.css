@@ -5,17 +5,20 @@
   color: var(--color-muted);
 }
 
-.change-group > summary {
+.change-group > summary,
+.changes-others > summary {
   cursor: pointer;
 }
 
 /* The heading sits on the summary's line, next to the marker. */
-.change-group > summary > h2 {
+.change-group > summary > h2,
+.changes-others > summary > h2 {
   display: inline;
   font-size: 1.25rem;
 }
 
-.change-group {
+.change-group,
+.changes-others {
   margin: 0 0 var(--space-3);
 }
 
@@ -125,4 +128,166 @@ button.change-inferred {
 
 .change-notice {
   margin-left: 0;
+}
+
+/* Movements only (D-389). Its tip is long: let it wrap. */
+.changes-filter {
+  margin: 0 0 var(--space-2);
+}
+
+.changes-filter > label[data-tip]::after {
+  width: max-content;
+  max-width: min(30rem, 80vw);
+  white-space: normal;
+}
+
+/* An entry's actions (D-389): text buttons and the Source link. */
+.change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  font-size: 0.9em;
+}
+
+.change-action {
+  padding: 0 var(--space-1);
+  font: inherit;
+  color: var(--color-link);
+  background: var(--color-bg);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.change-action:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.change-source {
+  color: var(--color-link);
+}
+
+/* An entry's diff: a static table. The box scrolls sideways, never
+   the page. */
+.decl-diff {
+  margin: var(--space-1) 0 0;
+}
+
+.dd-note {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.dd-box {
+  /* Holds the header's sr-only words: else they sit outside the
+     scroll box and widen the page. */
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.dd-box:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dd-table {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.dd-table > caption {
+  padding: var(--space-1) var(--space-2);
+  font-family: var(--font-sans);
+  text-align: left;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The header row's words are for screen readers only. */
+.dd-head > th {
+  padding: 0;
+}
+
+.dd-num {
+  padding: 0 var(--space-1);
+  text-align: right;
+  color: var(--color-muted);
+  user-select: none;
+}
+
+.dd-sign {
+  width: 2ch;
+  text-align: center;
+  user-select: none;
+}
+
+.dd-code {
+  padding: 0 var(--space-2) 0 var(--space-1);
+  white-space: pre;
+  tab-size: 8;
+}
+
+.dd-elided {
+  font-family: var(--font-sans);
+  color: var(--color-muted);
+}
+
+.dd-insert > .dd-sign,
+.dd-insert > .dd-code {
+  background: var(--color-diff-added);
+}
+
+.dd-delete > .dd-sign,
+.dd-delete > .dd-code {
+  background: var(--color-diff-removed);
+}
+
+.dd-insert > .dd-sign {
+  color: var(--color-change-added);
+}
+
+.dd-delete > .dd-sign {
+  color: var(--color-change-removed);
+}
+
+/* The tokens that differ from the paired line: a stronger tint and an
+   underline, so not colour only. */
+.dd-mark {
+  color: inherit;
+  text-decoration: underline 2px;
+  text-underline-offset: 2px;
+}
+
+.dd-insert .dd-mark {
+  background: var(--color-diff-added-word);
+}
+
+.dd-delete .dd-mark {
+  background: var(--color-diff-removed-word);
+}
+
+@media (forced-colors: active) {
+  .dd-mark {
+    outline: 1px solid CanvasText;
+  }
+}
+
+/* Other changes: one line per item. */
+.change-other-list {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.change-other-path {
+  font-family: var(--font-mono);
 }

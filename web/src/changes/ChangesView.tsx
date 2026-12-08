@@ -1,29 +1,43 @@
 // The Changes view: /<token>/changes[#<ref>@<decl>] (SPEC §4.6,
 // D-388). The declarations the diff touches, grouped by class, then
 // module. Both sides on one page: no side in the URL.
-import { A, useLocation, useNavigate, useResolvedPath } from "@solidjs/router";
 import {
+  A,
+  useBeforeLeave,
+  useLocation,
+  useNavigate,
+  useResolvedPath,
+} from "@solidjs/router";
+import {
+  type Accessor,
   createEffect,
   createMemo,
+  createSignal,
   createUniqueId,
   For,
+  getOwner,
   type JSX,
   Match,
   on,
   onCleanup,
+  onMount,
+  runWithOwner,
   Show,
   Switch,
   untrack,
 } from "solid-js";
-import type { ChangeEntry, ChangesNotice, DeclRef } from "../api/changes";
+import type { ChangesNotice, DeclRef, EntryChange } from "../api/changes";
 import { docsHref } from "../api/module";
+import type { LexedSource } from "../api/source";
 import { lastFocus } from "../copy/lastFocus";
 import { notDiffMode } from "../diff/words";
 import { Signature } from "../docs/Code";
 import { type Links, LinksContext } from "../docs/links";
-import { withBase } from "../files/paths";
+import { lineHref, withBase } from "../files/paths";
 import { stepSection } from "../keys/docsKeys";
 import { plainClick } from "../keys/plainClick";
+import { useKeyHint } from "../keys/useKeyHint";
+import { createSource } from "../source/createSource";
 import {
   changesPath,
   noLocation,
@@ -40,9 +54,12 @@ import { NotFound } from "../NotFound";
 import { PageTitle } from "../PageTitle";
 import { useSession } from "../session";
 import { Reason } from "../ui/Reason";
+import { DeclDiff, type SourceOf } from "./DeclDiff";
 import {
+  canSplit,
   closedGroups,
   entryFlags,
+  entryKey,
   entryOwnHash,
   entryLocation,
   entryTitle,
@@ -53,15 +70,30 @@ import {
   idName,
   type MainSide,
   mainRef,
+  mainSide,
   markSet,
   moduleRank,
   type ModuleSection,
+  movementsOnly,
   openByCount,
   parseEntryHash,
+  type ShownEntry,
+  splitEntries,
 } from "./entries";
+import { OtherChanges } from "./OtherChanges";
 import { useChanges } from "./store";
 import {
+  type ChangesUi,
+  emptyUi,
+  movementsFromSearch,
+  readUi,
+  searchWithMovements,
+  uiState,
+  writeUi,
+} from "./uiState";
+import {
   changesTexts,
+  filteredText,
   groupTitles,
   moduleMovedText,
   noMarksNote,
@@ -84,16 +116,32 @@ const noLinks: Links = {
 };
 
 // Open its group, then focus it: next frame, as WebKit doesn't focus
-// inside a just-opened details.
-function focusEntry(el: HTMLElement): void {
+// inside a just-opened details. Gives a cancel for that frame.
+function focusEntry(el: HTMLElement): () => void {
   for (let d = el.closest("details"); d !== null;) {
     d.open = true;
     d = d.parentElement?.closest("details") ?? null;
   }
-  requestAnimationFrame(() => {
+  const f = requestAnimationFrame(() => {
     el.scrollIntoView({ block: "start" });
     el.focus({ preventScroll: true });
   });
+  return () => cancelAnimationFrame(f);
+}
+
+// What the entries below the page need from it.
+interface PageApi {
+  ui: Accessor<ChangesUi>;
+  setOpen: (c: EntryChange, open: boolean) => void;
+  toggleDiff: (key: string) => void;
+  split: (e: ShownEntry) => void;
+  pairAgain: (e: ShownEntry) => void;
+  // The URL of an entry's own hash, filter kept.
+  hrefOf: (hash: string) => string;
+  // Navigate to an entry's hash, the ui going along.
+  goHash: (hash: string) => void;
+  generation: Accessor<number>;
+  sourceOf: SourceOf;
 }
 
 export function ChangesView(): JSX.Element {
@@ -113,7 +161,33 @@ function ChangesPage(): JSX.Element {
   const changes = useChanges();
   const modules = useModules();
   const location = useLocation();
+  const navigate = useNavigate();
+  const base = useResolvedPath(() => "/");
+  // This page's full path: /<token>/changes.
+  const pagePath = () => withBase(base(), changesPath);
   let root: HTMLElement | undefined;
+
+  // The reader's state, from the history entry (Back) or empty.
+  const first = untrack(() => readUi(location.state)) ?? emptyUi;
+  const [ui, setUi] = createSignal<ChangesUi>(first);
+  const update = (f: (u: ChangesUi) => ChangesUi) => {
+    const next = f(untrack(ui));
+    setUi(next);
+    writeUi(next);
+  };
+  // Moves within the page (hash, filter, Back) land on another entry:
+  // it gets the ui too. Not while leaving: the router renders the next
+  // page before it pushes its entry, and this one would get it.
+  createEffect(
+    on(
+      () => [location.pathname, location.hash, location.search, location.state],
+      ([path]) => {
+        if (path === untrack(pagePath)) writeUi(untrack(ui));
+      },
+      { defer: true },
+    ),
+  );
+  const movements = createMemo(() => movementsFromSearch(location.search));
 
   // Wait for both trees: the order would change under the reader.
   const treesKnown = () =>
@@ -125,16 +199,32 @@ function ChangesPage(): JSX.Element {
     const s = changes.state();
     return s.kind === "ready" && treesKnown() ? s.value : undefined;
   };
+  const splitSet = createMemo(() => new Set(ui().split), undefined, {
+    equals: (a, b) => a.size === b.size && [...a].every((k) => b.has(k)),
+  });
+  // Every entry as shown, split pairs as halves.
+  const all = createMemo(() => {
+    const r = ready();
+    return r === undefined ? undefined : splitEntries(r.entries, splitSet());
+  });
   const grouped = createMemo(() => {
     const r = ready();
-    if (r === undefined) return undefined;
+    const es = all();
+    if (r === undefined || es === undefined) return undefined;
     const head = modules.ok();
     const base = modules.other();
     const rank = moduleRank(
       head === undefined ? undefined : moduleOrder(head),
       base === undefined ? undefined : moduleOrder(base),
     );
-    return groupEntries(r.entries, r.notices, rank);
+    const kept = movements()
+      ? movementsOnly(es, r.notices)
+      : { entries: es, notices: r.notices };
+    return {
+      ...groupEntries(kept.entries, kept.notices, rank),
+      total: es.length,
+      others: r.others,
+    };
   });
   const moduleName = (ref: string, side: MainSide): string => {
     const head = modules.byRef().get(ref)?.name;
@@ -142,16 +232,118 @@ function ChangesPage(): JSX.Element {
     return (side === "base" ? (base ?? head) : (head ?? base)) ?? ref;
   };
 
+  // Highlighting per side and file, made once for the page.
+  const owner = getOwner();
+  // Undefined while there is no answer: createSource waits.
+  const generation = () => ready()?.generation;
+  const sources = new Map<string, Accessor<LexedSource | undefined>>();
+  const sourceOf: SourceOf = (side, path) => {
+    const k = `${side} ${path}`;
+    let s = sources.get(k);
+    if (s === undefined) {
+      s = runWithOwner(owner, () =>
+        createSource(() => path, generation, { side: () => side }),
+      );
+      if (s === undefined) return () => undefined;
+      sources.set(k, s);
+    }
+    return s;
+  };
+
+  // After a split or Pair again: focus this entry once it is drawn.
+  const [pending, setPending] = createSignal<
+    { key: string; say: string } | undefined
+  >();
+  createEffect(
+    on([grouped, pending], ([, p]) => {
+      if (p === undefined) return;
+      const f = requestAnimationFrame(() => {
+        setPending(undefined);
+        const el = [
+          ...(root?.querySelectorAll<HTMLElement>(entrySel) ?? []),
+        ].find((x) => x.dataset.key === p.key);
+        if (el !== undefined) focusEntry(el);
+        keys?.say(p.say);
+      });
+      onCleanup(() => cancelAnimationFrame(f));
+    }),
+  );
+  const toggle = (list: string[], key: string, on: boolean) =>
+    on
+      ? [...list.filter((k) => k !== key), key]
+      : list.filter((k) => k !== key);
+  const page: PageApi = {
+    ui,
+    setOpen: (c, open) => {
+      if (untrack(ui).open[c] === open) return;
+      update((u) => ({ ...u, open: { ...u.open, [c]: open } }));
+    },
+    toggleDiff: (key) =>
+      update((u) => ({
+        ...u,
+        expanded: toggle(u.expanded, key, !u.expanded.includes(key)),
+      })),
+    split: (e) => {
+      const key = entryKey(e);
+      update((u) => ({ ...u, split: toggle(u.split, key, true) }));
+      // The added half has the pair's key.
+      setPending({ key, say: changesTexts.shownSplit });
+    },
+    pairAgain: (e) => {
+      const h = e.half;
+      if (h === undefined) return;
+      update((u) => ({
+        ...u,
+        split: u.split.filter((k) => !h.pairs.includes(k)),
+      }));
+      setPending({ key: h.pairKey, say: changesTexts.pairedAgain });
+    },
+    hrefOf: (hash) => changesPath + location.search + hash,
+    goHash: (hash) =>
+      navigate(changesPath + location.search + hash, {
+        state: uiState(untrack(ui)),
+      }),
+    // Entries only show with an answer.
+    generation: () => generation() ?? 0,
+    sourceOf,
+  };
+  const setMovements = (on: boolean) =>
+    navigate(
+      changesPath + searchWithMovements(location.search, on) + location.hash,
+      { scroll: false, state: uiState(untrack(ui)) },
+    );
+
   // Keys and header (D-379, D-388). Docs, Source and Diff of an entry
   // come with T10.
   const step = (dir: 1 | -1) => () =>
     (root !== undefined && stepSection(root, dir, entrySel)) ||
     changesTexts.noMore;
+  const focusedEntry = (): HTMLElement | undefined => {
+    const a = document.activeElement;
+    if (root === undefined || a === null || !root.contains(a)) return undefined;
+    return a.closest<HTMLElement>(entrySel) ?? undefined;
+  };
   useKeyActions({
     next: step(1),
     prev: step(-1),
     nextChange: step(1),
     prevChange: step(-1),
+    // s: the focused entry's diff (D-389).
+    source: () => {
+      const b = focusedEntry()?.querySelector<HTMLElement>(
+        "button.change-diff-toggle",
+      );
+      if (b == null) return changesTexts.noEntry;
+      // Focus in the diff: it goes away, so focus goes to the button.
+      const a = document.activeElement;
+      const region = document.getElementById(
+        b.getAttribute("aria-controls") ?? "",
+      );
+      const inside = a !== null && region?.contains(a) === true;
+      b.click();
+      if (inside) b.focus();
+      return true;
+    },
   });
   useViewLinks({
     current: "changes",
@@ -164,26 +356,92 @@ function ChangesPage(): JSX.Element {
   useSideTarget(() => ({ kind: "both-off", why: changesTexts.bothSides }));
   const focus = lastFocus(() => root, entrySel);
   useCopyLocation(() => focus.get()?.dataset.location ?? { say: noLocation });
+  // Before any navigation (a link, a key, the header, Back) and when
+  // the page goes away, the entry with focus (or last with it) goes in
+  // the history entry: Back focuses it again. No entry: none. Not on
+  // each focus change: browsers limit how often a page may call
+  // replaceState. On Back the URL has changed already: that entry is
+  // not ours, nothing is written.
+  const saveFocus = () => {
+    if (window.location.pathname !== untrack(pagePath)) return;
+    const key = focus.get()?.dataset.key;
+    if (untrack(ui).focus === key) return;
+    update((u) => ({ ...u, focus: key }));
+  };
+  useBeforeLeave(() => saveFocus());
+  onMount(() => {
+    window.addEventListener("pagehide", saveFocus);
+    onCleanup(() => window.removeEventListener("pagehide", saveFocus));
+  });
 
-  // A hash names an entry: open its group and focus it.
+  // Back to this page: focus the entry it left from. Else a hash names
+  // an entry: open its group and focus it. Once per hash: a new answer
+  // (a reload) doesn't focus it again. Only when focus is nowhere or
+  // in the page: never taken from the header or the sidebar.
+  let restore = first.focus;
+  let handled: string | undefined;
+  const mayFocus = () => {
+    const a = document.activeElement;
+    return (
+      a === null ||
+      a === document.body ||
+      (root !== undefined && root.contains(a))
+    );
+  };
   createEffect(
     on([grouped, () => location.hash], ([g, hash]) => {
-      if (g === undefined || hash === "") return;
-      const want = parseEntryHash(hash);
+      if (g === undefined) return;
+      const back = restore;
+      if (back === undefined && (hash === "" || hash === handled)) return;
+      let cancel = () => {};
+      // A new list before this frame: cancelled, and the next run
+      // tries again. Between this frame and focusEntry's: handled is
+      // set, so the landing is dropped. Dropped, never doubled.
       const frame = requestAnimationFrame(() => {
+        restore = undefined;
+        handled = hash;
+        // Restored once: a later leave saves the focus of then.
+        if (back !== undefined) update((u) => ({ ...u, focus: undefined }));
+        if (!mayFocus()) return;
+        const shown = [
+          ...(root?.querySelectorAll<HTMLElement>(entrySel) ?? []),
+        ];
+        if (back !== undefined) {
+          const el = shown.find((e) => e.dataset.key === back);
+          if (el !== undefined) {
+            cancel = focusEntry(el);
+            return;
+          }
+          if (hash === "") return;
+        }
+        const want = parseEntryHash(hash);
         const el =
           want === undefined
             ? undefined
-            : [...(root?.querySelectorAll<HTMLElement>(entrySel) ?? [])].find(
+            : shown.find(
                 (e) => e.dataset.ref === want.ref && e.dataset.id === want.id,
               );
-        if (el === undefined) keys?.say(changesTexts.notFound);
-        else focusEntry(el);
+        if (el !== undefined) {
+          cancel = focusEntry(el);
+          return;
+        }
+        const hidden =
+          want !== undefined &&
+          movements() &&
+          (all() ?? []).some((e) => {
+            const r = mainRef(e);
+            return r?.modules[0] === want.ref && r.id === want.id;
+          });
+        keys?.say(hidden ? changesTexts.hiddenByFilter : changesTexts.notFound);
       });
-      onCleanup(() => cancelAnimationFrame(frame));
+      onCleanup(() => {
+        cancelAnimationFrame(frame);
+        cancel();
+      });
     }),
   );
 
+  const filterTip = createUniqueId();
   return (
     <LinksContext.Provider value={noLinks}>
       <PageTitle text={changesTexts.title} />
@@ -197,10 +455,30 @@ function ChangesPage(): JSX.Element {
             {(g) => (
               <>
                 <p class="changes-summary">
-                  {g().entries === 0
+                  {g().total === 0
                     ? changesTexts.empty
-                    : summaryText(g().entries, g().modules)}
+                    : !movements()
+                      ? summaryText(g().entries, g().modules)
+                      : g().entries === 0
+                        ? changesTexts.noMovements
+                        : filteredText(g().entries, g().total)}
                 </p>
+                <Show when={g().total > 0}>
+                  <p class="changes-filter">
+                    <label data-tip={changesTexts.movementsTip}>
+                      <input
+                        type="checkbox"
+                        checked={movements()}
+                        aria-describedby={filterTip}
+                        onChange={(ev) =>
+                          setMovements(ev.currentTarget.checked)
+                        }
+                      />{" "}
+                      {changesTexts.movements}
+                    </label>
+                    <Reason id={filterTip} why={changesTexts.movementsTip} />
+                  </p>
+                </Show>
                 <For each={g().notices}>
                   {(n) => <Notice notice={n} moduleName={moduleName} />}
                 </For>
@@ -208,11 +486,15 @@ function ChangesPage(): JSX.Element {
                   {(group) => (
                     <GroupView
                       group={group}
-                      open={openByCount(g().entries)}
+                      open={openByCount(g().total)}
                       moduleName={moduleName}
+                      page={page}
                     />
                   )}
                 </For>
+                <Show when={g().others.length > 0}>
+                  <OtherChanges others={g().others} />
+                </Show>
               </>
             )}
           </Match>
@@ -258,16 +540,26 @@ function GroupView(props: {
   group: Group;
   open: boolean;
   moduleName: NameOf;
+  page: PageApi;
 }): JSX.Element {
   // Entries only: the groups add up to the summary.
   const count = () =>
     props.group.modules.reduce((n, m) => n + m.entries.length, 0);
-  // Set once: then it's the reader's.
+  // Set once: then it's the reader's (kept in the history entry).
   const open = untrack(
-    () => props.open && !closedGroups.has(props.group.change),
+    () =>
+      props.page.ui().open[props.group.change] ??
+      (props.open && !closedGroups.has(props.group.change)),
   );
   return (
-    <details class="change-group" data-change={props.group.change} open={open}>
+    <details
+      class="change-group"
+      data-change={props.group.change}
+      open={open}
+      on:toggle={(ev) =>
+        props.page.setOpen(props.group.change, ev.currentTarget.open)
+      }
+    >
       <summary>
         <h2>
           {groupTitles[props.group.change]} ({count()})
@@ -277,7 +569,13 @@ function GroupView(props: {
         {(n) => <Notice notice={n} moduleName={props.moduleName} />}
       </For>
       <For each={props.group.modules}>
-        {(m) => <ModuleView module={m} moduleName={props.moduleName} />}
+        {(m) => (
+          <ModuleView
+            module={m}
+            moduleName={props.moduleName}
+            page={props.page}
+          />
+        )}
       </For>
     </details>
   );
@@ -286,6 +584,7 @@ function GroupView(props: {
 function ModuleView(props: {
   module: ModuleSection;
   moduleName: NameOf;
+  page: PageApi;
 }): JSX.Element {
   const m = () => props.module;
   return (
@@ -304,22 +603,29 @@ function ModuleView(props: {
         )}
       </For>
       <For each={m().entries}>
-        {(e) => <Entry entry={e} moduleName={props.moduleName} />}
+        {(e) => (
+          <Entry entry={e} moduleName={props.moduleName} page={props.page} />
+        )}
       </For>
     </section>
   );
 }
 
-function Entry(props: { entry: ChangeEntry; moduleName: NameOf }): JSX.Element {
+function Entry(props: {
+  entry: ShownEntry;
+  moduleName: NameOf;
+  page: PageApi;
+}): JSX.Element {
   const titleId = createUniqueId();
+  const regionId = createUniqueId();
   const e = () => props.entry;
   const main = () => mainRef(e());
+  const key = () => entryKey(e());
   const own = () => entryOwnHash(e());
   let section: HTMLElement | undefined;
-  const navigate = useNavigate();
   const base = useResolvedPath(() => "/");
   const location = useLocation();
-  const href = () => changesPath + (own() ?? "");
+  const title = () => (main() === undefined ? "" : entryTitle(main()!));
   // A new hash: the URL takes it and the page's hash effect focuses
   // the entry. Focusing here too would queue a second, later focus that
   // can take focus back after a quick Tab (seen in WebKit). The same
@@ -333,7 +639,7 @@ function Entry(props: { entry: ChangeEntry; moduleName: NameOf }): JSX.Element {
       at !== undefined &&
       at.ref === r.modules[0] &&
       at.id === r.id;
-    if (r !== undefined && !here) navigate(href());
+    if (r !== undefined && !here) props.page.goHash(own() ?? "");
     else if (section !== undefined) focusEntry(section);
   };
   const flags = () => entryFlags(e(), props.moduleName);
@@ -342,6 +648,17 @@ function Entry(props: { entry: ChangeEntry; moduleName: NameOf }): JSX.Element {
     !hasNoMarks(e()) &&
     e().base?.code != null &&
     e().head?.code != null;
+  const expanded = () => props.page.ui().expanded.includes(key());
+  const hint = useKeyHint("source");
+  // The source view at the declaration (D-11): head's, base's for a
+  // removed one.
+  const sourceHref = () => {
+    const r = main();
+    return r === undefined
+      ? undefined
+      : lineHref(mainSide(e()), r.path, r.lines[0]);
+  };
+  let sourceLink: HTMLAnchorElement | undefined;
   return (
     <section
       class="change-entry"
@@ -349,16 +666,28 @@ function Entry(props: { entry: ChangeEntry; moduleName: NameOf }): JSX.Element {
       aria-labelledby={titleId}
       data-ref={main()?.modules[0]}
       data-id={main()?.id}
+      data-key={key()}
       data-location={entryLocation(e())}
       ref={(el) => (section = el)}
+      onKeyDown={(ev) => {
+        // Enter on the entry itself: its source (D-11).
+        if (ev.key !== "Enter" || ev.target !== section) return;
+        if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+        if (sourceLink === undefined) return;
+        ev.preventDefault();
+        sourceLink.click();
+      }}
     >
       <div class="change-title-row">
         <h4 class="change-title" id={titleId}>
           {/* A permalink: Tab reaches every entry this way (D-45). */}
           {/* Plain: the router's <A> ignores the hash, so every title
               would be "current". */}
-          <a href={withBase(base(), href())} on:click={onTitleClick}>
-            {main() === undefined ? "" : entryTitle(main()!)}
+          <a
+            href={withBase(base(), props.page.hrefOf(own() ?? ""))}
+            on:click={onTitleClick}
+          >
+            {title()}
           </a>
         </h4>
         <For each={flags()}>{(f) => <FlagView flag={f} />}</For>
@@ -377,6 +706,60 @@ function Entry(props: { entry: ChangeEntry; moduleName: NameOf }): JSX.Element {
       <Show when={hasNoMarks(e()) ? main() : undefined}>
         {(r) => <p class="change-note">{noMarksNote(r().kind)}</p>}
       </Show>
+      <p class="change-actions">
+        <button
+          type="button"
+          class="change-action change-diff-toggle"
+          aria-expanded={expanded()}
+          aria-controls={regionId}
+          data-tip={hint().tip}
+          aria-keyshortcuts={hint().shortcuts}
+          onClick={() => props.page.toggleDiff(key())}
+        >
+          {expanded() ? changesTexts.hideDiff : changesTexts.showDiff}
+        </button>
+        <Show when={sourceHref()}>
+          {(h) => (
+            <A
+              class="change-source"
+              href={h()}
+              state={{ codeJump: true }}
+              aria-label={`${changesTexts.source}: ${title()}`}
+              ref={(el: HTMLAnchorElement) => (sourceLink = el)}
+            >
+              {changesTexts.source}
+            </A>
+          )}
+        </Show>
+        <Show when={canSplit(e())}>
+          <button
+            type="button"
+            class="change-action"
+            onClick={() => props.page.split(e())}
+          >
+            {changesTexts.split}
+          </button>
+        </Show>
+        <Show when={e().half !== undefined}>
+          <button
+            type="button"
+            class="change-action"
+            onClick={() => props.page.pairAgain(e())}
+          >
+            {changesTexts.pairAgain}
+          </button>
+        </Show>
+      </p>
+      <div id={regionId}>
+        <Show when={expanded()}>
+          <DeclDiff
+            entry={e()}
+            title={title()}
+            generation={props.page.generation()}
+            sourceOf={props.page.sourceOf}
+          />
+        </Show>
+      </div>
     </section>
   );
 }

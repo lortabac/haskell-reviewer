@@ -1,5 +1,5 @@
 // Words of the Changes view (SPEC §4.6, D-388).
-import type { EntryChange, UnitKind } from "../api/changes";
+import type { Area, EntryChange, UnitKind } from "../api/changes";
 
 export const changesTexts = {
   title: "Changes",
@@ -14,6 +14,36 @@ export const changesTexts = {
   inferred: "inferred",
   before: "Before: ",
   after: "After: ",
+  // Entry actions (D-389).
+  showDiff: "Show diff",
+  hideDiff: "Hide diff",
+  source: "Source",
+  split: "Show as removed + added",
+  pairAgain: "Pair again",
+  shownSplit: "Shown as removed + added.",
+  pairedAgain: "Paired again.",
+  noEntry: "No entry here.",
+  // An entry's diff.
+  loadingDiff: "Loading diff…",
+  diffFailed: "Couldn't load the diff.",
+  diffGone: "Entry not found. Reload to see the latest changes.",
+  diffSlow: "Diff too slow.",
+  fileDiff: "See the file diff",
+  removed: "removed",
+  added: "added",
+  baseLine: "Base line",
+  headLine: "Head line",
+  change: "Change",
+  code: "Code",
+  // Movements only (D-389, the human's words).
+  movements: "Movements only",
+  movementsTip:
+    "Keep only entries that moved or were renamed, even when they also changed in other ways",
+  noMovements: "No movements.",
+  hiddenByFilter: "Not shown: Movements only is on.",
+  // Other changes.
+  others: "Other changes",
+  tooSlow: "Diff too slow: see the file diff",
 };
 
 // "Loading changes… 12 of 40 modules" (SPEC §10.2).
@@ -28,6 +58,81 @@ function plural(n: number, one: string, many: string): string {
 // "30 entries in 19 modules."
 export function summaryText(entries: number, modules: number): string {
   return `${plural(entries, "entry", "entries")} in ${plural(modules, "module", "modules")}.`;
+}
+
+// "4 of 30 entries shown (movements only)."
+export function filteredText(shown: number, total: number): string {
+  return `${shown} of ${plural(total, "entry", "entries")} shown (movements only).`;
+}
+
+// A half's pill: the declaration it was paired with.
+export function pairedWith(name: string): string {
+  return `was paired with ${name}`;
+}
+
+// "Diff of method area", the code box's name.
+export function diffOf(title: string): string {
+  return `Diff of ${title}`;
+}
+
+// Over 400 lines: no diff here.
+export function longText(lines: number): string {
+  return `Too long to show here (${lines} lines).`;
+}
+
+// Over 400 rows in the table: no diff here.
+export function longRowsText(rows: number): string {
+  return `Too long to show here (${rows} lines in the diff).`;
+}
+
+// A file renamed: what a screen reader hears by its sign.
+export function renamedFromText(path: string): string {
+  return `renamed from ${path}`;
+}
+
+// A marker for lines left out between parts.
+export function elidedText(base: number, head: number): string {
+  const n = (k: number) => plural(k, "line", "lines");
+  return base === head
+    ? `⋯ ${n(base)}`
+    : `⋯ ${n(base)} on base, ${n(head)} on head`;
+}
+
+export const areaWords: Record<Area, string> = {
+  "file-pragmas": "file pragmas",
+  header: "module header",
+  "export-list": "export list",
+  imports: "imports",
+  splice: "splice",
+  other: "other text",
+  "no-token": "text outside declarations",
+};
+
+// "imports, line 7"; on base: "imports, base line 7".
+export function areaText(
+  area: Area,
+  side: "base" | "head",
+  line: number,
+): string {
+  return `${areaWords[area]}, ${side === "base" ? "base line" : "line"} ${line}`;
+}
+
+// "Not parsed on head: see the file diff".
+export function notParsedText(on: "base" | "head" | "both"): string {
+  const where = on === "both" ? "base and head" : on;
+  return `Not parsed on ${where}: see the file diff`;
+}
+
+// "flags:lib: settings changed, 1 module, no declaration changed".
+export function settingsText(
+  pkg: string | null,
+  component: string | null,
+  count: number,
+): string {
+  const what = `Settings changed: ${plural(count, "module", "modules")}, no declaration changed`;
+  return pkg === null
+    ? what
+    : `${pkg}${component === null ? "" : `:${component}`}: ${what}`;
 }
 
 export const groupTitles: Record<EntryChange, string> = {
