@@ -82,7 +82,10 @@ langCases =
     -- A tab and an astral char, both string kinds, numbers, booleans,
     -- markers, list dashes, a quote in a plain scalar, a block scalar,
     -- a string with no end.
-    ("yaml-basic.yaml", "yaml.toml")
+    ("yaml-basic.yaml", "yaml.toml"),
+    -- Doc and nested block comments, keywords, elm/core types, all three
+    -- string kinds, characters, numbers, a tab, a string with no end.
+    ("elm-basic.elm", "elm.toml")
   ]
 
 fixtureDir :: FilePath
