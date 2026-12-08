@@ -55,7 +55,6 @@ import {
   useFileSteps,
   useSideTarget,
   useViewLinks,
-  type ToView,
   type ViewLinks,
 } from "../keys/KeysProvider";
 import { declAtLine } from "../keys/outline";
@@ -608,7 +607,7 @@ function DiffPage(props: { path: string }): JSX.Element {
     },
     source: () => hrefFor(topSide(), topPath()),
     diff: () => diffHref(props.path),
-    at: (to) => (to === "diff" ? undefined : hooks?.at(to)),
+    at: (to) => (to === "diff" || to === "changes" ? undefined : hooks?.at(to)),
     leave: () => hooks?.leave(),
     // A reload: the cursor's side and line (D-354), head kept
     // through base (D-356).
@@ -801,7 +800,7 @@ function DiffPage(props: { path: string }): JSX.Element {
 // What the grid's body gives the page while it lives.
 interface BodyHooks {
   // 1 / 2: the docs or source of the cursor's side and line.
-  at: (to: Exclude<ToView, "diff">) => ReturnType<NonNullable<ViewLinks["at"]>>;
+  at: (to: "docs" | "source") => ReturnType<NonNullable<ViewLinks["at"]>>;
   // Back comes to the cursor (D-339).
   leave: () => void;
   // Where a reload lands: the cursor's hash and origin (D-354), and
@@ -1151,7 +1150,7 @@ function DiffBody(props: {
   // 1 / 2: the docs or source of the cursor's side and line. null:
   // none on that side (not lexed yet, or no module), never the other
   // side's.
-  const at = (to: Exclude<ToView, "diff">) => {
+  const at = (to: "docs" | "source") => {
     const a = api;
     if (a === undefined) return undefined;
     const c = a.cursor();

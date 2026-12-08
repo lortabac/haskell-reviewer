@@ -1,0 +1,281 @@
+import { describe, expect, it } from "vitest";
+import { type ChangeEntry, type DeclRef, decodeChanges } from "../api/changes";
+import type { ModuleOrder } from "../modules/order";
+import { changesFixture } from "../../test/changes";
+import {
+  entryFlags,
+  entryHash,
+  entryOwnHash,
+  entryLocation,
+  entryTitle,
+  groupEntries,
+  hasNoMarks,
+  idName,
+  markSet,
+  moduleRank,
+  openByCount,
+  parseEntryHash,
+} from "./entries";
+import { noMarksNote, pendingText, summaryText } from "./words";
+
+function ready() {
+  const c = decodeChanges(changesFixture("semantic"));
+  if (c.kind !== "ready") throw new Error("not ready");
+  return c;
+}
+
+function ref(over: Partial<DeclRef> = {}): DeclRef {
+  return {
+    modules: ["A"],
+    path: "src/A.hs",
+    id: "val:f",
+    kind: "value",
+    lines: [3, 5],
+    code: [["var", "f"]],
+    marks: [],
+    ...over,
+  };
+}
+
+function entry(over: Partial<ChangeEntry> = {}): ChangeEntry {
+  return {
+    change: "body",
+    docsAlso: false,
+    moved: false,
+    renamed: false,
+    link: { kind: "by-key" },
+    base: ref({ code: null }),
+    head: ref(),
+    ...over,
+  };
+}
+
+function order(refs: string[]): ModuleOrder {
+  return {
+    all: refs.map((r) => ({ ref: r, name: r })),
+    at: new Map(refs.map((r, i) => [r, i])),
+    changed: [],
+  };
+}
+
+const byRef = moduleRank(undefined, undefined);
+
+describe("groupEntries", () => {
+  it("groups the fixture by class, in SPEC order", () => {
+    const c = ready();
+    const g = groupEntries(c.entries, c.notices, byRef);
+    expect(g.groups.map((x) => x.change)).toEqual([
+      "signature",
+      "added",
+      "removed",
+      "body",
+      "docs",
+      "moved-or-renamed",
+      "formatting",
+    ]);
+    expect(g.entries).toBe(c.entries.length);
+    const sig = g.groups[0]!;
+    // By ref here (no trees): Class first.
+    expect(sig.modules[0]?.ref).toBe("Class");
+    expect(sig.modules[0]?.entries.map((e) => e.head?.id)).toEqual([
+      "class:Named",
+      "val:area",
+    ]);
+    // A removed one goes under its base module.
+    const removed = g.groups.find((x) => x.change === "removed")!;
+    expect(removed.modules.every((m) => m.side === "base")).toBe(true);
+  });
+
+  it("modules in sidebar order: head's tree, then base's, then by ref", () => {
+    const rank = moduleRank(order(["B", "A"]), order(["Z", "Gone"]));
+    const es = [
+      entry({ head: ref({ modules: ["X"] }) }),
+      entry({ head: ref({ modules: ["A"] }) }),
+      entry({ change: "body", head: null, base: ref({ modules: ["Gone"] }) }),
+      entry({ head: ref({ modules: ["B"] }) }),
+    ];
+    const g = groupEntries(es, [], rank);
+    expect(g.groups[0]?.modules.map((m) => m.ref)).toEqual([
+      "B",
+      "A",
+      "Gone",
+      "X",
+    ]);
+    expect(g.modules).toBe(4);
+  });
+
+  it("a removed entry in a module still on head goes by head's tree", () => {
+    // DerivDel is on both sides (an instance removed from it), Gone
+    // only on base: DerivDel first, though base's tree has Gone first.
+    const rank = moduleRank(order(["DerivDel"]), order(["Gone", "DerivDel"]));
+    const removed = (m: string) =>
+      entry({ change: "removed", head: null, base: ref({ modules: [m] }) });
+    const g = groupEntries([removed("Gone"), removed("DerivDel")], [], rank);
+    expect(g.groups[0]?.modules.map((m) => m.ref)).toEqual([
+      "DerivDel",
+      "Gone",
+    ]);
+  });
+
+  it("a module with removed and other entries counts once", () => {
+    const g = groupEntries(
+      [
+        entry({ head: ref({ modules: ["A"] }) }),
+        entry({ change: "removed", head: null, base: ref({ modules: ["A"] }) }),
+      ],
+      [],
+      byRef,
+    );
+    expect(g.modules).toBe(1);
+    expect(g.entries).toBe(2);
+  });
+
+  it("notices: shared keys in their module, module moved in its group", () => {
+    const es = [entry({ head: ref({ id: "inst:Eq:T", kind: "instance" }) })];
+    const g = groupEntries(
+      es,
+      [
+        {
+          kind: "shared-keys",
+          modules: ["A"],
+          id: "inst:Eq:T",
+          base: 2,
+          head: 1,
+        },
+        { kind: "renames-skipped", unitKind: "value", base: 9, head: 9 },
+        { kind: "module-moved", base: ["Old"], head: ["New"], entries: [] },
+      ],
+      byRef,
+    );
+    expect(g.groups[0]?.modules[0]?.notices).toHaveLength(1);
+    expect(g.notices.map((n) => n.kind)).toEqual(["renames-skipped"]);
+    const moved = g.groups.find((x) => x.change === "moved-or-renamed");
+    expect(moved?.moved).toHaveLength(1);
+    expect(moved?.modules).toEqual([]);
+  });
+
+  it("open up to 500 entries", () => {
+    expect(openByCount(500)).toBe(true);
+    expect(openByCount(501)).toBe(false);
+  });
+});
+
+describe("entry texts", () => {
+  it("names and titles", () => {
+    expect(idName("val:area")).toBe("area");
+    expect(idName("val:<+>")).toBe("(<+>)");
+    expect(idName("inst:Eq:TS")).toBe("Eq TS");
+    expect(idName("inst:Show:Wrap a")).toBe("Show Wrap a");
+    expect(entryTitle(ref({ id: "class:Named", kind: "class" }))).toBe(
+      "class Named",
+    );
+    expect(entryTitle(ref({ id: "val:area", kind: "method" }))).toBe(
+      "method area",
+    );
+    expect(entryTitle(ref({ id: "val:sigF" }))).toBe("sigF");
+    // A value with no signature: the name, from the id.
+    expect(entryTitle(ref({ id: "val:g", code: [] }))).toBe("g");
+  });
+
+  it("flags of the fixture's moved, renamed and inferred entries", () => {
+    const c = ready();
+    const name = (r: string) => `M.${r}`;
+    const of = (id: string) => {
+      const e = c.entries.find((x) => x.head?.id === id);
+      if (e === undefined) throw new Error(id);
+      return entryFlags(e, name);
+    };
+    expect(of("val:movedSig")).toEqual([
+      { kind: "text", text: "moved from M.MoveFrom" },
+    ]);
+    expect(of("val:newBody")).toEqual([
+      { kind: "text", text: "renamed from oldBody" },
+      { kind: "inferred", text: "inferred", tip: "Paired by similarity: 87%" },
+    ]);
+    expect(of("val:sdF")).toEqual([
+      { kind: "text", text: "docs also changed" },
+    ]);
+  });
+
+  it("follows a rename", () => {
+    const e = entry({
+      renamed: true,
+      link: {
+        kind: "follows",
+        renames: [
+          {
+            base: { module: "A", id: "type:Foo" },
+            head: { module: "A", id: "type:Bar" },
+          },
+        ],
+      },
+      base: ref({ id: "inst:Show:Foo" }),
+    });
+    expect(entryFlags(e, (r) => r).map((f) => f.text)).toEqual([
+      "renamed from Show Foo",
+      "follows Foo → Bar",
+    ]);
+  });
+
+  it("a signature change with no marks gets a note by kind", () => {
+    const e = entry({
+      change: "signature",
+      base: ref({ kind: "instance" }),
+      head: ref({ kind: "instance" }),
+    });
+    expect(hasNoMarks(e)).toBe(true);
+    expect(hasNoMarks({ ...e, head: ref({ marks: [0] }) })).toBe(false);
+    expect(hasNoMarks({ ...e, change: "body" })).toBe(false);
+    expect(noMarksNote("instance")).toMatch(/instance form or deriving/);
+    expect(noMarksNote("value")).toMatch(/WARNING or DEPRECATED/);
+  });
+
+  it("marks are token objects", () => {
+    const r = ref({
+      code: [
+        ["var", "f"],
+        ["sp", " "],
+        ["con", "Int"],
+      ],
+      marks: [2, 9],
+    });
+    const m = markSet(r);
+    expect([...m]).toEqual([r.code?.[2]]);
+  });
+
+  it("copy location: path:first-last of the main side", () => {
+    expect(entryLocation(entry())).toBe("src/A.hs:3-5");
+    expect(
+      entryLocation(
+        entry({ head: null, base: ref({ path: "B.hs", lines: [7, 7] }) }),
+      ),
+    ).toBe("B.hs:7");
+  });
+
+  it("texts", () => {
+    expect(pendingText(12, 40)).toBe("Loading changes… 12 of 40 modules");
+    expect(summaryText(30, 19)).toBe("30 entries in 19 modules.");
+    expect(summaryText(1, 1)).toBe("1 entry in 1 module.");
+  });
+});
+
+describe("entry hash", () => {
+  it("round-trips, @ in the ref and in the decl", () => {
+    for (const [r, id] of [
+      ["A", "val:f"],
+      ["pkg@x:A", "val:@?="],
+      ["A", "inst:Show:Maybe a"],
+    ] as const) {
+      expect(parseEntryHash(entryHash(r, id))).toEqual({ ref: r, id });
+    }
+    // As typed: a raw @ in the decl.
+    expect(parseEntryHash("#A@val:@?=")).toEqual({ ref: "A", id: "val:@?=" });
+    expect(parseEntryHash("#nothing")).toBeUndefined();
+    expect(parseEntryHash("#@val:f")).toBeUndefined();
+    expect(parseEntryHash("#A@%E0")).toBeUndefined();
+  });
+
+  it("an entry's own hash: its main side's ref and id", () => {
+    expect(entryOwnHash(entry())).toBe("#A@val%3Af");
+  });
+});

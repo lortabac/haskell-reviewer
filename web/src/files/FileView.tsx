@@ -310,7 +310,7 @@ function Symlink(props: {
   );
 }
 
-// What the text tells the page: for the header's Diff link and `3`,
+// What the text tells the page: for the header's Diff link and `4`,
 // and where a reload lands (D-354, D-356).
 interface DiffHooks {
   // The diff at the cursor's line.
@@ -748,7 +748,7 @@ function FileText(props: {
     return { href: docsHref(side(), ref, e?.[1] ?? null) };
   });
   onCleanup(() => props.setDocsAt?.(undefined));
-  // 3: the diff at the cursor's line, on this side.
+  // 4: the diff at the cursor's line, on this side.
   // eslint-disable-next-line solid/reactivity -- given once
   props.setDiffHooks?.({
     at: () => {

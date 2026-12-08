@@ -510,6 +510,12 @@ export function makeMarksProject(): Promise<Project> {
   return repoProject("marks");
 }
 
+// semantic.sh: the Changes view (D-386), a module per class, flag and
+// edge. Diff HEAD~1..HEAD.
+export function makeSemanticProject(): Promise<Project> {
+  return repoProject("semantic");
+}
+
 // For reload (D-354): R has three declarations, Other one. Two
 // commits (Other changes in the second), so `--diff HEAD~1..HEAD` is a
 // commit range. Tests edit the files: one project per test.

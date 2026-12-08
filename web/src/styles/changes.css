@@ -1,0 +1,128 @@
+/* The Changes view (SPEC §4.6, D-388). Heads wrap like the docs'
+   signatures: never a sideways scroll. */
+
+.changes-summary {
+  color: var(--color-muted);
+}
+
+.change-group > summary {
+  cursor: pointer;
+}
+
+/* The heading sits on the summary's line, next to the marker. */
+.change-group > summary > h2 {
+  display: inline;
+  font-size: 1.25rem;
+}
+
+.change-group {
+  margin: 0 0 var(--space-3);
+}
+
+.change-module {
+  margin: var(--space-2) 0 var(--space-3) var(--space-3);
+}
+
+.change-module > h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 1rem;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.change-path {
+  font-family: var(--font-sans);
+  font-weight: normal;
+  font-size: 0.9em;
+  color: var(--color-muted);
+}
+
+/* One entry: a bar on the left, like a quote. */
+.change-entry {
+  margin: 0 0 var(--space-2) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-left: 2px solid var(--color-border);
+  scroll-margin-top: var(--space-3);
+}
+
+.change-entry:focus {
+  outline: none;
+}
+
+.change-entry:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.change-title-row {
+  overflow-wrap: anywhere;
+}
+
+.change-title {
+  display: inline;
+  margin: 0 var(--space-2) 0 0;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* A flag: a small pill (text, not colour only). */
+.change-flag {
+  display: inline-block;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-1);
+  font: inherit;
+  font-size: 0.85em;
+  color: var(--color-fg);
+  background: var(--color-bg);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+}
+
+button.change-inferred {
+  border-style: dashed;
+  cursor: help;
+}
+
+/* A head: the − / + glyph in its own column, the code wraps after it. */
+.change-head {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+}
+
+.change-glyph {
+  font-family: var(--font-mono);
+}
+
+.change-head-before .change-glyph {
+  color: var(--color-change-removed);
+}
+
+.change-head-after .change-glyph {
+  color: var(--color-change-added);
+}
+
+/* A token that differs from the other side: a tint and an underline,
+   so not colour only. */
+.head-mark {
+  color: inherit;
+  background: var(--color-head-mark);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .head-mark {
+    outline: 1px solid CanvasText;
+  }
+}
+
+.change-note,
+.change-notice {
+  margin: 0 0 var(--space-1) 2ch;
+  color: var(--color-muted);
+}
+
+.change-notice {
+  margin-left: 0;
+}

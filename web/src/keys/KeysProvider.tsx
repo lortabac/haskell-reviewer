@@ -37,7 +37,7 @@ export type KeyHandler = () => false | Done;
 
 export type KeyActions = Partial<Record<ActionId, KeyHandler>>;
 
-export type ViewName = "docs" | "source" | "refs" | "diff";
+export type ViewName = "docs" | "source" | "refs" | "changes" | "diff";
 
 export type ToView = Exclude<ViewName, "refs">;
 
@@ -54,9 +54,11 @@ export interface ViewLinks {
   source: () => string | undefined;
   // The diff of this page's file (diff mode only). Undefined: none.
   diff?: () => string | undefined;
-  // Where 1 / 2 / 3 and the header links go: the same place in the
-  // other view. Undefined: docs() / source() / diff(). null: none here
-  // (said).
+  // The Changes view (diff mode only). Not given: its top.
+  changes?: () => string | undefined;
+  // Where 1 / 2 / 3 / 4 and the header links go: the same place in the
+  // other view. Undefined: docs() / source() / changes() / diff().
+  // null: none here (said).
   at?: (to: ToView) => ViewTarget | null | undefined;
   // What to say when a view has no target here, if not the default.
   missing?: (to: ToView) => string | undefined;
@@ -80,6 +82,7 @@ export interface SideGo {
 // base / head in the header and b (D-349, D-363). go: top is the
 // other page's top (the header link); at, only on use: the exact place
 // (else top). off: why not. here: the page does it (the diff view).
+// both-off: both items off, b says why (the Changes view).
 export type SideTarget =
   | {
       kind: "go";
@@ -89,6 +92,7 @@ export type SideTarget =
       leave?: () => void;
     }
   | { kind: "off"; side: DiffSessionSide; why: string }
+  | { kind: "both-off"; why: string }
   | { kind: "here"; run: (fromKey: boolean) => Done };
 
 export const noOtherSide = "No other side for this page.";
@@ -100,6 +104,8 @@ export const noLocation = "No location here.";
 
 export interface KeysApi {
   links: Accessor<ViewLinks | undefined>;
+  // Where the header's item of a view goes. Undefined: muted.
+  viewHref: (to: ToView) => string | undefined;
   // Go to the other view, keeping the place.
   goView: (to: ToView) => void;
   // opener: the button that opened it, to get focus back if nothing
@@ -191,8 +197,12 @@ function stack<T>(): {
 const missingWords = {
   docs: "No docs for this page.",
   source: "No source for this page.",
+  changes: "No changes for this page.",
   diff: "No diff for this page.",
 };
+
+// The Changes view's top (SPEC §4.1).
+export const changesPath = "/changes";
 
 export function KeysProvider(props: ParentProps): JSX.Element {
   const prefs = usePrefs();
@@ -254,16 +264,31 @@ export function KeysProvider(props: ParentProps): JSX.Element {
     ),
   );
 
-  const goView = (to: ToView): void => {
+  // Changes: every page has it in diff mode, Home and text search too
+  // (D-388), unless the page says otherwise.
+  const viewHref = (to: ToView): string | undefined => {
     const l = links();
-    if (l === undefined) return;
-    if (l.current === to) return;
-    if (to === "diff" && session.mode !== "diff") {
+    if (to !== "changes") return l?.[to]?.();
+    if (session.mode !== "diff") return undefined;
+    return l?.changes === undefined ? changesPath : l.changes();
+  };
+
+  const goView = (to: ToView): void => {
+    const diffOnly = to === "diff" || to === "changes";
+    if (diffOnly && session.mode !== "diff") {
       say(notDiffMode);
       return;
     }
+    const l = links();
+    if (l === undefined) {
+      // A page with no views (Home, text search): only Changes.
+      const href = to === "changes" ? viewHref(to) : undefined;
+      if (href !== undefined) navigate(href);
+      return;
+    }
+    if (l.current === to) return;
     const a = l.at?.(to);
-    const t = a === null ? undefined : (a ?? hrefOnly(l[to]?.()));
+    const t = a === null ? undefined : (a ?? hrefOnly(viewHref(to)));
     if (t === undefined) {
       say(l.missing?.(to) ?? missingWords[to]);
       return;
@@ -297,6 +322,9 @@ export function KeysProvider(props: ParentProps): JSX.Element {
     }
     switch (t.kind) {
       case "off":
+        say(t.why);
+        return;
+      case "both-off":
         say(t.why);
         return;
       case "here":
@@ -383,6 +411,9 @@ export function KeysProvider(props: ParentProps): JSX.Element {
       case "sourceView":
         goView("source");
         return true;
+      case "changesView":
+        goView("changes");
+        return true;
       case "diffView":
         goView("diff");
         return true;
@@ -436,6 +467,7 @@ export function KeysProvider(props: ParentProps): JSX.Element {
 
   const api: KeysApi = {
     links,
+    viewHref,
     goView,
     openHelp: (from) => {
       opener = from;

@@ -1,0 +1,305 @@
+// The Changes view (D-386, D-388) on fixtures/repos/semantic.sh:
+// groups, heads and marks, the inferred tip, j / k, the header, a hash
+// URL, browse mode, axe.
+import type { Locator, Page } from "@playwright/test";
+import { encode } from "cbor-x";
+import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
+import { grantClipboard, nextWrite, stubWriteText } from "./support/copy";
+import { expect, tabKey, test } from "./support/fixtures";
+import type { Server } from "./support/server";
+
+const diff = "HEAD~1..HEAD";
+
+async function start(
+  startServer: (o: { root: string; diff?: string }) => Promise<Server>,
+  root: string,
+  withDiff = true,
+): Promise<Server> {
+  const server = await startServer(withDiff ? { root, diff } : { root });
+  await server.waitForLog(/indexing: done/, 20_000);
+  return server;
+}
+
+const main = (page: Page): Locator => page.locator("#main");
+const entries = (page: Page): Locator =>
+  main(page).locator("section.change-entry");
+const entry = (page: Page, title: string): Locator =>
+  entries(page).filter({
+    has: page.locator(".change-title", { hasText: new RegExp(`^${title}$`) }),
+  });
+const status = (page: Page) => page.locator(".keys-status");
+
+async function openChanges(page: Page, server: Server, hash = "") {
+  await page.goto(server.base + "changes" + hash);
+  await expect(entries(page).first()).toBeVisible();
+}
+
+// The focused entry's title, once it has one.
+async function focusedIs(page: Page, title: string) {
+  await expect(entry(page, title)).toBeFocused();
+}
+
+test("groups in order, closed ones, heads with marks", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  await expect(main(page).locator("h1")).toHaveText("Changes");
+  await expect(main(page).locator("details.change-group h2")).toHaveText([
+    "Signature changes (14)",
+    "Added (4)",
+    "Removed (3)",
+    "Body changes (4)",
+    "Docs changes (1)",
+    "Moved or renamed only (2)",
+    "Formatting only (2)",
+  ]);
+  const groups = main(page).locator("details.change-group");
+  await expect(groups.nth(5)).not.toHaveAttribute("open", /.*/);
+  await expect(groups.nth(6)).not.toHaveAttribute("open", /.*/);
+  await expect(groups.nth(0)).toHaveAttribute("open", "");
+  await expect(main(page).locator(".changes-summary")).toHaveText(
+    "30 entries in 20 modules.",
+  );
+  const named = entry(page, "class Named");
+  await expect(named.locator(".change-head-before")).toHaveText(
+    "−Before: class Named a where",
+  );
+  await expect(named.locator(".change-head-after mark")).toHaveText([
+    "Show",
+    "a",
+    "=>",
+  ]);
+  const area = entry(page, "method area");
+  await expect(area.locator(".change-head-after mark")).toHaveText(["Integer"]);
+  // The module heading links to its docs.
+  await expect(
+    main(page).getByRole("link", { name: "Class", exact: true }).first(),
+  ).toHaveAttribute("href", /\/docs\/head\/Class$/);
+});
+
+test("inferred: the score in its tip and its description", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const body = entry(page, "newBody");
+  await expect(body.locator(".change-flag").first()).toHaveText(
+    "renamed from oldBody",
+  );
+  const inferred = body.getByRole("button", { name: "inferred" });
+  await expect(inferred).toHaveAccessibleDescription(
+    "Paired by similarity: 87%",
+  );
+  await expect(inferred).toHaveAttribute(
+    "data-tip",
+    "Paired by similarity: 87%",
+  );
+  await inferred.click();
+  await expect(status(page)).toHaveText("Paired by similarity: 87%");
+});
+
+test("j / k and n / p move between entries; closed groups are skipped", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  await main(page).locator("h1").focus();
+  await page.keyboard.press("j");
+  await focusedIs(page, "class Named");
+  await page.keyboard.press("j");
+  await focusedIs(page, "method area");
+  await page.keyboard.press("k");
+  await focusedIs(page, "class Named");
+  await page.keyboard.press("n");
+  await focusedIs(page, "method area");
+  await page.keyboard.press("p");
+  await focusedIs(page, "class Named");
+  // The last open entry is in Docs changes: then no more.
+  await entry(page, "docsF").focus();
+  await page.keyboard.press("j");
+  await expect(status(page)).toHaveText("No more changes.");
+  await focusedIs(page, "docsF");
+});
+
+test("header: Changes current, sides off, Copy location, ] and 4", async ({
+  page,
+  context,
+  browserName,
+  startServer,
+  semanticProject,
+}) => {
+  await grantClipboard(context, browserName);
+  await stubWriteText(page);
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const views = page.getByRole("navigation", { name: "View" });
+  await expect(views.locator('[aria-current="page"]')).toHaveText("Changes");
+  await expect(views).toHaveText(
+    "Docs (not available)Source (not available)ChangesDiff (not available)",
+  );
+  const sides = page.getByRole("group", { name: "Side" });
+  for (const s of ["base", "head"]) {
+    const b = sides.getByRole("button", { name: s });
+    await expect(b).toHaveAttribute("aria-disabled", "true");
+    await expect(b).toHaveAccessibleDescription("This page shows both sides.");
+  }
+  await main(page).locator("h1").focus();
+  await page.keyboard.press("j");
+  await focusedIs(page, "class Named");
+  const text = await nextWrite(page, () =>
+    page.getByRole("button", { name: "Copy location" }).click(),
+  );
+  expect(text).toBe("sem/src/Class.hs:7");
+  await entry(page, "class Named").focus();
+  await page.keyboard.press("]");
+  await expect(status(page)).toHaveText("Not on this page.");
+  await page.keyboard.press("b");
+  await expect(status(page)).toHaveText("This page shows both sides.");
+  await page.keyboard.press("4");
+  await expect(status(page)).toHaveText("No diff for this page.");
+});
+
+test("3 from docs and Home goes to the top; 4 from source to the diff", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await page.goto(server.base + "docs/head/Sig");
+  await expect(main(page).locator("h1").first()).toBeVisible();
+  await main(page).locator("h1").first().focus();
+  await page.keyboard.press("3");
+  await expect(page).toHaveURL(/\/changes$/);
+  await expect(entries(page).first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/docs\/head\/Sig$/);
+  // Home: the Changes item is live (D-388).
+  await page.goto(server.base);
+  await expect(main(page).locator("h1")).toHaveText("Home");
+  const item = page
+    .getByRole("navigation", { name: "View" })
+    .getByRole("link", { name: "Changes" });
+  await expect(item).toHaveAttribute("href", /\/changes$/);
+  await main(page).locator("h1").focus();
+  await page.keyboard.press("3");
+  await expect(page).toHaveURL(/\/changes$/);
+  await expect(entries(page).first()).toBeVisible();
+  // 4 from the source view: the diff (D-379).
+  await page.goto(server.base + "src/head/sem/src/Sig.hs#L3");
+  await expect(main(page).locator(".code-view")).toBeVisible();
+  await main(page).locator('.code-row[data-line="3"] .code-cell').click();
+  await page.keyboard.press("4");
+  await expect(page).toHaveURL(/\/diff\/sem\/src\/Sig\.hs#head-L3$/);
+});
+
+test("a hash URL focuses its entry, opening its group", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server, "#Fmt@val%3AfmtF");
+  await focusedIs(page, "fmtF");
+  await expect(
+    main(page).locator('details.change-group[data-change="formatting"]'),
+  ).toHaveAttribute("open", "");
+  await openChanges(page, server, "#Nope@val%3Ax");
+  await expect(status(page)).toHaveText("Entry not found.");
+});
+
+test("titles are permalinks: Tab and Enter reach an entry", async ({
+  page,
+  browserName,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  // The hash differs: no title is "current".
+  await expect(main(page).locator(".change-title a[aria-current]")).toHaveCount(
+    0,
+  );
+  const link = entry(page, "method area").locator(".change-title a");
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/changes#Class@val%3Aarea$/);
+  await focusedIs(page, "method area");
+  // Tab from the entry: its title link again (the next stop).
+  await page.keyboard.press(tabKey(browserName));
+  await expect(link).toBeFocused();
+});
+
+test("browse mode: Not in diff mode", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root, false);
+  await page.goto(server.base + "changes");
+  await expect(main(page)).toContainText("Not in diff mode.");
+  await expect(
+    page.getByRole("navigation", { name: "View" }).getByText("Changes"),
+  ).toHaveCount(0);
+});
+
+test("768 px: no sideways scroll", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await openChanges(page, server);
+  await noSideways(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await noSideways(page);
+});
+
+for (const t of themes) {
+  test(`axe, ${t.scheme} theme: pending and ready`, async ({
+    page,
+    startServer,
+    semanticProject,
+  }) => {
+    const server = await start(startServer, semanticProject.root);
+    await page.emulateMedia({ colorScheme: t.scheme });
+    // Pending: a made-up answer (the real one is ready by now).
+    const pending = encode({
+      generation: 1,
+      kind: "pending",
+      ready: 12,
+      total: 40,
+    }) as Uint8Array;
+    await page.route("**/api/changes", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/cbor",
+        body: Buffer.from(pending),
+      }),
+    );
+    await page.goto(server.base + "changes");
+    await expect(main(page)).toContainText("Loading changes… 12 of 40 modules");
+    await expectNoAxeViolations(page, `changes, pending (${t.scheme})`);
+    await page.unroute("**/api/changes");
+    await openChanges(page, server);
+    // Open the closed groups too.
+    const closed = main(page).locator(
+      "details.change-group:not([open]) > summary",
+    );
+    await expect(closed).toHaveCount(2);
+    await closed.first().click();
+    await expect(closed).toHaveCount(1);
+    await closed.first().click();
+    await expect(closed).toHaveCount(0);
+    await entry(page, "newBody").getByRole("button").focus();
+    await expectNoAxeViolations(page, `changes, ready (${t.scheme})`);
+  });
+}

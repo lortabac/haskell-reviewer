@@ -37,12 +37,21 @@ function token(t: CodeToken, links: Links): JSX.Element {
   );
 }
 
-function tokens(code: Tokens, links: Links): JSX.Element {
+// Tokens that differ from the other side (the Changes view, D-385).
+export type Marks = ReadonlySet<CodeToken>;
+
+function tokens(code: Tokens, links: Links, marks?: Marks): JSX.Element {
   // An accessor as a child: Solid tracks it on its own (the types
   // don't say so).
-  return links.live
-    ? (liveTokens(code, links) as unknown as JSX.Element)
-    : code.map((t) => token(t, links));
+  if (links.live) return liveTokens(code, links) as unknown as JSX.Element;
+  if (marks === undefined) return code.map((t) => token(t, links));
+  return code.map((t) =>
+    marks.has(t) ? (
+      <mark class="head-mark">{token(t, links)}</mark>
+    ) : (
+      token(t, links)
+    ),
+  );
 }
 
 // Tokens as they are now. One memo per block, not per token (a big
@@ -76,13 +85,14 @@ export function Code(props: { code: Tokens }): JSX.Element {
 // A head or signature that wraps before top-level arrows (SPEC §5.5):
 // each part is a box that stays whole if it fits, and the lines after
 // the first are indented (docs.css). Never scrolls sideways.
-export function Signature(props: { code: Tokens }): JSX.Element {
+// marks: tokens to mark, by object (wrapParts keeps them).
+export function Signature(props: { code: Tokens; marks?: Marks }): JSX.Element {
   const links = useLinks();
   // Cut by text only: links never move the cuts.
   const parts = () =>
     wrapParts(props.code).flatMap((part, i) => [
       i === 0 ? null : " ",
-      <span class="sig-part">{tokens(part, links)}</span>,
+      <span class="sig-part">{tokens(part, links, props.marks)}</span>,
     ]);
   return <code class="sig">{parts()}</code>;
 }

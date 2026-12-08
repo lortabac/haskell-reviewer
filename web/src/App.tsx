@@ -3,6 +3,7 @@ import { type JSX, untrack } from "solid-js";
 import { basePath } from "./base";
 import type { Prefs } from "./api/prefs";
 import { browseSession, type Session } from "./api/session";
+import { ChangesView } from "./changes/ChangesView";
 import { DiffView } from "./diff/DiffView";
 import { DocsView } from "./docs/DocsView";
 import { FileView } from "./files/FileView";
@@ -48,6 +49,7 @@ export function App(props: {
         <Route path="/src/:side/*path" component={FileView} />
         <Route path="/md/:side/*path" component={MarkdownView} />
         <Route path="/diff/*path" component={DiffView} />
+        <Route path="/changes" component={ChangesView} />
         <Route path="/search/:side" component={TextSearchView} />
         <Route path="*" component={NotFound} />
       </Router>

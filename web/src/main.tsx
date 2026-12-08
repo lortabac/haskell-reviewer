@@ -24,6 +24,7 @@ import "./styles/search.css";
 import "./styles/refs.css";
 import "./styles/keys.css";
 import "./styles/copy.css";
+import "./styles/changes.css";
 
 installTips();
 

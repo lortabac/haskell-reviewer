@@ -1,8 +1,9 @@
-// Docs / Source in the header, and Diff in diff mode (SPEC §4.1, D-298,
-// D-348, D-363). On every page: a view this page has none of (or
-// every view, on Home and text search) is muted text, said "(not
-// available)". A plain click goes to the same place in the other view,
-// like 1, 2 and 3; the href itself is the page's top (for a new tab).
+// Docs / Source in the header, and Changes / Diff in diff mode (SPEC
+// §4.1, D-298, D-348, D-363, D-379). On every page: a view this page
+// has none of (on Home and text search, all but Changes) is muted
+// text, said "(not available)". A plain click goes to the same place
+// in the other view, like 1, 2, 3 and 4; the href itself is the page's
+// top (for a new tab).
 // A plain click on the current one does nothing. data-label: a hidden
 // bold copy keeps the width the same, bold or not.
 import { useResolvedPath } from "@solidjs/router";
@@ -26,12 +27,16 @@ const views: Item[] = [
   { to: "source", label: "Source", action: "sourceView" },
 ];
 
-// Diff only in diff mode.
-const diffView: Item = { to: "diff", label: "Diff", action: "diffView" };
+// Changes and Diff only in diff mode.
+const diffViews: Item[] = [
+  { to: "changes", label: "Changes", action: "changesView" },
+  { to: "diff", label: "Diff", action: "diffView" },
+];
 
 export function ViewSwitch(): JSX.Element {
   const session = useSession();
-  const list = () => (session.mode === "diff" ? [...views, diffView] : views);
+  const list = () =>
+    session.mode === "diff" ? [...views, ...diffViews] : views;
   return (
     <nav class="view-switch" aria-label="View" data-slot="views">
       <For each={list()}>{(v) => <ViewItem {...v} />}</For>
@@ -53,7 +58,7 @@ function ViewItem(props: Item): JSX.Element {
   };
   return (
     <Show
-      when={links()?.[props.to]?.()}
+      when={keys?.viewHref(props.to)}
       fallback={
         <span class="view-missing" data-label={props.label}>
           {props.label}

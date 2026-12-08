@@ -303,8 +303,9 @@ The UI has a fixed **frame** and one **main view** at a time.
     the whole width.
   - The project name (hidden below 80rem).
   - The view switch: Docs · Source, and in diff mode Changes · Diff
-    (Changes: M4; D-298, D-379). On every page; a view the page doesn't
-    have is muted and read as "(not available)".
+    (D-298, D-379). On every page; a view the page doesn't have is
+    muted and read as "(not available)". In diff mode Changes is live
+    on every page, Home and text search too (D-388).
   - Revisions, diff mode only (D-335): a button with the `--diff` text
     as typed (`main..feature`; with the working tree as head
     `HEAD..worktree`), cut when long. It opens a popover with the
@@ -321,7 +322,8 @@ The UI has a fixed **frame** and one **main view** at a time.
     (like `b`), or is off with the reason when the location is only on
     this side ("Only on head."). Home and the top-level not-found page:
     both off ("No other side for this page."). The diff page: both off
-    ("This page shows both sides: use Other side.").
+    ("This page shows both sides: use Other side."). The Changes
+    view: both off ("This page shows both sides.", D-388).
   - The global search box.
   - Status lines (indexing, preference saves, key messages): one line,
     cut, taking the room left (at least 6rem).
@@ -332,7 +334,8 @@ The UI has a fixed **frame** and one **main view** at a time.
     overlay, with the single-key shortcuts switch, §5.3).
 
   One row from 64rem up, two rows from 48 to 64rem (status lines and
-  the right group on the second), more rows below. Keys are not in
+  the right group on the second), more rows below. Small gaps
+  between the header's items (D-388). Keys are not in
   labels: a control's tip says "Key: r" ("Keys: g then r" for a
   sequence), with `aria-keyshortcuts` for one-key bindings, only while
   single-key shortcuts are on (D-365). The connection notices
@@ -855,6 +858,31 @@ Layout:
   with intra-line highlighting: the head tokens (comments and Haddock left
   out) that differ, compared by exact text and token kind (Myers). Names
   are as written, so a renamed declaration's own name is marked.
+- The page (D-388): the h1 "Changes", a line "30 entries in 19
+  modules." ("No declarations changed." when none), then one group
+  per class (a heading with its count of entries; all open when 500
+  entries or fewer, but "Moved or renamed only" and "Formatting only"
+  start closed). In a group, a heading per module (the main side's
+  module, linking to its docs, and the path), in sidebar order: head's
+  tree, then base's for modules only there (a removed entry in a
+  module still on head goes by head's tree). An entry: a title, a
+  link to the entry's own hash (kind word and name: "class Named", "method area", "instance Eq TS", a value's
+  bare name), flags as pills ("moved from A", "renamed from old",
+  "docs also changed", "follows Foo → Bar", "inferred" with the score
+  in its tip and description), then its head: one head, or for a
+  signature change base above head, marked − and +. A signature change
+  with no marks shows its head once and a muted note: for an instance
+  "The instance form or deriving strategy changed, or a
+  WARNING/DEPRECATED pragma.", else "A WARNING or DEPRECATED pragma
+  changed.". Notices: a shared key under its module, renames skipped
+  under the summary, a moved module in "Moved or renamed only". While
+  pending: "Loading changes… n of m modules"; on an error: "Couldn't
+  load the changes. See the terminal for details."; browse mode: "Not
+  in diff mode.". `j`/`k` and `n`/`p` move between the entries of open
+  groups ("No more changes." at the ends); `]`/`[` say "Not on this
+  page."; Copy location copies the focused entry's main side as
+  `path:first-last`. A hash URL focuses its entry and opens its group,
+  else "Entry not found.".
 - Each entry can be expanded to show the diff of *that declaration only*:
   the whole lines of each side's extent parts, in order, with a "⋯ n
   lines" marker between parts that don't touch; diffed as §11.4.7, even
@@ -1049,14 +1077,14 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 |-----|--------|
 | `/` | Focus global search (`"text"` in quotes searches file contents) |
 | `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff) |
-| `n` / `p` | Next / previous **change** (diff and source views; docs M4) |
+| `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`; docs M4) |
 | `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
 | `s` | Toggle the inline source of the focused declaration |
 | `f` | Find in file (source and diff views) |
-| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `2` and `4` act on the focused entry: the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. Changes, `4` = Diff and the declaration landings: M4 (until then `3` is Diff) |
+| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `2` and `4` act on the focused entry: the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. Until the declaration landings (M4/T10), `3` and the Changes item go to the top of `/changes`, and on `/changes` `1`, `2` and `4` say there is nothing (D-388) |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
 | `b` | View on the other side (base/head), at the same place (§5.1, D-349). Diff mode only |
 | `r` | Reload (§5.2, D-354): the Reload button in the header. Browse mode and `--diff REV` |
@@ -1236,7 +1264,8 @@ link in the grid, `1`/`2` (D-342).
   - each code block inside an LLM answer.
 - **Copy current location**, in the header, copies `path:line` (or
   `path:12-15` for a selection) on the current side (D-299). Always
-  there; off on pages with no location (D-363).
+  there; off on pages with no location (D-363). In the Changes view:
+  the focused entry's main side, `path:first-last` (D-388).
 - The `y` key copies the focused item's primary identifier.
 - Every copy gives brief visual feedback ("Copied" and the copied text,
   cut in the middle when long, D-301), and the same message is announced
@@ -1682,7 +1711,7 @@ appears at once and fills in progressively.
   `hs-source-dirs` with the same blob and settings is not changed (D-317).
   The Changes view waits for every changed module of both sides, then
   shows the whole list at once: no partial list. Meanwhile it says
-  "Loading changes… n of m" (D-386).
+  "Loading changes… n of m modules" (D-386, D-388).
 - Memory budget: 2 GiB for the large reference project in diff mode,
   with both sides indexed (D-361). The bench checks the RTS's peak heap
   (`max_mem_in_use`). The budget is for the reference projects (D-82). Hostile

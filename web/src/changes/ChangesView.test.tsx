@@ -1,0 +1,270 @@
+import { createSignal } from "solid-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Indexing } from "../api/events";
+import { defaultPrefs } from "../api/prefs";
+import { changesFixture } from "../../test/changes";
+import { cbor, stubFetch } from "../../test/fixtures";
+import { mountAppAt, unmountApp } from "../../test/mount";
+import { diffSession } from "../../test/sessions";
+import { changesTexts } from "./words";
+
+const ready = () => cbor(changesFixture("semantic"));
+const pending = cbor({ generation: 1, kind: "pending", ready: 12, total: 40 });
+
+function open(
+  url: string,
+  answer: [number, unknown] = [200, ready()],
+  opts: { browse?: boolean; indexing?: () => Indexing | undefined } = {},
+) {
+  const fetch = stubFetch({
+    "/tok/api/changes": answer,
+    "/tok/api/prefs": [200, defaultPrefs],
+  });
+  const root = mountAppAt(
+    url,
+    undefined,
+    opts.indexing,
+    null,
+    opts.browse === true ? undefined : diffSession,
+  );
+  const main = root.querySelector("main");
+  if (main === null) throw new Error("no main");
+  return { root, main, fetch };
+}
+
+const press = (key: string, code = `Key${key.toUpperCase()}`) =>
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key,
+      code,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+
+const status = () => document.querySelector(".keys-status")?.textContent;
+
+const entries = (main: HTMLElement) => [
+  ...main.querySelectorAll<HTMLElement>("section.change-entry"),
+];
+
+const focusedTitle = () =>
+  document.activeElement
+    ?.closest("section.change-entry")
+    ?.querySelector(".change-title")?.textContent;
+
+async function loaded(main: HTMLElement) {
+  await vi.waitFor(() => expect(entries(main).length).toBeGreaterThan(0));
+}
+
+afterEach(() => {
+  unmountApp();
+  vi.unstubAllGlobals();
+});
+
+describe("ChangesView", () => {
+  it("browse mode: not in diff mode, no fetch", async () => {
+    const { main, fetch } = open("/tok/changes", undefined, { browse: true });
+    await vi.waitFor(() =>
+      expect(main.textContent).toContain("Not in diff mode."),
+    );
+    expect(
+      fetch.mock.calls.some((c) => (c[0] as string).includes("api/changes")),
+    ).toBe(false);
+  });
+
+  it("groups, summary, heads with marks", async () => {
+    const { main } = open("/tok/changes");
+    await loaded(main);
+    expect(main.querySelector("h1")?.textContent).toBe("Changes");
+    expect(
+      [...main.querySelectorAll("details.change-group h2")].map(
+        (h) => h.textContent,
+      ),
+    ).toEqual([
+      "Signature changes (14)",
+      "Added (4)",
+      "Removed (3)",
+      "Body changes (4)",
+      "Docs changes (1)",
+      "Moved or renamed only (2)",
+      "Formatting only (2)",
+    ]);
+    const open_ = [...main.querySelectorAll("details.change-group")].map(
+      (d) => (d as HTMLDetailsElement).open,
+    );
+    expect(open_).toEqual([true, true, true, true, true, false, false]);
+    expect(main.querySelector(".changes-summary")?.textContent).toMatch(
+      "30 entries in 20 modules.",
+    );
+    const named = entries(main).find(
+      (e) => e.querySelector(".change-title")?.textContent === "class Named",
+    );
+    expect(named).toBeDefined();
+    const after = named!.querySelector(".change-head-after");
+    expect(
+      [...(after?.querySelectorAll("mark.head-mark") ?? [])].map(
+        (m) => m.textContent,
+      ),
+    ).toEqual(["Show", "a", "=>"]);
+    expect(named!.querySelector(".change-head-before")?.textContent).toBe(
+      "−Before: class Named a where",
+    );
+    const inferred = main.querySelector<HTMLElement>(".change-inferred");
+    expect(inferred?.dataset.tip).toBe("Paired by similarity: 87%");
+    const tip = document.getElementById(
+      inferred?.getAttribute("aria-describedby") ?? "",
+    );
+    expect(tip?.textContent).toBe("Paired by similarity: 87%");
+  });
+
+  it("pending, then ready on an indexing event", async () => {
+    const [ix, setIx] = createSignal<Indexing>();
+    const { main } = open("/tok/changes", [200, pending], { indexing: ix });
+    await vi.waitFor(() =>
+      expect(main.textContent).toContain("Loading changes… 12 of 40 modules"),
+    );
+    // No event yet: still pending.
+    expect(entries(main)).toHaveLength(0);
+    stubFetch({ "/tok/api/changes": [200, ready()] });
+    setIx({ generation: 1, side: "head", total: 40, ready: 40, failed: 0 });
+    await loaded(main);
+  });
+
+  it("a server error says so", async () => {
+    const { main } = open("/tok/changes", [500, "cannot compute changes"]);
+    await vi.waitFor(() =>
+      expect(main.textContent).toContain(changesTexts.failed),
+    );
+  });
+
+  it("j / k and n / p step entries; a closed group is skipped", async () => {
+    const { main } = open("/tok/changes");
+    await loaded(main);
+    // No layout here: start from the first entry.
+    entries(main)[0]!.focus();
+    expect(focusedTitle()).toBe("class Named");
+    press("j");
+    expect(focusedTitle()).toBe("method area");
+    press("k");
+    expect(focusedTitle()).toBe("class Named");
+    press("n");
+    expect(focusedTitle()).toBe("method area");
+    press("p");
+    expect(focusedTitle()).toBe("class Named");
+    // The last open entry: then no more (Moved and Formatting closed).
+    const visible = entries(main).filter(
+      (e) => e.closest("details:not([open])") === null,
+    );
+    visible.at(-1)!.focus();
+    press("j");
+    expect(status()).toBe(changesTexts.noMore);
+  });
+
+  it("header: Changes current, sides off, ] says why, 4 has no diff", async () => {
+    const { root, main } = open("/tok/changes");
+    await loaded(main);
+    const nav = root.querySelector('nav[aria-label="View"]')!;
+    const cur = nav.querySelector('[aria-current="page"]');
+    expect(cur?.textContent).toBe("Changes");
+    expect(nav.textContent).toBe(
+      "Docs (not available)Source (not available)ChangesDiff (not available)",
+    );
+    const sides = root.querySelectorAll('[data-slot="sides"] button');
+    expect(sides).toHaveLength(2);
+    press("b");
+    expect(status()).toBe(changesTexts.bothSides);
+    press("]", "BracketRight");
+    expect(status()).toBe(changesTexts.notHere);
+    press("4", "Digit4");
+    expect(status()).toBe("No diff for this page.");
+  });
+
+  it("Copy location: the focused entry's main side", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const { root, main } = open("/tok/changes");
+    await loaded(main);
+    entries(main)[0]!.focus();
+    root.querySelector<HTMLButtonElement>(".copy-location")!.click();
+    await vi.waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("sem/src/Class.hs:7"),
+    );
+  });
+
+  it("a hash focuses its entry, opening its group", async () => {
+    const { main } = open("/tok/changes#Fmt@val%3AfmtF");
+    await loaded(main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("fmtF"));
+    const d = document.activeElement?.closest("details");
+    expect(d?.open).toBe(true);
+  });
+
+  it("each title is a permalink: Tab reaches it, a click focuses the entry", async () => {
+    const { main } = open("/tok/changes");
+    await loaded(main);
+    const link = main.querySelector<HTMLAnchorElement>(
+      "section.change-entry .change-title a",
+    );
+    expect(link?.getAttribute("href")).toBe("/tok/changes#Class@class%3ANamed");
+    expect(link?.tabIndex).toBe(0);
+    // Not "current": the hash differs.
+    for (const a of main.querySelectorAll(".change-title a")) {
+      expect(a.hasAttribute("aria-current")).toBe(false);
+      expect(a.classList.contains("active")).toBe(false);
+    }
+    link!.click();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("class Named"));
+    expect(window.location.hash).toBe("#Class@class%3ANamed");
+  });
+
+  it("a click on the entry the URL already names focuses it again", async () => {
+    const { main } = open("/tok/changes#Fmt@val%3AfmtF");
+    await loaded(main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("fmtF"));
+    main.querySelector<HTMLElement>("h1")!.focus();
+    expect(focusedTitle()).toBeUndefined();
+    const fmt = entries(main).find(
+      (e) => e.querySelector(".change-title")?.textContent === "fmtF",
+    );
+    fmt!.querySelector<HTMLAnchorElement>(".change-title a")!.click();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("fmtF"));
+    expect(window.location.hash).toBe("#Fmt@val%3AfmtF");
+  });
+
+  it("an unknown hash says so", async () => {
+    const { main } = open("/tok/changes#Nope@val:x");
+    await loaded(main);
+    await vi.waitFor(() => expect(status()).toBe(changesTexts.notFound));
+  });
+});
+
+describe("Changes item elsewhere (D-388)", () => {
+  it("on Home in diff mode: live, and 3 goes to /changes", async () => {
+    const { root } = open("/tok/");
+    const link = await vi.waitFor(() => {
+      const a = [...root.querySelectorAll('nav[aria-label="View"] a')].find(
+        (x) => x.textContent === "Changes",
+      );
+      expect(a).toBeDefined();
+      return a!;
+    });
+    expect(link.getAttribute("href")).toBe("/tok/changes");
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/changes"),
+    );
+  });
+
+  it("browse mode: no Changes item, 3 says not in diff mode", async () => {
+    const { root } = open("/tok/", undefined, { browse: true });
+    await vi.waitFor(() =>
+      expect(root.querySelector('nav[aria-label="View"]')).not.toBeNull(),
+    );
+    expect(
+      root.querySelector('nav[aria-label="View"]')?.textContent,
+    ).not.toContain("Changes");
+    press("3", "Digit3");
+    expect(status()).toBe("Not in diff mode.");
+  });
+});
