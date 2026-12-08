@@ -512,8 +512,9 @@ describe("Changes entries (D-389)", () => {
       )!
       .click();
     await vi.waitFor(() => expect(status()).toBe(changesTexts.shownSplit));
-    // Focus on the added half; both halves in their groups.
-    expect(focusedTitle()).toBe("newBody");
+    // Focus on the added half (a frame after the status); both halves in
+    // their groups.
+    await vi.waitFor(() => expect(focusedTitle()).toBe("newBody"));
     const added = document.activeElement!.closest("details");
     expect(added?.getAttribute("data-change")).toBe("added");
     const old = entryOf(main, "oldBody");
@@ -526,10 +527,12 @@ describe("Changes entries (D-389)", () => {
     );
     pair!.click();
     await vi.waitFor(() => expect(status()).toBe(changesTexts.pairedAgain));
+    await vi.waitFor(() =>
+      expect(
+        document.activeElement!.closest("details")?.getAttribute("data-change"),
+      ).toBe("body"),
+    );
     expect(focusedTitle()).toBe("newBody");
-    expect(
-      document.activeElement!.closest("details")?.getAttribute("data-change"),
-    ).toBe("body");
     expect(
       entries(main).some(
         (e) => e.querySelector(".change-title")?.textContent === "oldBody",
@@ -550,8 +553,7 @@ describe("Changes entries (D-389)", () => {
       )!
       .click();
     await vi.waitFor(() => expect(status()).toBe(changesTexts.shownSplit));
-    await new Promise((r) => requestAnimationFrame(r));
-    expect(focusedTitle()).toBe("newBody");
+    await vi.waitFor(() => expect(focusedTitle()).toBe("newBody"));
     h1.focus();
     await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => requestAnimationFrame(r));
