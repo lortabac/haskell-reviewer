@@ -6,7 +6,10 @@ import { changesFixture } from "../../test/changes";
 import { cbor, stubFetch } from "../../test/fixtures";
 import { mountAppAt, unmountApp } from "../../test/mount";
 import { diffSession } from "../../test/sessions";
+import type { GenerationState } from "../events/generation";
 import { changesTexts } from "./words";
+
+const entrySel = "section.change-entry";
 
 const ready = () => cbor(changesFixture("semantic"));
 const pending = cbor({ generation: 1, kind: "pending", ready: 12, total: 40 });
@@ -266,5 +269,383 @@ describe("Changes item elsewhere (D-388)", () => {
     ).not.toContain("Changes");
     press("3", "Digit3");
     expect(status()).toBe("Not in diff mode.");
+  });
+});
+
+// The semantic answer, changed by f.
+function readyWith(f: (a: Record<string, unknown>) => void = () => {}) {
+  const a = changesFixture("semantic");
+  f(a);
+  return cbor(a);
+}
+
+// A decl answer: bodyF's two lines, the second changed, with marks.
+const bodyDecl = cbor({
+  generation: 1,
+  kind: "ready",
+  ignoreWhitespace: false,
+  base: {
+    path: "sem/src/Body.hs",
+    lines: [
+      { kind: "code", line: 3, text: "bodyF :: Int -> Int", marks: [] },
+      { kind: "code", line: 4, text: "bodyF x = x * 2", marks: [[15, 16]] },
+    ],
+  },
+  head: {
+    path: "sem/src/Body.hs",
+    lines: [
+      { kind: "code", line: 3, text: "bodyF :: Int -> Int", marks: [] },
+      { kind: "code", line: 4, text: "bodyF x = x * 3", marks: [[15, 16]] },
+    ],
+  },
+  diff: {
+    kind: "lines",
+    runs: [
+      ["equal", 1],
+      ["delete", 1],
+      ["insert", 1],
+    ],
+  },
+});
+
+// Like open, with a function for the routes stubFetch doesn't match.
+function openWith(
+  url: string,
+  changes: Uint8Array | (() => Uint8Array),
+  decl: (url: string) => [number, unknown] = () => [200, bodyDecl],
+  generation?: GenerationState,
+) {
+  const calls: string[] = [];
+  const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
+    const u =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.pathname + input.search
+          : input.url;
+    calls.push(u);
+    const [status, body] = u.startsWith("/tok/api/changes/decl?")
+      ? decl(u)
+      : u === "/tok/api/changes"
+        ? [200, typeof changes === "function" ? changes() : changes]
+        : u === "/tok/api/prefs"
+          ? [200, defaultPrefs]
+          : [404, "not found"];
+    return Promise.resolve(
+      body instanceof Uint8Array
+        ? new Response(new Uint8Array(body), {
+            status,
+            headers: { "Content-Type": "application/cbor" },
+          })
+        : new Response(JSON.stringify(body), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          }),
+    );
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const root = mountAppAt(
+    url,
+    undefined,
+    undefined,
+    null,
+    diffSession,
+    generation,
+  );
+  const main = root.querySelector("main");
+  if (main === null) throw new Error("no main");
+  return { root, main, calls };
+}
+
+const entryOf = (main: HTMLElement, title: string) => {
+  const e = entries(main).find(
+    (x) => x.querySelector(".change-title")?.textContent === title,
+  );
+  if (e === undefined) throw new Error(`no entry ${title}`);
+  return e;
+};
+
+describe("Changes entries (D-389)", () => {
+  it("s shows and hides the focused entry's diff, with marks", async () => {
+    const { main, calls } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    main.querySelector<HTMLElement>("h1")!.focus();
+    press("s");
+    expect(status()).toBe(changesTexts.noEntry);
+    const body = entryOf(main, "bodyF");
+    body.focus();
+    press("s");
+    const toggle = body.querySelector<HTMLElement>(".change-diff-toggle")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await vi.waitFor(() =>
+      expect(body.querySelectorAll("tr.dd-row")).toHaveLength(3),
+    );
+    expect(
+      calls.some((c) =>
+        c.startsWith(
+          "/tok/api/changes/decl?side=head&module=Body&decl=val%3AbodyF&line=3",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      [...body.querySelectorAll("mark.dd-mark")].map((m) => m.textContent),
+    ).toEqual(["2", "3"]);
+    expect(body.querySelector("caption")?.textContent).toBe("sem/src/Body.hs");
+    const box = body.querySelector(".dd-box")!;
+    expect(box.getAttribute("aria-label")).toBe("Diff of bodyF");
+    expect(box.getAttribute("tabindex")).toBe("0");
+    press("s");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(body.querySelector(".dd-box")).toBeNull();
+  });
+
+  it("a gone entry says reload; a long one links to the file diff, no fetch", async () => {
+    const { main, calls } = openWith(
+      "/tok/changes",
+      readyWith((a) => {
+        const es = a.entries as {
+          head: { id: string; lines: number[] } | null;
+        }[];
+        const sig = es.find((e) => e.head?.id === "val:sigF");
+        if (sig?.head) sig.head.lines = [1, 500];
+      }),
+      () => [404, { generation: 1, kind: "not-found", what: "entry" }],
+    );
+    await loaded(main);
+    const body = entryOf(main, "bodyF");
+    body.querySelector<HTMLElement>(".change-diff-toggle")!.click();
+    await vi.waitFor(() =>
+      expect(body.textContent).toContain(changesTexts.diffGone),
+    );
+    const sig = entryOf(main, "sigF");
+    const before = calls.length;
+    sig.querySelector<HTMLElement>(".change-diff-toggle")!.click();
+    await vi.waitFor(() =>
+      expect(sig.textContent).toContain("Too long to show here (500 lines)."),
+    );
+    expect(sig.querySelector(".dd-note a")?.getAttribute("href")).toBe(
+      "/tok/diff/sem/src/Sig.hs#head-L1",
+    );
+    expect(calls.slice(before).some((c) => c.includes("changes/decl"))).toBe(
+      false,
+    );
+  });
+
+  it("Enter opens the source at the entry; Back focuses it again", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const body = entryOf(main, "bodyF");
+    // The diff is open: Back keeps it.
+    body.querySelector<HTMLElement>(".change-diff-toggle")!.click();
+    body.focus();
+    body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/src/head/sem/src/Body.hs"),
+    );
+    expect(window.location.hash).toBe("#L3");
+    window.history.back();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
+    const again = entryOf(main, "bodyF");
+    expect(
+      again.querySelector(".change-diff-toggle")?.getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  it("Movements only: the URL, the summary, the hash kept, a hidden hash", async () => {
+    const { main } = openWith("/tok/changes#Body@val%3AbodyF", readyWith());
+    await loaded(main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
+    const box = main.querySelector<HTMLInputElement>(
+      ".changes-filter input[type=checkbox]",
+    )!;
+    expect(box.checked).toBe(false);
+    box.focus();
+    box.click();
+    await vi.waitFor(() =>
+      expect(window.location.search).toBe("?only=movements"),
+    );
+    expect(window.location.hash).toBe("#Body@val%3AbodyF");
+    await vi.waitFor(() =>
+      expect(main.querySelector(".changes-summary")?.textContent).toBe(
+        "4 of 30 entries shown (movements only).",
+      ),
+    );
+    expect(
+      entries(main).map((e) => e.querySelector(".change-title")?.textContent),
+    ).toEqual(["movedSig", "newBody", "movedF", "newName"]);
+    // The hash was handled: focus stays on the box.
+    expect(document.activeElement).toBe(box);
+    unmountApp();
+    const again = openWith(
+      "/tok/changes?only=movements#Body@val%3AbodyF",
+      readyWith(),
+    );
+    await loaded(again.main);
+    await vi.waitFor(() => expect(status()).toBe(changesTexts.hiddenByFilter));
+  });
+
+  it("no movements: says so", async () => {
+    const { main } = openWith(
+      "/tok/changes?only=movements",
+      readyWith((a) => {
+        const es = a.entries as { moved: boolean; renamed: boolean }[];
+        a.entries = es.filter((e) => !e.moved && !e.renamed);
+        a.notices = [];
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(main.querySelector(".changes-summary")?.textContent).toBe(
+        changesTexts.noMovements,
+      ),
+    );
+  });
+
+  it("Show as removed + added, then Pair again", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const body = entryOf(main, "newBody");
+    body
+      .querySelector<HTMLButtonElement>(
+        `button.change-action:not(.change-diff-toggle)`,
+      )!
+      .click();
+    await vi.waitFor(() => expect(status()).toBe(changesTexts.shownSplit));
+    // Focus on the added half (a frame after the status); both halves in
+    // their groups.
+    await vi.waitFor(() => expect(focusedTitle()).toBe("newBody"));
+    const added = document.activeElement!.closest("details");
+    expect(added?.getAttribute("data-change")).toBe("added");
+    const old = entryOf(main, "oldBody");
+    expect(old.closest("details")?.getAttribute("data-change")).toBe("removed");
+    expect(old.querySelector(".change-flag")?.textContent).toBe(
+      "was paired with newBody",
+    );
+    const pair = [...old.querySelectorAll("button")].find(
+      (b) => b.textContent === changesTexts.pairAgain,
+    );
+    pair!.click();
+    await vi.waitFor(() => expect(status()).toBe(changesTexts.pairedAgain));
+    await vi.waitFor(() =>
+      expect(
+        document.activeElement!.closest("details")?.getAttribute("data-change"),
+      ).toBe("body"),
+    );
+    expect(focusedTitle()).toBe("newBody");
+    expect(
+      entries(main).some(
+        (e) => e.querySelector(".change-title")?.textContent === "oldBody",
+      ),
+    ).toBe(false);
+  });
+
+  it("a hash focuses once: focus moved away stays there", async () => {
+    const { main } = openWith("/tok/changes#Fmt@val%3AfmtF", readyWith());
+    await loaded(main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("fmtF"));
+    const h1 = main.querySelector<HTMLElement>("h1")!;
+    h1.focus();
+    // The list is drawn again (a split): the hash is not landed again.
+    entryOf(main, "newBody")
+      .querySelector<HTMLButtonElement>(
+        "button.change-action:not(.change-diff-toggle)",
+      )!
+      .click();
+    await vi.waitFor(() => expect(status()).toBe(changesTexts.shownSplit));
+    await vi.waitFor(() => expect(focusedTitle()).toBe("newBody"));
+    h1.focus();
+    await new Promise((r) => requestAnimationFrame(r));
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(document.activeElement).toBe(h1);
+  });
+
+  it("a hash landing never takes focus from the header", async () => {
+    const [ix, setIx] = createSignal<Indexing>();
+    let focuses = 0;
+    const count = (ev: FocusEvent) => {
+      if (ev.target instanceof Element && ev.target.matches(entrySel)) {
+        focuses++;
+      }
+    };
+    document.addEventListener("focusin", count);
+    try {
+      // Pending first: the hash waits for the list.
+      const { root, main } = open(
+        "/tok/changes#Fmt@val%3AfmtF",
+        [200, pending],
+        {
+          indexing: ix,
+        },
+      );
+      await vi.waitFor(() =>
+        expect(main.textContent).toContain("Loading changes… 12 of 40 modules"),
+      );
+      const search = root.querySelector<HTMLElement>("header input");
+      expect(search).not.toBeNull();
+      search!.focus();
+      // Now the list comes, while focus is in the header.
+      stubFetch({ "/tok/api/changes": [200, ready()] });
+      setIx({ generation: 1, side: "head", total: 40, ready: 40, failed: 0 });
+      await loaded(main);
+      await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((r) => requestAnimationFrame(r));
+      expect(document.activeElement).toBe(search);
+      expect(focuses).toBe(0);
+    } finally {
+      document.removeEventListener("focusin", count);
+    }
+  });
+
+  it("Back focuses the entry that had focus when we left, not an old one", async () => {
+    const { root, main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    // Leave from A by its Source link; Back focuses A.
+    const a = entryOf(main, "bodyF");
+    a.focus();
+    a.querySelector<HTMLAnchorElement>("a.change-source")!.click();
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/src/head/sem/src/Body.hs"),
+    );
+    window.history.back();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
+    // Move to B, leave by the header (no click in the page), Back: B.
+    const page = root.querySelector("main") as HTMLElement;
+    entryOf(page, "fmtF").focus();
+    expect(focusedTitle()).toBe("fmtF");
+    // A link outside the page (as in the header): the router takes it.
+    const logo = document.createElement("a");
+    logo.href = "/tok/";
+    root.querySelector("header")!.append(logo);
+    logo.click();
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/tok/"));
+    window.history.back();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("fmtF"));
+  });
+
+  it("Other changes: one line each, linking to the file diff", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const others = main.querySelector("details.changes-others")!;
+    expect(others.querySelector("h2")?.textContent).toBe("Other changes (12)");
+    const items = [...others.querySelectorAll("li")].map((l) => l.textContent);
+    expect(items).toContain(
+      "sem/src/Broken.hs: Not parsed on head: see the file diff",
+    );
+    expect(items).toContain("sem/src/Splice.hs: splice, line 7");
+    expect(items).toContain(
+      "flags:lib: Settings changed: 1 module, no declaration changed",
+    );
+    expect(items).toContain(" +added notes.txt");
+    const splice = [...others.querySelectorAll("a")].find(
+      (a) => a.textContent === "splice, line 7",
+    );
+    expect(splice?.getAttribute("href")).toBe(
+      "/tok/diff/sem/src/Splice.hs#head-L7",
+    );
+    const settings = [...others.querySelectorAll("li")].find((l) =>
+      l.textContent?.startsWith("flags:lib"),
+    );
+    expect(settings?.querySelector("a")).toBeNull();
   });
 });

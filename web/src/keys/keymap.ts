@@ -112,9 +112,9 @@ export const keymap: readonly KeyRow[] = [
     id: "open",
     bindings: [],
     keys: ["Enter"],
-    label: "Open the focused link",
+    label: "Open the focused link; on a Changes entry, its source",
     where: "Everywhere",
-    control: "Click",
+    control: "Click; Source link (Changes)",
   },
   {
     id: "definition",
@@ -136,9 +136,10 @@ export const keymap: readonly KeyRow[] = [
     id: "source",
     bindings: ["s"],
     keys: ["s"],
-    label: "Show or hide the source of the declaration",
-    where: "Docs",
-    control: "+ button (Show source)",
+    label:
+      "Show or hide the source of the declaration (docs), the diff of the entry (Changes)",
+    where: "Docs, Changes",
+    control: "+ button (Show source; Show diff on Changes)",
   },
   {
     id: "find",

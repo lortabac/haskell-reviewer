@@ -3,6 +3,8 @@
 -- (decl-diffs.txt).
 module HaskellReviewer.Core.SemanticDiffDeclTest (tests) where
 
+import Data.Foldable (toList)
+import Data.IntMap.Strict qualified as IntMap
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -31,11 +33,17 @@ import HaskellReviewer.Core.SemanticDiff
   )
 import HaskellReviewer.Core.SemanticDiff.DeclDiff
   ( CodeLineAt (..),
+    ColRange (..),
     DeclDiff (..),
     DeclLine (..),
     ElidedLines (..),
+    LineMarks,
     declDiff,
     declLines,
+    lineMarks,
+    maxDeclTokens,
+    maxLineTokens,
+    pairedLines,
   )
 import HaskellReviewer.Core.SemanticDiff.HeadMarks
   ( HeadCode (..),
@@ -85,6 +93,15 @@ tests =
       testCase "head code: a space per gap, marks by index" codeMarked,
       testCase "head code: no signature, no code" codeNoSignature,
       testCase "myersCore on empty vectors" myersEmpty,
+      testCase "line marks: pairs in each changed block" linePairs,
+      testCase "line marks: the changed token" lineMarksOne,
+      testCase "line marks: changed tokens in a row, one range" lineMarksRow,
+      testCase "line marks: a comment edit, a block comment over lines" lineMarksComment,
+      testCase "line marks: no tokens (CPP, blank), no marks" lineMarksNoTokens,
+      testCase "line marks: mostly changed on both lines, none" lineMarksMostly,
+      testCase "line marks: a blank line paired with code, none" lineMarksBlank,
+      testCase "line marks: code point columns (tab, astral, gap)" lineMarksColumns,
+      testCase "line marks: too many tokens, none" lineMarksCaps,
       testProperty "run counts add up on each side" propRunCounts,
       testProperty "the same extent: one Equal run" propSameExtent,
       testProperty "tokens not marked are the same, in order" propUnmarked,
@@ -333,6 +350,131 @@ myersEmpty = do
   (r'.changed1, r'.changed2) @?= (VU.empty, VU.fromList [True, True])
   let r'' = myersCore (VU.fromList [3]) VU.empty
   (r''.changed1, r''.changed2) @?= (VU.fromList [True], VU.empty)
+
+-- * Line marks
+
+-- | The line marks of two whole files, as ranges by line number.
+lineMarksOf :: Text -> Text -> Pair [(Word, [(Word, Word)])]
+lineMarksOf b h = Pair {base = shown ls.base m.base, head = shown ls.head m.head}
+  where
+    texts = Pair {base = b, head = h}
+    ls = fmap (\t -> [code n l | (n, l) <- zip [1 ..] (Text.lines t)]) texts
+    d = declDiff KeepWhitespace ls
+    m = lineMarks (fmap tokensOf texts) d.lines d.runs
+    tokensOf t = case parseSource defaultParseSettings t of
+      Parsed pm -> pm.tokens
+      TextOnly _ -> error "not parsed"
+    shown :: [DeclLine] -> LineMarks -> [(Word, [(Word, Word)])]
+    shown sideLines lm =
+      [ (fromIntegral n, [(w a, w z) | ColRange (Col a) (Col z) <- toList rs])
+      | (i, rs) <- IntMap.toList lm,
+        CodeLine c : _ <- [drop i sideLines],
+        let Line n = c.line
+      ]
+    w = fromIntegral
+
+linePairs :: Assertion
+linePairs = do
+  pairs [Run Equal 1, Run Delete 2, Run Insert 1, Run Equal 1, Run Insert 1]
+    @?= [(1, 1)]
+  pairs [Run Insert 2, Run Delete 3] @?= [(0, 0), (1, 1)]
+  pairs [Run Delete 1, Run Equal 2, Run Delete 1, Run Insert 1] @?= [(3, 2)]
+  where
+    pairs = map (\p -> (p.base, p.head)) . pairedLines
+
+lineMarksOne :: Assertion
+lineMarksOne = do
+  let m =
+        lineMarksOf
+          "module A where\nf :: Int -> Int\nf x = x\n"
+          "module A where\nf :: Int -> Bool\nf x = x\n"
+  m @?= Pair {base = [(2, [(13, 16)])], head = [(2, [(13, 17)])]}
+
+lineMarksRow :: Assertion
+lineMarksRow = do
+  let m =
+        lineMarksOf
+          "module A where\nf = g a b c d e\n"
+          "module A where\nf = g x  y c d e\n"
+  -- x and y in a row: one range, the spaces between too.
+  m @?= Pair {base = [(2, [(7, 10)])], head = [(2, [(7, 11)])]}
+
+lineMarksComment :: Assertion
+lineMarksComment = do
+  let m =
+        lineMarksOf
+          "module A where\ng = 1 -- one two\nf = 1 {- a\nb c -} + 2\n"
+          "module A where\ng = 1 -- one three\nf = 1 {- a\nb d -} + 2\n"
+  -- A comment is one token: all of it differs. The block comment's
+  -- pieces: line 3 the same, line 4 its piece.
+  m
+    @?= Pair
+      { base = [(2, [(7, 17)]), (4, [(1, 7)])],
+        head = [(2, [(7, 19)]), (4, [(1, 7)])]
+      }
+
+lineMarksNoTokens :: Assertion
+lineMarksNoTokens = do
+  let m =
+        lineMarksOf
+          "{-# LANGUAGE CPP #-}\nmodule A where\n#if 0\nf = 1\n#endif\n  \n"
+          "{-# LANGUAGE CPP #-}\nmodule A where\n#if 0\nf = 2\n#endif\n\n"
+  m @?= Pair {base = [], head = []}
+
+lineMarksMostly :: Assertion
+lineMarksMostly = do
+  let m =
+        lineMarksOf
+          "module A where\nx = g a b\ny = 1\n"
+          "module A where\nz = h c d\ny = 1\n"
+  m @?= Pair {base = [], head = []}
+  -- One side mostly changed, the other not: marks.
+  let m' =
+        lineMarksOf
+          "module A where\nf = x\n"
+          "module A where\nf = x + y + z\n"
+  m' @?= Pair {base = [], head = [(2, [(7, 14)])]}
+
+lineMarksBlank :: Assertion
+lineMarksBlank = do
+  let m = lineMarksOf "module A where\nf = 1\n\n" "module A where\nf = 1\ng = 2\n"
+  m @?= Pair {base = [], head = []}
+
+lineMarksColumns :: Assertion
+lineMarksColumns = do
+  -- A tab is one column.
+  let tab = lineMarksOf "module A where\nf =\tx + 1\n" "module A where\nf =\tx + 2\n"
+  tab @?= Pair {base = [(2, [(9, 10)])], head = [(2, [(9, 10)])]}
+  -- A non-BMP character is one column.
+  let astral =
+        lineMarksOf
+          "module A where\nf = \"\x1F600\" ++ x\n"
+          "module A where\nf = \"\x1F600\" ++ y\n"
+  astral @?= Pair {base = [(2, [(12, 13)])], head = [(2, [(12, 13)])]}
+  -- A string with a gap: its piece on the second line starts at 1.
+  let gap =
+        lineMarksOf
+          "module A where\nf = \"ab\\\n  \\cd\" ++ x\n"
+          "module A where\nf = \"ab\\\n  \\ce\" ++ x\n"
+  gap @?= Pair {base = [(3, [(1, 7)])], head = [(3, [(1, 7)])]}
+
+lineMarksCaps :: Assertion
+lineMarksCaps = do
+  let long k = Text.unwords (replicate k "a") <> " b"
+      file k = "module A where\nf = " <> long k <> "\n"
+      fileC k = "module A where\nf = " <> long k <> " c\n"
+  -- Under the line cap: marks; over it: none.
+  (lineMarksOf (file 10) (fileC 10)).head @?= [(2, [(27, 28)])]
+  (lineMarksOf (file maxLineTokens) (fileC maxLineTokens)).head @?= []
+  -- Over the declaration cap: none at all.
+  let n = maxDeclTokens `div` 100
+      decl c = "f = " <> long 100 <> c <> "\n"
+      decls k c = "module A where\n" <> Text.replicate k (decl c)
+      many = decls n
+  (lineMarksOf (many "") (many " c")) @?= Pair {base = [], head = []}
+  -- Below it, the same lines are marked.
+  let few = decls 3
+  length (lineMarksOf (few "") (few " c")).head @?= 3
 
 -- * Properties
 

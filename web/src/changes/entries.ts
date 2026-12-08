@@ -1,10 +1,11 @@
 // The Changes view's list, from the api/changes answer (SPEC §4.6,
 // D-388). Pure.
-import type {
-  ChangeEntry,
-  ChangesNotice,
-  DeclRef,
-  EntryChange,
+import {
+  type ChangeEntry,
+  type ChangesNotice,
+  type DeclRef,
+  type EntryChange,
+  unitKinds,
 } from "../api/changes";
 import type { CodeToken } from "../api/code";
 import { location } from "../copy/names";
@@ -16,6 +17,7 @@ import {
   kindWords,
   movedFrom,
   changesTexts,
+  pairedWith,
   renamedFrom,
 } from "./words";
 
@@ -56,12 +58,26 @@ export function mainRef(e: ChangeEntry): DeclRef | undefined {
 type ModuleMoved = Extract<ChangesNotice, { kind: "module-moved" }>;
 type SharedKeys = Extract<ChangesNotice, { kind: "shared-keys" }>;
 
+// A half of an inferred pair shown as removed + added (D-389).
+export interface Half {
+  // The entry it was, for Pair again's focus.
+  pairKey: string;
+  // The inferred pairs to pair again (by key): its own, or the renames
+  // it follows.
+  pairs: string[];
+  // The other side's declaration.
+  other: DeclRef;
+}
+
+// An entry as the page shows it: from the answer, or a half.
+export type ShownEntry = ChangeEntry & { half?: Half };
+
 export interface ModuleSection {
   // The first module ref of the entries' main side.
   ref: string;
   side: MainSide;
   path: string;
-  entries: ChangeEntry[];
+  entries: ShownEntry[];
   notices: SharedKeys[];
 }
 
@@ -103,9 +119,9 @@ function byText(a: string, b: string): number {
 }
 
 // Groups by class, then module. Entries keep the answer's order inside
-// a module (kind, then line).
+// a module (kind, then line); a module with halves is sorted that way.
 export function groupEntries(
-  entries: readonly ChangeEntry[],
+  entries: readonly ShownEntry[],
   notices: readonly ChangesNotice[],
   rank: (ref: string) => number,
 ): Grouped {
@@ -135,6 +151,11 @@ export function groupEntries(
   const groups: Group[] = [];
   for (const change of groupOrder) {
     const mods = [...(byChange.get(change)?.values() ?? [])];
+    for (const m of mods) {
+      if (m.entries.some((e) => e.half !== undefined)) {
+        m.entries.sort(byKindLine);
+      }
+    }
     mods.sort(
       (a, b) =>
         rank(a.ref) - rank(b.ref) ||
@@ -158,6 +179,121 @@ export function groupEntries(
     notices: loose,
     entries: count,
     modules: all.size,
+  };
+}
+
+const kindRank = (e: ChangeEntry): number =>
+  unitKinds.indexOf(mainRef(e)?.kind ?? "value");
+
+// As the answer orders entries in a module: kind, line, id.
+function byKindLine(a: ChangeEntry, b: ChangeEntry): number {
+  const ra = mainRef(a);
+  const rb = mainRef(b);
+  return (
+    kindRank(a) - kindRank(b) ||
+    (ra?.lines[0] ?? 0) - (rb?.lines[0] ?? 0) ||
+    byText(ra?.id ?? "", rb?.id ?? "")
+  );
+}
+
+// Moved or renamed, following a rename too (D-389).
+export function isMovement(e: ChangeEntry): boolean {
+  return e.moved || e.renamed || e.link?.kind === "follows";
+}
+
+// An entry's key on the page: its main side, module, id and first
+// line. A split pair's added half has the pair's key.
+export function entryKey(e: ChangeEntry): string {
+  const r = mainRef(e);
+  return JSON.stringify([
+    mainSide(e),
+    r?.modules[0] ?? "",
+    r?.id ?? "",
+    r?.lines[0] ?? 0,
+  ]);
+}
+
+// Only inferred pairs can be shown as removed + added (D-389).
+export function canSplit(e: ChangeEntry): boolean {
+  return e.link?.kind === "inferred" && e.base !== null && e.head !== null;
+}
+
+function sameDecl(r: DeclRef, module: string, id: string): boolean {
+  return r.id === id && r.modules.includes(module);
+}
+
+// The entries with the split pairs (by key) shown as removed + added:
+// an inferred pair, and the entries that follow its rename.
+export function splitEntries(
+  entries: readonly ChangeEntry[],
+  split: ReadonlySet<string>,
+): ShownEntry[] {
+  if (split.size === 0) return [...entries];
+  const pairs = entries.filter((e) => canSplit(e) && split.has(entryKey(e)));
+  const out: ShownEntry[] = [];
+  for (const e of entries) {
+    let undo: string[] = [];
+    if (pairs.includes(e)) undo = [entryKey(e)];
+    else if (e.link?.kind === "follows") {
+      const renames = e.link.renames;
+      undo = pairs
+        .filter((p) =>
+          renames.some(
+            (r) =>
+              p.base !== null &&
+              p.head !== null &&
+              sameDecl(p.base, r.base.module, r.base.id) &&
+              sameDecl(p.head, r.head.module, r.head.id),
+          ),
+        )
+        .map(entryKey);
+    }
+    if (undo.length === 0 || e.base === null || e.head === null) {
+      out.push(e);
+      continue;
+    }
+    const plain = { docsAlso: false, moved: false, renamed: false, link: null };
+    const pairKey = entryKey(e);
+    out.push({
+      ...plain,
+      change: "removed",
+      base: e.base,
+      head: null,
+      half: { pairKey, pairs: undo, other: e.head },
+    });
+    out.push({
+      ...plain,
+      change: "added",
+      base: null,
+      head: e.head,
+      half: { pairKey, pairs: undo, other: e.base },
+    });
+  }
+  return out;
+}
+
+// Movements only (D-389): moved or renamed entries, halves too; notices
+// about moves and renames, and shared keys of an entry still there.
+export function movementsOnly(
+  entries: readonly ShownEntry[],
+  notices: readonly ChangesNotice[],
+): { entries: ShownEntry[]; notices: ChangesNotice[] } {
+  const kept = entries.filter((e) => isMovement(e) || e.half !== undefined);
+  const has = (n: SharedKeys) => {
+    const mod = n.modules[0];
+    return kept.some((e) =>
+      [e.base, e.head].some(
+        (r) =>
+          r !== null &&
+          r.id === n.id &&
+          mod !== undefined &&
+          r.modules.includes(mod),
+      ),
+    );
+  };
+  return {
+    entries: kept,
+    notices: notices.filter((n) => n.kind !== "shared-keys" || has(n)),
   };
 }
 
@@ -203,7 +339,7 @@ export type Flag =
 
 // The flags after an entry's title. moduleName: a module ref's name.
 export function entryFlags(
-  e: ChangeEntry,
+  e: ShownEntry,
   moduleName: (ref: string, side: MainSide) => string,
 ): Flag[] {
   const out: Flag[] = [];
@@ -222,6 +358,7 @@ export function entryFlags(
     );
   }
   if (e.docsAlso) text(changesTexts.docsAlso);
+  if (e.half !== undefined) text(pairedWith(idName(e.half.other.id)));
   if (e.link?.kind === "inferred") {
     out.push({
       kind: "inferred",

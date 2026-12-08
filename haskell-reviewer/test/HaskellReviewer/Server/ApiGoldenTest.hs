@@ -214,7 +214,7 @@ cases =
     cbor "changes-decl-added" (okDecl declsFixture "?side=head&module=B&decl=val:g"),
     cbor "changes-decl-too-slow" $
       okDecl
-        declsFixture {declDiff = \_ ls -> pure (DeclDiffTimedOut (Just ls))}
+        declsFixture {declDiff = \_ _ ls -> pure (DeclDiffTimedOut (Just ls))}
         "?side=base&module=A&decl=val:f",
     json "changes-not-found" $ do
       let q = "?side=head&module=A&decl=val:x"

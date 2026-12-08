@@ -109,6 +109,8 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
       ...changes,
       ...diffBgs.map(([b]) => b),
       "head-mark",
+      "diff-added-word",
+      "diff-removed-word",
     ]) {
       expect(t[name], `token --color-${name}`).toBeDefined();
     }
@@ -156,6 +158,10 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
     ]),
     // Changes view: marked head tokens (D-388).
     ...["fg", ...hl].map((f): [string, string] => [f, "head-mark"]),
+    // Changes view: marked tokens of an entry's diff (D-389).
+    ...["diff-added-word", "diff-removed-word"].flatMap((b) =>
+      ["fg", ...hl].map((f): [string, string] => [f, b]),
+    ),
   ];
 
   it.each(textPairs)("text %s on %s is >= 4.5:1 in both themes", (a, b) => {

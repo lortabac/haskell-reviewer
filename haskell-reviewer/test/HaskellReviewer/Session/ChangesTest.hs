@@ -38,6 +38,7 @@ import HaskellReviewer.Core.SemanticDiff
 import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
+import HaskellReviewer.Core.Tokens (noTokens)
 import HaskellReviewer.Effects.FileSystem (ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), newLogger)
 import HaskellReviewer.Session.Changes
@@ -47,6 +48,7 @@ import HaskellReviewer.Session.Changes
     DeclKey (..),
     DeclSide (..),
     DeclTarget (..),
+    FileSource (..),
     RenderedId (..),
     Waiting (..),
     Watch (..),
@@ -276,9 +278,10 @@ targets = do
     -- Each module's text is its name.
     texts =
       Pair
-        { base = Map.fromList [(modId m, m) | m <- ["A", "T", "C"]],
-          head = Map.fromList [(modId m, m) | m <- ["A", "T", "B"]]
+        { base = Map.fromList [(modId m, src m) | m <- ["A", "T", "C"]],
+          head = Map.fromList [(modId m, src m) | m <- ["A", "T", "B"]]
         }
+    src m = FileSource {text = m, tokens = noTokens}
     ref m n l =
       DeclRef
         { module_ = modId m,

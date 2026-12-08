@@ -1,12 +1,14 @@
-// The Changes view (D-386, D-388) on fixtures/repos/semantic.sh:
+// The Changes view (D-386, D-388, D-389) on fixtures/repos/semantic.sh:
 // groups, heads and marks, the inferred tip, j / k, the header, a hash
-// URL, browse mode, axe.
+// URL, browse mode, entry diffs, split pairs, Movements only, Other
+// changes, axe.
 import type { Locator, Page } from "@playwright/test";
 import { encode } from "cbor-x";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
 import { grantClipboard, nextWrite, stubWriteText } from "./support/copy";
 import { expect, tabKey, test } from "./support/fixtures";
 import type { Server } from "./support/server";
+import { widen } from "./support/wideFont";
 
 const diff = "HEAD~1..HEAD";
 
@@ -250,17 +252,150 @@ test("browse mode: Not in diff mode", async ({
   ).toHaveCount(0);
 });
 
-test("768 px: no sideways scroll", async ({
+test("no sideways scroll: 1280, 1024, 768, 320, diffs open, wide font", async ({
   page,
   startServer,
   semanticProject,
 }) => {
   const server = await start(startServer, semanticProject.root);
-  await page.setViewportSize({ width: 768, height: 900 });
   await openChanges(page, server);
-  await noSideways(page);
-  await page.setViewportSize({ width: 320, height: 640 });
-  await noSideways(page);
+  await widen(page, "#main");
+  for (const t of ["movedSig", "newBody", "bodyF"]) {
+    await entry(page, t)
+      .getByRole("button", { name: /^Show diff of / })
+      .click();
+    await expect(entry(page, t).locator("tr.dd-row").first()).toBeVisible();
+  }
+  for (const [w, h] of [
+    [1280, 900],
+    [1024, 900],
+    [768, 900],
+    [320, 640],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await noSideways(page);
+  }
+});
+
+test("an entry's diff: rows, marks, two paths; s and Enter", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const body = entry(page, "bodyF");
+  await body.focus();
+  await focusedIs(page, "bodyF");
+  await page.keyboard.press("s");
+  const toggle = body.getByRole("button", { name: /^Hide diff of / });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const rows = body.locator("tr.dd-row");
+  await expect(rows).toHaveCount(3);
+  await expect(body.locator("mark.dd-mark")).toHaveText(["2", "3"]);
+  await expect(body.locator("caption")).toHaveText("sem/src/Body.hs");
+  // Highlighted once api/source answers.
+  await expect(rows.first().locator(".hl-typeCon").first()).toHaveText("Int");
+  // A moved entry: both paths.
+  const moved = entry(page, "movedSig");
+  await moved.getByRole("button", { name: /^Show diff of / }).click();
+  await expect(moved.locator("caption")).toHaveText(
+    "sem/src/MoveFrom.hs → sem/src/MoveTo.hs",
+  );
+  await expect(moved.locator("tr.dd-insert mark.dd-mark").first()).toHaveText(
+    "Integer",
+  );
+  // Enter on the entry: its source; Back focuses it again, diff open.
+  await body.focus();
+  await focusedIs(page, "bodyF");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/src\/head\/sem\/src\/Body\.hs#L3$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/changes$/);
+  await focusedIs(page, "bodyF");
+  await expect(
+    entry(page, "bodyF").getByRole("button", { name: /^Hide diff of / }),
+  ).toHaveAttribute("aria-expanded", "true");
+});
+
+test("Show as removed + added, Pair again; Back keeps the split", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  await entry(page, "newBody")
+    .getByRole("button", { name: "Show as removed + added" })
+    .click();
+  await expect(status(page)).toHaveText("Shown as removed + added.");
+  await focusedIs(page, "newBody");
+  const groupOf = (t: string) =>
+    entry(page, t).locator("xpath=ancestor::details[1]");
+  await expect(groupOf("newBody")).toHaveAttribute("data-change", "added");
+  await expect(groupOf("oldBody")).toHaveAttribute("data-change", "removed");
+  await expect(entry(page, "oldBody").locator(".change-flag")).toHaveText(
+    "was paired with newBody",
+  );
+  // A half's diff: its own side only.
+  const old = entry(page, "oldBody");
+  await old.getByRole("button", { name: /^Show diff of / }).click();
+  await expect(old.locator("tr.dd-delete")).toHaveCount(2);
+  await expect(old.locator("tr.dd-insert")).toHaveCount(0);
+  // Away and Back: still split.
+  await page.goto(server.base + "docs/head/Sig");
+  await expect(main(page).locator("h1").first()).toBeVisible();
+  await page.goBack();
+  await expect(entry(page, "oldBody")).toBeVisible();
+  await entry(page, "oldBody")
+    .getByRole("button", { name: "Pair again" })
+    .click();
+  await expect(status(page)).toHaveText("Paired again.");
+  await focusedIs(page, "newBody");
+  await expect(groupOf("newBody")).toHaveAttribute("data-change", "body");
+  await expect(entry(page, "oldBody")).toHaveCount(0);
+});
+
+test("Movements only: the URL, the summary, the entries", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const box = page.getByRole("checkbox", { name: "Movements only" });
+  await expect(box).toHaveAccessibleDescription(
+    "Keep only entries that moved or were renamed, even when they also changed in other ways",
+  );
+  await box.check();
+  await expect(page).toHaveURL(/\/changes\?only=movements$/);
+  await expect(main(page).locator(".changes-summary")).toHaveText(
+    "4 of 30 entries shown (movements only).",
+  );
+  await expect(main(page).locator("details.change-group h2")).toHaveText([
+    "Signature changes (1)",
+    "Body changes (1)",
+    "Moved or renamed only (2)",
+  ]);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/changes$/);
+  await expect(main(page).locator(".changes-summary")).toHaveText(
+    "30 entries in 20 modules.",
+  );
+});
+
+test("Other changes: a line each, links to the file diff", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const others = main(page).locator("details.changes-others");
+  await expect(others.locator("h2")).toHaveText("Other changes (12)");
+  await expect(others.locator("li")).toHaveCount(12);
+  await others.getByRole("link", { name: "splice, line 7" }).click();
+  await expect(page).toHaveURL(/\/diff\/sem\/src\/Splice\.hs#head-L7$/);
 });
 
 for (const t of themes) {
@@ -299,7 +434,18 @@ for (const t of themes) {
     await expect(closed).toHaveCount(1);
     await closed.first().click();
     await expect(closed).toHaveCount(0);
-    await entry(page, "newBody").getByRole("button").focus();
+    await entry(page, "newBody").getByRole("button").first().focus();
+    // Entry diffs, a split pair, Other changes.
+    for (const e of ["bodyF", "movedSig"]) {
+      await entry(page, e)
+        .getByRole("button", { name: /^Show diff of / })
+        .click();
+      await expect(entry(page, e).locator("tr.dd-row").first()).toBeVisible();
+    }
+    await entry(page, "newBody")
+      .getByRole("button", { name: "Show as removed + added" })
+      .click();
+    await expect(entry(page, "oldBody")).toBeVisible();
     await expectNoAxeViolations(page, `changes, ready (${t.scheme})`);
   });
 }

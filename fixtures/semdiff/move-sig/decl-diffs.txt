@@ -2,5 +2,7 @@
 - 2 . | helper :: Int -> Int
 + . 2 | helper :: Integer -> Integer
 = 3 3 | helper x = x * 2 + 1
+line marks base 2: 11-14 Int 18-21 Int
+line marks head 2: 11-18 Integer 22-29 Integer
 marks base: 2:11-2:14 Int 2:18-2:21 Int
 marks head: 2:11-2:18 Integer 2:22-2:29 Integer

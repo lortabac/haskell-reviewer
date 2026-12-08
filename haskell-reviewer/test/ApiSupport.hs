@@ -100,11 +100,12 @@ import HaskellReviewer.Core.Lang (Langs, noLangs)
 import HaskellReviewer.Core.LineDiff (Whitespace)
 import HaskellReviewer.Core.ModuleModel
   ( ModuleParse (..),
+    ParsedModule (..),
     TextOnlyReason (..),
     textOnlyModule,
   )
 import HaskellReviewer.Core.Modules (ModuleId (..), buildModuleIndex)
-import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser (ParseSettings, defaultParseSettings, parseSource)
 import HaskellReviewer.Core.Prefs (effective, noPrefs)
 import HaskellReviewer.Core.Project
   ( BrokenPackage (..),
@@ -139,6 +140,7 @@ import HaskellReviewer.Core.Root (CanonicalRoot (..))
 import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclLine)
 import HaskellReviewer.Core.Sides (Pair (..), Side (..), Sides (..), lookupSide)
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
+import HaskellReviewer.Core.Tokens (Tokens, noTokens)
 import HaskellReviewer.Core.Xdg (XdgProblem (..))
 import HaskellReviewer.Effects.Clock (Microseconds (..))
 import HaskellReviewer.Effects.DiffLimit
@@ -235,7 +237,7 @@ data TestApi = TestApi
     -- | The diff route's line diff. By default as in production.
     lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff,
     -- | api/changes/decl's diff. By default as in production.
-    declDiff :: Whitespace -> Pair [DeclLine] -> IO GuardedDeclDiff,
+    declDiff :: Whitespace -> Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff,
     -- | What the Changes slot holds (api/changes), in diff mode.
     changes :: TestChanges,
     -- | What api/session says. Browse by default.
@@ -327,7 +329,7 @@ declsApi decls =
 -- | For 'declsApi', by side, module and id:
 --
 -- - A val:f on both: a signature change, two parts each, an elided
---   line between;
+--   line between, with tokens (line marks);
 -- - B val:g on head: added;
 -- - A val:gone on base: removed;
 -- - A val:h on both: spaces only;
@@ -373,8 +375,14 @@ sampleDecls =
     show1 = target (Just (showAt 1 1)) (Just (showAt 1 1))
     show5 = target (Just (showAt 5 6)) (Just (showAt 5 6))
     showAt a b = side "src/A.hs" showT [(a, b)]
-    -- Path, extent, text.
-    side p t ls = DeclSide (relPath p) (mkExtent (fmap part (NonEmpty.fromList ls))) t
+    -- Path, extent, text; tokens for f only.
+    side p t ls =
+      DeclSide (relPath p) (mkExtent (fmap part (NonEmpty.fromList ls))) t (tokensOf t)
+    tokensOf t
+      | "f ::" `Text.isPrefixOf` t,
+        Parsed pm <- parseSource defaultParseSettings t =
+          pm.tokens
+      | otherwise = noTokens
     part (a, b) =
       Part {span = Span (Line a) (Col 1) (Line (b + 1)) (Col 1), role = HeadPart}
 

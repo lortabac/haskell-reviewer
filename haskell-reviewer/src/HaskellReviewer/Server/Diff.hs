@@ -67,6 +67,7 @@ import HaskellReviewer.Core.Renames
 import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclLine)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Similarity (Score (..))
+import HaskellReviewer.Core.Tokens (Tokens)
 import HaskellReviewer.Effects.DiffLimit
   ( GuardedDeclDiff,
     GuardedDiff (..),
@@ -168,9 +169,9 @@ data DiffRoutes = DiffRoutes
     current :: IO DiffLive,
     -- | Production: 'guardedLineDiff' 'diffTimeLimit'.
     lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff,
-    -- | api\/changes\/decl's diff. Production: 'guardedDeclDiff'
-    -- 'diffTimeLimit'.
-    declDiff :: Whitespace -> Pair [DeclLine] -> IO GuardedDeclDiff
+    -- | api\/changes\/decl's diff, each side's lines with its file's
+    -- tokens. Production: 'guardedDeclDiff' 'diffTimeLimit'.
+    declDiff :: Whitespace -> Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff
   }
 
 -- | See Note [Diff route]. 'Nothing': browse mode.

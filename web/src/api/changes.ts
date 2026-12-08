@@ -373,10 +373,15 @@ export function changesUrl(): string {
   return "/api/changes";
 }
 
+// A column range on a line: code points from 1, end exclusive, as
+// api/source's runs.
+export type ColRange = [number, number];
+
 // One line of a declaration's side: a line of the file, or how many
-// lines are left out between two parts.
+// lines are left out between two parts. marks: the tokens that differ
+// from its paired line on the other side (often none).
 export type DeclLine =
-  | { kind: "code"; line: number; text: string }
+  | { kind: "code"; line: number; text: string; marks: ColRange[] }
   | { kind: "elided"; count: number };
 
 export const declLineKinds = ["code", "elided"] as const;
@@ -406,6 +411,16 @@ export type DeclAnswer =
   // The 404 body (JSON): no such entry.
   | { generation: number; kind: "not-found"; what: "entry" };
 
+function decodeColRange(value: unknown, path: string): ColRange {
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw new DecodeError(path, "[from, to]");
+  }
+  const from = positive(value[0], `${path}[0]`);
+  const to = positive(value[1], `${path}[1]`);
+  if (to <= from) throw new DecodeError(path, "from < to");
+  return [from, to];
+}
+
 function decodeDeclLine(value: unknown, path: string): DeclLine {
   const o = object(value, path);
   const kind = field(o, "kind", path, oneOf(declLineKinds));
@@ -415,6 +430,7 @@ function decodeDeclLine(value: unknown, path: string): DeclLine {
         kind,
         line: field(o, "line", path, positive),
         text: field(o, "text", path, str),
+        marks: field(o, "marks", path, array(decodeColRange)),
       };
     case "elided":
       return { kind, count: field(o, "count", path, positive) };

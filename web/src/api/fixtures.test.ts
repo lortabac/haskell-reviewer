@@ -506,6 +506,9 @@ describe("API fixtures", () => {
     expect(sides.some((s) => s === null)).toBe(true);
     const lines = sides.flatMap((s) => (s ? s.lines : []));
     expect(sorted(lines.map((l) => l.kind))).toEqual(sorted(declLineKinds));
+    // Line marks: some lines have them.
+    const marked = lines.flatMap((l) => (l.kind === "code" ? l.marks : []));
+    expect(marked.length).toBeGreaterThan(0);
     expect(sorted(ready.map((a) => a.diff.kind))).toEqual(
       sorted(declDiffKinds),
     );
@@ -529,7 +532,28 @@ describe("API fixtures", () => {
       { ...good, diff: { kind: "lines", runs: [["same", 1]] } },
       {
         ...good,
-        base: { ...base, lines: [{ kind: "code", line: 0, text: "" }] },
+        base: {
+          ...base,
+          lines: [{ kind: "code", line: 0, text: "", marks: [] }],
+        },
+      },
+      {
+        ...good,
+        base: { ...base, lines: [{ kind: "code", line: 1, text: "" }] },
+      },
+      {
+        ...good,
+        base: {
+          ...base,
+          lines: [{ kind: "code", line: 1, text: "ab", marks: [[2, 2]] }],
+        },
+      },
+      {
+        ...good,
+        base: {
+          ...base,
+          lines: [{ kind: "code", line: 1, text: "ab", marks: [[0, 1]] }],
+        },
       },
       { ...good, base: { ...base, lines: [{ kind: "elided", count: 0 }] } },
       { ...good, base: { ...base, lines: [{ kind: "gap", count: 1 }] } },
