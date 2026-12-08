@@ -1,0 +1,62 @@
+# Elm 0.19. Format: SPEC §5.6.
+# Not handled:
+# - types and constructors: capitalised, but the scanner has no case rule,
+#   so only the words of the lists below are coloured (the common ones; a
+#   user's own types and constructors stay plain).
+# - operators (|>, <|, ++, ::, =, …): plain.
+# - the dot: not a word character, so Html.Attributes.class is three words
+#   (and only a listed one is coloured), and in 1.5 the 1 and the 5 are two
+#   numbers.
+# - the sign in -1: not a word, so 1 is coloured on its own.
+# - a GLSL quasiquote ([glsl| … |], elm-explorations/webgl): read as code,
+#   so a keyword or a number in a shader is coloured, and a quote there
+#   starts a string.
+
+extensions = ["elm"]
+word-chars = "_"
+line-comments = ["--"]
+numbers = true
+
+[[block-comments]]
+open = "{-"
+close = "-}"
+nested = true
+
+# Before the plain one: """ opens a string that spans lines.
+[[strings]]
+open = "\"\"\""
+close = "\"\"\""
+escape = "\\"
+
+[[strings]]
+open = "\""
+close = "\""
+escape = "\\"
+
+# 'a', '\n', '\u{1F600}'
+[[strings]]
+open = "'"
+close = "'"
+escape = "\\"
+
+[words]
+# The reserved words of Elm 0.19, plus alias and infix: the syntax reads
+# those two as keywords in a type alias and in a fixity declaration, and
+# as ordinary names anywhere else. Left out: effect, command and
+# subscription (plain names since 0.19), and the infix line's left, right
+# and non (keywords only there, but too common as names: every left and
+# right of a tree module would be coloured).
+keyword = [
+  "if", "then", "else", "case", "of", "let", "in", "type", "alias",
+  "port", "module", "where", "import", "exposing", "as", "infix",
+]
+# The types of elm/core, elm/json's Value, and the collection types of
+# elm/array, elm/dict and elm/set, with the constructors that go with
+# them. True and False are constructors of Bool, so typeCon (a
+# capitalised identifier, SPEC §5.6), not literal.
+typeCon = [
+  "Bool", "Char", "Float", "Int", "List", "Maybe", "Never", "Order",
+  "Program", "Result", "String", "Cmd", "Sub", "ProcessId", "Value",
+  "Array", "Dict", "Set", "Task",
+  "True", "False", "Just", "Nothing", "Ok", "Err", "LT", "EQ", "GT",
+]
