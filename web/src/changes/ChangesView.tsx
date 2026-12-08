@@ -649,7 +649,9 @@ function Entry(props: {
     e().base?.code != null &&
     e().head?.code != null;
   const expanded = () => props.page.ui().expanded.includes(key());
-  const hint = useKeyHint("source");
+  const hint = useKeyHint("source", () =>
+    expanded() ? changesTexts.hideDiff : changesTexts.showDiff,
+  );
   // The source view at the declaration (D-11): head's, base's for a
   // removed one.
   const sourceHref = () => {
@@ -712,12 +714,12 @@ function Entry(props: {
           class="change-action change-diff-toggle"
           aria-expanded={expanded()}
           aria-controls={regionId}
+          aria-label={`${expanded() ? changesTexts.hideDiff : changesTexts.showDiff} of ${title()}`}
+          data-glyph={expanded() ? "\u2212" : "+"}
           data-tip={hint().tip}
           aria-keyshortcuts={hint().shortcuts}
           onClick={() => props.page.toggleDiff(key())}
-        >
-          {expanded() ? changesTexts.hideDiff : changesTexts.showDiff}
-        </button>
+        />
         <Show when={sourceHref()}>
           {(h) => (
             <A

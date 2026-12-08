@@ -161,6 +161,12 @@ button.change-inferred {
   cursor: pointer;
 }
 
+/* "+" / "−", as the docs' source toggle. */
+.change-diff-toggle {
+  min-width: 1.75em;
+  text-align: center;
+}
+
 .change-action:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;

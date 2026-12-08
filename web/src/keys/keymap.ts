@@ -139,7 +139,7 @@ export const keymap: readonly KeyRow[] = [
     label:
       "Show or hide the source of the declaration (docs), the diff of the entry (Changes)",
     where: "Docs, Changes",
-    control: "+ button (Show source), Show diff button (Changes)",
+    control: "+ button (Show source; Show diff on Changes)",
   },
   {
     id: "find",

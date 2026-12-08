@@ -261,7 +261,9 @@ test("no sideways scroll: 1280, 1024, 768, 320, diffs open, wide font", async ({
   await openChanges(page, server);
   await widen(page, "#main");
   for (const t of ["movedSig", "newBody", "bodyF"]) {
-    await entry(page, t).getByRole("button", { name: "Show diff" }).click();
+    await entry(page, t)
+      .getByRole("button", { name: /^Show diff of / })
+      .click();
     await expect(entry(page, t).locator("tr.dd-row").first()).toBeVisible();
   }
   for (const [w, h] of [
@@ -286,7 +288,7 @@ test("an entry's diff: rows, marks, two paths; s and Enter", async ({
   await body.focus();
   await focusedIs(page, "bodyF");
   await page.keyboard.press("s");
-  const toggle = body.getByRole("button", { name: "Hide diff" });
+  const toggle = body.getByRole("button", { name: /^Hide diff of / });
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const rows = body.locator("tr.dd-row");
   await expect(rows).toHaveCount(3);
@@ -296,7 +298,7 @@ test("an entry's diff: rows, marks, two paths; s and Enter", async ({
   await expect(rows.first().locator(".hl-typeCon").first()).toHaveText("Int");
   // A moved entry: both paths.
   const moved = entry(page, "movedSig");
-  await moved.getByRole("button", { name: "Show diff" }).click();
+  await moved.getByRole("button", { name: /^Show diff of / }).click();
   await expect(moved.locator("caption")).toHaveText(
     "sem/src/MoveFrom.hs → sem/src/MoveTo.hs",
   );
@@ -312,7 +314,7 @@ test("an entry's diff: rows, marks, two paths; s and Enter", async ({
   await expect(page).toHaveURL(/\/changes$/);
   await focusedIs(page, "bodyF");
   await expect(
-    entry(page, "bodyF").getByRole("button", { name: "Hide diff" }),
+    entry(page, "bodyF").getByRole("button", { name: /^Hide diff of / }),
   ).toHaveAttribute("aria-expanded", "true");
 });
 
@@ -337,7 +339,7 @@ test("Show as removed + added, Pair again; Back keeps the split", async ({
   );
   // A half's diff: its own side only.
   const old = entry(page, "oldBody");
-  await old.getByRole("button", { name: "Show diff" }).click();
+  await old.getByRole("button", { name: /^Show diff of / }).click();
   await expect(old.locator("tr.dd-delete")).toHaveCount(2);
   await expect(old.locator("tr.dd-insert")).toHaveCount(0);
   // Away and Back: still split.
@@ -435,7 +437,9 @@ for (const t of themes) {
     await entry(page, "newBody").getByRole("button").first().focus();
     // Entry diffs, a split pair, Other changes.
     for (const e of ["bodyF", "movedSig"]) {
-      await entry(page, e).getByRole("button", { name: "Show diff" }).click();
+      await entry(page, e)
+        .getByRole("button", { name: /^Show diff of / })
+        .click();
       await expect(entry(page, e).locator("tr.dd-row").first()).toBeVisible();
     }
     await entry(page, "newBody")

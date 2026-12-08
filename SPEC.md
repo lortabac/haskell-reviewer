@@ -892,8 +892,9 @@ Layout:
   start of the first line don't count. A signature change can have no
   marks (only the instance form or strategy, or a WARNING or DEPRECATED
   pragma, changed).
-- Entry details (D-389). Under each entry an actions row: "Show diff"
-  / "Hide diff" (key `s` on the focused entry), "Source" (the source
+- Entry details (D-389). Under each entry an actions row: a + / −
+  button, "Show diff" / "Hide diff" as in docs (key `s` on the focused
+  entry), "Source" (the source
   view at the entry's first line, head's, base's for a removed one;
   `Enter` on a focused entry does the same, D-11), and for an inferred
   pair "Show as removed + added". The diff is a small table (base and
