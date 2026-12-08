@@ -12,6 +12,7 @@ import type {
   WarningText,
 } from "../../api/module";
 import type { DocComment } from "../../api/richtext";
+import { ChangeBadge } from "../ChangeBadge";
 import { Signature } from "../Code";
 import { usePage, useAnchor } from "../context";
 import { useKeyHint } from "../../keys/useKeyHint";
@@ -316,7 +317,13 @@ export function Sub(props: {
   const mark = () =>
     page.marks ? exportMark(props.d.exported, props.parentExported) : undefined;
   return (
-    <li class="subdecl" ref={anchor} tabindex="-1" data-handle={props.d.n}>
+    <li
+      class="subdecl"
+      ref={anchor}
+      tabindex="-1"
+      data-handle={props.d.n}
+      data-change={page.changeOf(props.d.n) === undefined ? undefined : ""}
+    >
       <div class="subdecl-head">
         <Signature code={props.head} />
         <Badges
@@ -324,6 +331,7 @@ export function Sub(props: {
           labels={props.labels ?? []}
           mark={mark()}
         />
+        <ChangeBadge n={props.d.n} />
         <Show when={page.refsHref(props.d)}>
           {(h) => (
             <a

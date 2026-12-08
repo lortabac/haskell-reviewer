@@ -20,6 +20,7 @@ const engineOnly = [
   "diff.spec.ts",
   "diffCopy.spec.ts",
   "diffLayout.spec.ts",
+  "docsChanges.spec.ts",
   "headerLayout.spec.ts",
   "hover.spec.ts",
   "keys.spec.ts",

@@ -73,16 +73,18 @@ export const keymap: readonly KeyRow[] = [
     bindings: ["n"],
     keys: ["n"],
     label: "Next change",
-    where: "Diff, source (diff mode), Changes",
-    control: "Next change button; Tab (Changes)",
+    where: "Diff, source (diff mode), Changes, docs (diff mode)",
+    control:
+      "Next change button; Tab (Changes); Tab to the change badges (docs)",
   },
   {
     id: "prevChange",
     bindings: ["p"],
     keys: ["p"],
     label: "Previous change",
-    where: "Diff, source (diff mode), Changes",
-    control: "Previous change button; Shift+Tab (Changes)",
+    where: "Diff, source (diff mode), Changes, docs (diff mode)",
+    control:
+      "Previous change button; Shift+Tab (Changes); Shift+Tab to the change badges (docs)",
   },
   {
     id: "nextFile",

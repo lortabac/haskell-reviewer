@@ -93,6 +93,87 @@
   border-color: var(--color-warn);
 }
 
+/* A change badge (D-391): a link to the /changes entry, as the
+   Changes view's flag. Own background: the band's colour is not one
+   the change colours were checked on for text. */
+.decl-change {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  font-family: var(--font-sans);
+  font-size: 0.85em;
+  text-indent: 0;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  color: var(--color-muted);
+  background: var(--color-bg);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+  user-select: none;
+}
+
+.decl-change:hover,
+.decl-change:focus-visible {
+  text-decoration: underline;
+}
+
+.decl-change[data-tone="added"] {
+  color: var(--color-change-added);
+  border-color: var(--color-change-added);
+}
+
+.decl-change[data-tone="removed"] {
+  color: var(--color-change-removed);
+  border-color: var(--color-change-removed);
+}
+
+.decl-change[data-tone="modified"] {
+  color: var(--color-change-modified);
+  border-color: var(--color-change-modified);
+}
+
+.decl-change[data-tone="renamed"] {
+  color: var(--color-change-renamed);
+  border-color: var(--color-change-renamed);
+}
+
+@media (forced-colors: active) {
+  .decl-change {
+    border: 1px solid LinkText;
+  }
+}
+
+.docs-toolbar-note {
+  color: var(--color-muted);
+}
+
+/* "Removed in this change" (D-391): closed, at the end. */
+.docs-removed {
+  margin: var(--space-3) 0;
+}
+
+.docs-removed > summary {
+  cursor: pointer;
+}
+
+.docs-removed > summary > h2 {
+  display: inline;
+}
+
+.docs-removed-list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.docs-removed-list > li {
+  margin: 0 0 var(--space-2);
+}
+
+.docs-removed-list .decl-change {
+  margin-left: 0;
+}
+
 /* The export mark (D-203): a plain muted word, no border, no pill
    (it's a status, not a tag). */
 .decl-mark {
