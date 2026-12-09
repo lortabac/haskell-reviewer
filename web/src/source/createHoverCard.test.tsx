@@ -668,3 +668,95 @@ describe("hover card with parts, several blocks", () => {
     expect(pb.card.hidden).toBe(true);
   });
 });
+
+// Another target (the Changes view's diff words): not links, pointer
+// only.
+describe("hover card with a target", () => {
+  const seen: HTMLElement[] = [];
+  function Words() {
+    let box!: HTMLDivElement;
+    let cardEl!: HTMLDivElement;
+    createHoverCard({
+      view: () => box,
+      card: () => cardEl,
+      row: (n) =>
+        box.querySelector<HTMLElement>(`tr[data-line="${n}"]`) ?? undefined,
+      text: (k, el) => {
+        seen.push(el);
+        return cardOf(k);
+      },
+      dragging: () => false,
+      parts: { row: ".dd-row", cell: ".dd-code", gutter: ".dd-sign" },
+      target: "span.code-hover",
+    });
+    return (
+      <div class="dd-wrap">
+        <div
+          class="dd-box"
+          ref={(el) => {
+            box = el;
+            Object.defineProperty(el, "clientWidth", { value: 800 });
+            Object.defineProperty(el, "clientHeight", { value: 100 });
+          }}
+        >
+          <table>
+            <tbody>
+              <tr class="dd-row" data-line="0" data-side="head">
+                <td class="dd-sign" />
+                <td class="dd-code">
+                  <span class="code-hover" data-link="3">
+                    Integer
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div
+          class="code-card"
+          role="tooltip"
+          hidden
+          ref={(el) => (cardEl = el)}
+        />
+      </div>
+    );
+  }
+
+  beforeEach(() => {
+    seen.length = 0;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.classList.contains("dd-wrap"))
+          return new DOMRect(0, 0, 800, 200);
+        if (this.classList.contains("dd-box"))
+          return new DOMRect(0, 0, 800, 100);
+        if (this.classList.contains("code-card"))
+          return new DOMRect(0, 0, 200, 50);
+        if (this.classList.contains("dd-row"))
+          return new DOMRect(0, 0, 800, 21);
+        if (this.classList.contains("dd-sign"))
+          return new DOMRect(0, 0, 20, 21);
+        if (this.classList.contains("code-hover"))
+          return new DOMRect(100, 0, 40, 21);
+        return new DOMRect();
+      },
+    );
+  });
+
+  it("opens on the word after the delay; text gets the element; Esc hides", () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = render(() => <Words />, root);
+    const word = root.querySelector<HTMLElement>("span.code-hover")!;
+    const tip = root.querySelector<HTMLElement>(".code-card")!;
+    pointer("pointerover", word);
+    vi.advanceTimersByTime(showDelay - 1);
+    expect(tip.hidden).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toContain("About l3.");
+    expect(seen.at(-1)).toBe(word);
+    press("Escape");
+    expect(tip.hidden).toBe(true);
+  });
+});

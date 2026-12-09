@@ -58,21 +58,55 @@ export function markPieces(
   return out;
 }
 
-// The pieces as nodes: marked runs in <mark class="dd-mark">. No links.
-export function markedNodes(ps: readonly MarkedPiece[]): Node[] {
+// The pieces as nodes: marked runs in <mark class="dd-mark">. No
+// links (D-11). hover: whether a link word has a card; its pieces go
+// in <span class="code-hover" data-link>, for the hover card (pointer
+// only). A word cut by a mark gets a span on each side of the cut.
+export function markedNodes(
+  ps: readonly MarkedPiece[],
+  hover?: (link: number) => boolean,
+): Node[] {
   const out: Node[] = [];
   let i = 0;
   while (i < ps.length) {
     const m = ps[i]?.mark === true;
     let j = i;
     while (j < ps.length && (ps[j]?.mark === true) === m) j++;
-    const nodes = lineNodes(ps.slice(i, j));
+    const nodes = hoverNodes(ps.slice(i, j), hover);
     if (m) {
       const el = document.createElement("mark");
       el.className = "dd-mark";
       el.append(...nodes);
       out.push(el);
     } else out.push(...nodes);
+    i = j;
+  }
+  return out;
+}
+
+// Runs of the same link word with a card go in a span.
+function hoverNodes(
+  ps: readonly StyledPiece[],
+  hover: ((link: number) => boolean) | undefined,
+): Node[] {
+  if (hover === undefined) return lineNodes(ps);
+  const out: Node[] = [];
+  const key = (p: StyledPiece | undefined) =>
+    p !== undefined && p.link !== 0 && hover(p.link) ? p.link : 0;
+  let i = 0;
+  while (i < ps.length) {
+    const k = key(ps[i]);
+    let j = i;
+    while (j < ps.length && key(ps[j]) === k) j++;
+    const nodes = lineNodes(ps.slice(i, j));
+    if (k === 0) out.push(...nodes);
+    else {
+      const el = document.createElement("span");
+      el.className = "code-hover";
+      el.dataset.link = String(k);
+      el.append(...nodes);
+      out.push(el);
+    }
     i = j;
   }
   return out;

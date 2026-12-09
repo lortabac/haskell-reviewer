@@ -5,7 +5,10 @@
 import { A } from "@solidjs/router";
 import {
   type Accessor,
+  createEffect,
   createMemo,
+  createUniqueId,
+  on,
   createResource,
   For,
   type JSX,
@@ -20,7 +23,8 @@ import {
   decodeDeclAnswer,
 } from "../api/changes";
 import type { LexedSource } from "../api/source";
-import { diffHref } from "../diff/urls";
+import { useDiffLink } from "../diff/link";
+import { createHoverCard } from "../source/createHoverCard";
 import { plainPieces, styledPieces } from "../source/display";
 import { type Highlight, highlightOf } from "../source/highlight";
 import { type DeclRow, declTable, lineCount, maxDeclLines } from "./declRows";
@@ -53,11 +57,13 @@ export function DeclDiff(props: {
   const ref = () => mainRef(props.entry);
   const side = () => mainSide(props.entry);
   const only = () => (props.entry.half === undefined ? undefined : side());
+  const diffLink = useDiffLink();
+  // The file's diff: a renamed file's base path goes by its head one.
   const fileDiff = () => {
     const r = ref();
     return r === undefined
       ? undefined
-      : diffHref(r.path, { at: { side: side(), line: r.lines[0] } });
+      : diffLink(side(), r.path, { side: side(), line: r.lines[0] });
   };
   // Lines of the longer side, if over the limit: no fetch.
   const long = () => {
@@ -181,67 +187,105 @@ function Table(props: {
       h === undefined
         ? plainPieces(r.text)
         : styledPieces(r.text, h.runs[r.line] ?? []);
-    return markedNodes(markPieces(r.text, ps, r.marks));
+    return markedNodes(
+      markPieces(r.text, ps, r.marks),
+      h === undefined ? undefined : (k) => h.cards[k - 1] !== undefined,
+    );
   };
+  // The hover card (G16): on a word with a card, pointer only. The
+  // words are not links here (D-11), so no focus and no keys.
+  const cardId = createUniqueId();
+  let box: HTMLDivElement | undefined;
+  let card: HTMLDivElement | undefined;
+  const hover = createHoverCard({
+    view: () => box!,
+    card: () => card!,
+    row: (n) =>
+      box?.querySelector<HTMLElement>(`tr.dd-row[data-line="${n}"]`) ??
+      undefined,
+    text: (k, el) => {
+      const s = el.closest<HTMLElement>("tr")?.dataset.side;
+      return s === "base" || s === "head" ? hl[s]()?.cards[k - 1] : undefined;
+    },
+    dragging: () => false,
+    parts: { row: ".dd-row", cell: ".dd-code", gutter: ".dd-sign" },
+    target: "span.code-hover",
+  });
+  createEffect(on([hl.base, hl.head], () => hover.relink(), { defer: true }));
   return (
-    <div
-      class="dd-box"
-      tabindex="0"
-      role="region"
-      aria-label={diffOf(props.title)}
-    >
-      <table class="dd-table">
-        <caption>{caption()}</caption>
-        <thead>
-          <tr class="dd-head">
-            <th scope="col">
-              <span class="sr-only">{changesTexts.baseLine}</span>
-            </th>
-            <th scope="col">
-              <span class="sr-only">{changesTexts.headLine}</span>
-            </th>
-            <th scope="col">
-              <span class="sr-only">{changesTexts.change}</span>
-            </th>
-            <th scope="col">
-              <span class="sr-only">{changesTexts.code}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={props.rows}>
-            {(r) => (
-              <tr class={`dd-row dd-${r.op}`}>
-                <td class="dd-num">
-                  {r.kind === "code" ? (r.base ?? "") : ""}
-                </td>
-                <td class="dd-num">
-                  {r.kind === "code" ? (r.head ?? "") : ""}
-                </td>
-                <td class="dd-sign">
-                  <Show when={r.op !== "equal"}>
-                    <span aria-hidden="true">
-                      {r.op === "delete" ? "−" : "+"}
-                    </span>
-                    <span class="sr-only">
-                      {r.op === "delete"
-                        ? changesTexts.removed
-                        : changesTexts.added}
-                    </span>
-                  </Show>
-                </td>
-                {r.kind === "code" ? (
-                  <td class="dd-code">{code(r)}</td>
-                ) : (
-                  <td class="dd-code dd-elided">
-                    {elidedText(r.base ?? r.head ?? 0, r.head ?? r.base ?? 0)}
+    <div class="dd-wrap">
+      <div
+        class="dd-box"
+        tabindex="0"
+        role="region"
+        aria-label={diffOf(props.title)}
+        ref={(el) => (box = el)}
+      >
+        <table class="dd-table">
+          <caption>{caption()}</caption>
+          <thead>
+            <tr class="dd-head">
+              <th scope="col">
+                <span class="sr-only">{changesTexts.baseLine}</span>
+              </th>
+              <th scope="col">
+                <span class="sr-only">{changesTexts.headLine}</span>
+              </th>
+              <th scope="col">
+                <span class="sr-only">{changesTexts.change}</span>
+              </th>
+              <th scope="col">
+                <span class="sr-only">{changesTexts.code}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={props.rows}>
+              {(r, i) => (
+                <tr
+                  class={`dd-row dd-${r.op}`}
+                  data-line={i()}
+                  data-side={r.kind === "code" ? r.side : undefined}
+                >
+                  <td class="dd-num">
+                    {r.kind === "code" ? (r.base ?? "") : ""}
                   </td>
-                )}
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
+                  <td class="dd-num">
+                    {r.kind === "code" ? (r.head ?? "") : ""}
+                  </td>
+                  <td class="dd-sign">
+                    <Show when={r.op !== "equal"}>
+                      <span aria-hidden="true">
+                        {r.op === "delete" ? "−" : "+"}
+                      </span>
+                      <span class="sr-only">
+                        {r.op === "delete"
+                          ? changesTexts.removed
+                          : changesTexts.added}
+                      </span>
+                    </Show>
+                  </td>
+                  {r.kind === "code" ? (
+                    <td class="dd-code">{code(r)}</td>
+                  ) : (
+                    <td class="dd-code dd-elided">
+                      {elidedText(r.base ?? r.head ?? 0, r.head ?? r.base ?? 0)}
+                    </td>
+                  )}
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </div>
+      {/* Outside the scroll box, so it is not cut (D-285). Text only. */}
+      <div
+        id={cardId}
+        class="code-card"
+        role="tooltip"
+        hidden
+        ref={(el) => (card = el)}
+      />
     </div>
   );
 }

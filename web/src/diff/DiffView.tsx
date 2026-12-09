@@ -57,6 +57,8 @@ import {
   useViewLinks,
   type ViewLinks,
 } from "../keys/KeysProvider";
+import { changesTarget } from "../changes/landing";
+import { useChanges } from "../changes/store";
 import { declAtLine } from "../keys/outline";
 import { NotFound } from "../NotFound";
 import { PageTitle } from "../PageTitle";
@@ -607,7 +609,7 @@ function DiffPage(props: { path: string }): JSX.Element {
     },
     source: () => hrefFor(topSide(), topPath()),
     diff: () => diffHref(props.path),
-    at: (to) => (to === "diff" || to === "changes" ? undefined : hooks?.at(to)),
+    at: (to) => (to === "diff" ? undefined : hooks?.at(to)),
     leave: () => hooks?.leave(),
     // A reload: the cursor's side and line (D-354), head kept
     // through base (D-356).
@@ -800,7 +802,9 @@ function DiffPage(props: { path: string }): JSX.Element {
 // What the grid's body gives the page while it lives.
 interface BodyHooks {
   // 1 / 2: the docs or source of the cursor's side and line.
-  at: (to: "docs" | "source") => ReturnType<NonNullable<ViewLinks["at"]>>;
+  at: (
+    to: "docs" | "source" | "changes",
+  ) => ReturnType<NonNullable<ViewLinks["at"]>>;
   // Back comes to the cursor (D-339).
   leave: () => void;
   // Where a reload lands: the cursor's hash and origin (D-354), and
@@ -883,6 +887,9 @@ function DiffBody(props: {
   }));
   const renderBase = renderOf(base);
   const renderHead = renderOf(head);
+  // The Changes answer, for 3: asked at mount (diff mode).
+  const answer = useChanges();
+  onMount(() => void answer.state());
   const hash = createMemo(() => parseDiffHash(location.hash));
   // The row and side of the hash. A line past the end: none.
   const marked = createMemo(
@@ -1150,12 +1157,15 @@ function DiffBody(props: {
   // 1 / 2: the docs or source of the cursor's side and line. null:
   // none on that side (not lexed yet, or no module), never the other
   // side's.
-  const at = (to: "docs" | "source") => {
+  const at = (to: "docs" | "source" | "changes") => {
     const a = api;
     if (a === undefined) return undefined;
     const c = a.cursor();
     const p = paneOf(c.side);
     const line = lineOn(rows, c.row, c.side);
+    if (to === "changes") {
+      return changesTarget(answer.state(), c.side, p.path, line);
+    }
     if (to === "source") return { href: lineHref(p.side, p.path, line) };
     if (isMarkdownPath(p.path)) return { href: mdHref(p.side, p.path) };
     const ref = p.lexed()?.ref ?? null;

@@ -625,6 +625,83 @@ describe("DiffView", () => {
     );
   });
 
+  describe("3, the Changes entry at the cursor", () => {
+    const ref = (id: string, lines: [number, number]) => ({
+      modules: ["A"],
+      path: "src/A.hs",
+      id,
+      kind: "value",
+      lines,
+      code: null,
+      marks: [],
+    });
+    const plain = { docsAlso: false, moved: false, renamed: false, link: null };
+    const answer = cbor({
+      generation: 1,
+      kind: "ready",
+      notices: [],
+      others: [],
+      entries: [
+        {
+          ...plain,
+          change: "removed",
+          base: ref("val:gone", [11, 11]),
+          head: null,
+        },
+        {
+          ...plain,
+          change: "added",
+          base: null,
+          head: ref("val:new", [11, 12]),
+        },
+      ],
+    });
+    const where = () => window.location.pathname + window.location.hash;
+    const click = (g: HTMLElement, key: string) => {
+      const cell = g.querySelector<HTMLElement>(
+        `.code-row[data-key="${key}"] .code-cell`,
+      );
+      cell?.click();
+      cell?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    };
+
+    it("a removed row: base's entry; an added row: head's", async () => {
+      const { main } = open("/tok/diff/src/A.hs", {
+        "/tok/api/changes": [200, answer],
+      });
+      const g = await ready(main);
+      click(g, "10");
+      await vi.waitFor(() => expect(focusedKey()).toBe("10"));
+      press("3", "Digit3");
+      await vi.waitFor(() => expect(where()).toBe("/tok/changes#A@val%3Agone"));
+      window.history.back();
+      await vi.waitFor(() =>
+        expect(window.location.pathname).toBe("/tok/diff/src/A.hs"),
+      );
+      const again = await ready(main);
+      click(again, "11");
+      await vi.waitFor(() => expect(focusedKey()).toBe("11"));
+      press("3", "Digit3");
+      await vi.waitFor(() => expect(where()).toBe("/tok/changes#A@val%3Anew"));
+    });
+
+    it("an unchanged row: the top, with words", async () => {
+      const { main } = open("/tok/diff/src/A.hs", {
+        "/tok/api/changes": [200, answer],
+      });
+      const g = await ready(main);
+      click(g, "8");
+      await vi.waitFor(() => expect(focusedKey()).toBe("8"));
+      press("3", "Digit3");
+      await vi.waitFor(() => expect(where()).toBe("/tok/changes"));
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector(".keys-status")?.textContent?.trim(),
+        ).toBe("No changed declaration here."),
+      );
+    });
+  });
+
   it("Back to an origin: focus on the saved column, once links come", async () => {
     stubFetch({
       "/tok/api/diff/src/A.hs": [200, diffBody()],

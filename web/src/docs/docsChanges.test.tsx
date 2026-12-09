@@ -342,6 +342,132 @@ describe("docs change badges", () => {
     );
   });
 
+  it("3: the entry of the focused declaration", async () => {
+    const { main } = open();
+    await loaded(main);
+    await vi.waitFor(() =>
+      expect(main.querySelector("a.decl-change")).not.toBeNull(),
+    );
+    decl(main, "area, perimeter").focus();
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname + window.location.hash).toBe(
+        "/tok/changes#Page@val%3Aarea",
+      ),
+    );
+  });
+
+  it("3 on a method with its own badge", async () => {
+    const { main } = open();
+    await loaded(main);
+    await vi.waitFor(() =>
+      expect(main.querySelector("li.subdecl[data-change]")).not.toBeNull(),
+    );
+    main.querySelector<HTMLElement>("li.subdecl[data-change]")!.focus();
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname + window.location.hash).toBe(
+        "/tok/changes#Page@val%3Aempty",
+      ),
+    );
+  });
+
+  it("3 on a constructor: its parent's entry", async () => {
+    const shape = {
+      ...plain,
+      change: "signature",
+      link: { kind: "by-key" },
+      base: ref("type:Shape", "type", [20, 30]),
+      head: ref("type:Shape", "type", [20, 30]),
+    };
+    const { main } = open({ changes: [200, ready([shape])] });
+    await loaded(main);
+    await vi.waitFor(() =>
+      expect(decl(main, "data Shape").dataset.change).toBe(""),
+    );
+    const con = decl(main, "data Shape").querySelector<HTMLElement>(
+      "li.subdecl",
+    )!;
+    expect(con.dataset.change).toBeUndefined();
+    con.focus();
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname + window.location.hash).toBe(
+        "/tok/changes#Page@type%3AShape",
+      ),
+    );
+  });
+
+  it("3 on an unchanged declaration: the top, with words", async () => {
+    const { main } = open();
+    await loaded(main);
+    await vi.waitFor(() =>
+      expect(main.querySelector("a.decl-change")).not.toBeNull(),
+    );
+    decl(main, "perimeter ::").focus();
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname + window.location.hash).toBe(
+        "/tok/changes",
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(status()?.trim()).toBe("No changed declaration here."),
+    );
+  });
+
+  it("3 in a Removed item: its entry", async () => {
+    const { main } = open();
+    await loaded(main);
+    await vi.waitFor(() =>
+      expect(main.querySelector("details.docs-removed")).not.toBeNull(),
+    );
+    const d = main.querySelector<HTMLDetailsElement>("details.docs-removed")!;
+    d.open = true;
+    d.querySelector<HTMLElement>("li a")!.focus();
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname + window.location.hash).toBe(
+        "/tok/changes#Page@val%3AoldF",
+      ),
+    );
+  });
+
+  it("3 before the answer: the top, no words", async () => {
+    const { main } = open({
+      changes: [
+        200,
+        cbor({ generation: 1, kind: "pending", ready: 1, total: 3 }),
+      ],
+    });
+    await loaded(main);
+    decl(main, "area, perimeter").focus();
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/changes"),
+    );
+    expect(status() ?? "").not.toContain("No changed");
+  });
+
+  it("3 then Back: the declaration again (D-340)", async () => {
+    const { main } = open();
+    await loaded(main);
+    await vi.waitFor(() =>
+      expect(main.querySelector("a.decl-change")).not.toBeNull(),
+    );
+    decl(main, "area, perimeter").focus();
+    press("3", "Digit3");
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/changes"),
+    );
+    window.history.back();
+    await vi.waitFor(() =>
+      expect(window.location.pathname + window.location.hash).toBe(
+        "/tok/docs/head/Page#val%3Aarea",
+      ),
+    );
+  });
+
   it("4 on base: #base-L<n>", async () => {
     const { main } = open({ side: "base" });
     await loaded(main);

@@ -1,4 +1,6 @@
 import { useLocation, useResolvedPath } from "@solidjs/router";
+import { changesTarget } from "../changes/landing";
+import { useChanges } from "../changes/store";
 import {
   createEffect,
   createMemo,
@@ -158,7 +160,13 @@ function FilePage(props: { path: string }): JSX.Element {
     source: () => hrefFor(side(), props.path),
     diff: () => diffLink(side(), props.path),
     at: (to) =>
-      to === "docs" ? docsAt?.() : to === "diff" ? diffHooks?.at() : undefined,
+      to === "docs"
+        ? docsAt?.()
+        : to === "diff"
+          ? diffHooks?.at()
+          : to === "changes"
+            ? diffHooks?.changes()
+            : undefined,
     missing: (to) =>
       to === "diff" ? (diffHooks?.why() ?? changesTexts.unchanged) : undefined,
     leave: () => leave?.(),
@@ -315,6 +323,8 @@ function Symlink(props: {
 interface DiffHooks {
   // The diff at the cursor's line.
   at: () => ViewTarget | undefined;
+  // The Changes entry at the cursor's line (3).
+  changes: () => ViewTarget | undefined;
   // Why there is no diff to show, if the state says.
   why: () => string | undefined;
   here: () => ViewTarget | undefined;
@@ -338,6 +348,10 @@ function FileText(props: {
   const quietReload = useQuietReload();
   const base = useResolvedPath(() => "/");
   const index = createMemo(() => lineIndex(props.text));
+  // The Changes answer, for 3: asked at mount (diff mode), so it is
+  // there when the key comes.
+  const answer = useChanges();
+  onMount(() => void answer.state());
   // Diff mode: the change signs, and n / p between them (D-348).
   const diffLink = useDiffLink();
   const changes = createSourceChanges({
@@ -751,6 +765,12 @@ function FileText(props: {
   // 4: the diff at the cursor's line, on this side.
   // eslint-disable-next-line solid/reactivity -- given once
   props.setDiffHooks?.({
+    changes: () => {
+      const ds = changes.side();
+      const a = api;
+      if (ds === undefined || a === undefined) return undefined;
+      return changesTarget(answer.state(), ds, props.path, a.cursor().line);
+    },
     at: () => {
       const ds = changes.side();
       const a = api;

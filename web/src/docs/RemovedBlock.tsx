@@ -23,7 +23,7 @@ export function RemovedBlock(props: { items: RemovedItem[] }): JSX.Element {
         <ul class="docs-removed-list">
           <For each={props.items}>
             {(it) => (
-              <li>
+              <li data-change-hash={it.hash}>
                 <a
                   href={withBase(
                     base(),

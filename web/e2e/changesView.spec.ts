@@ -164,11 +164,14 @@ test("header: Changes current, sides off, Copy location, ] and 4", async ({
   await expect(status(page)).toHaveText("Not on this page.");
   await page.keyboard.press("b");
   await expect(status(page)).toHaveText("This page shows both sides.");
+  // 1, 2 and 4 go by the focused entry (changesKeys.spec.ts): none, no
+  // move.
+  await main(page).locator("h1").focus();
   await page.keyboard.press("4");
-  await expect(status(page)).toHaveText("No diff for this page.");
+  await expect(status(page)).toHaveText("No entry here.");
 });
 
-test("3 from docs and Home goes to the top; 4 from source to the diff", async ({
+test("3 from docs (no declaration focused) and Home; 4 from source to the diff", async ({
   page,
   startServer,
   semanticProject,
@@ -177,8 +180,11 @@ test("3 from docs and Home goes to the top; 4 from source to the diff", async ({
   await page.goto(server.base + "docs/head/Sig");
   await expect(main(page).locator("h1").first()).toBeVisible();
   await main(page).locator("h1").first().focus();
+  // A badge: the answer is in.
+  await expect(main(page).locator("a.decl-change").first()).toBeVisible();
   await page.keyboard.press("3");
-  await expect(page).toHaveURL(/\/changes$/);
+  // The first declaration on screen.
+  await expect(page).toHaveURL(/\/changes#Sig@val%3AsigF$/);
   await expect(entries(page).first()).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/docs\/head\/Sig$/);

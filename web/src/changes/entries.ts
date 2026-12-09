@@ -8,7 +8,10 @@ import {
   unitKinds,
 } from "../api/changes";
 import type { CodeToken } from "../api/code";
-import { location } from "../copy/names";
+import { docsHref } from "../api/module";
+import { location, qualified } from "../copy/names";
+import type { DiffLine } from "../diff/urls";
+import { lineHref } from "../files/paths";
 import { isOperator } from "../docs/signature";
 import type { ModuleOrder } from "../modules/order";
 import {
@@ -422,4 +425,40 @@ export function parseEntryHash(
   } catch {
     return undefined;
   }
+}
+
+// Where an entry's Docs, Source and Diff go (SPEC §4.6): its main
+// side, at its first line. diff is undefined if the file has no diff.
+export interface EntryLinks {
+  docs: string;
+  source: string;
+  diff: string | undefined;
+}
+
+export function entryLinks(
+  e: ChangeEntry,
+  diffLink: (side: MainSide, path: string, at?: DiffLine) => string | undefined,
+): EntryLinks | undefined {
+  const r = mainRef(e);
+  if (r === undefined) return undefined;
+  const side = mainSide(e);
+  const line = r.lines[0];
+  return {
+    docs: docsHref(side, r.modules[0] ?? "", r.id),
+    source: lineHref(side, r.path, line),
+    diff: diffLink(side, r.path, { side, line }),
+  };
+}
+
+// What y copies (SPEC §5.7): Module.name; an instance has no name, so
+// its title.
+export function entryCopyText(
+  e: ChangeEntry,
+  moduleName: (ref: string, side: MainSide) => string,
+): string | undefined {
+  const r = mainRef(e);
+  if (r === undefined) return undefined;
+  if (r.kind === "instance" || r.kind === "faminst") return entryTitle(r);
+  const name = /^[a-z]+:(.*)$/s.exec(r.id)?.[1] ?? r.id;
+  return qualified(moduleName(r.modules[0] ?? "", mainSide(e)), name);
 }

@@ -29,11 +29,14 @@ import {
 import type { ChangesNotice, DeclRef, EntryChange } from "../api/changes";
 import { docsHref } from "../api/module";
 import type { LexedSource } from "../api/source";
+import { CopyButton } from "../copy/CopyButton";
+import { copyText } from "../copy/clipboard";
 import { lastFocus } from "../copy/lastFocus";
+import { useDiffLink } from "../diff/link";
 import { notDiffMode } from "../diff/words";
 import { Signature } from "../docs/Code";
 import { type Links, LinksContext } from "../docs/links";
-import { lineHref, withBase } from "../files/paths";
+import { withBase } from "../files/paths";
 import { stepSection } from "../keys/docsKeys";
 import { plainClick } from "../keys/plainClick";
 import { useKeyHint } from "../keys/useKeyHint";
@@ -60,6 +63,8 @@ import {
   closedGroups,
   entryFlags,
   entryKey,
+  entryCopyText,
+  entryLinks,
   entryOwnHash,
   entryLocation,
   entryTitle,
@@ -70,7 +75,6 @@ import {
   idName,
   type MainSide,
   mainRef,
-  mainSide,
   markSet,
   moduleRank,
   type ModuleSection,
@@ -93,6 +97,7 @@ import {
 } from "./uiState";
 import {
   changesTexts,
+  copyOf,
   filteredText,
   groupTitles,
   moduleMovedText,
@@ -313,8 +318,7 @@ function ChangesPage(): JSX.Element {
       { scroll: false, state: uiState(untrack(ui)) },
     );
 
-  // Keys and header (D-379, D-388). Docs, Source and Diff of an entry
-  // come with T10.
+  // Keys and header (D-379, D-388).
   const step = (dir: 1 | -1) => () =>
     (root !== undefined && stepSection(root, dir, entrySel)) ||
     changesTexts.noMore;
@@ -322,6 +326,35 @@ function ChangesPage(): JSX.Element {
     const a = document.activeElement;
     if (root === undefined || a === null || !root.contains(a)) return undefined;
     return a.closest<HTMLElement>(entrySel) ?? undefined;
+  };
+  const focus = lastFocus(() => root, entrySel);
+  // Every entry as shown, by key: the focused section's entry.
+  const byKey = createMemo(
+    () => new Map((all() ?? []).map((e) => [entryKey(e), e])),
+  );
+  // The header's items follow the focused entry (or the last one, with
+  // focus in the header). Focus is not reactive: this signal is bumped
+  // on every focus move (after the lastFocus listener).
+  const [tick, setTick] = createSignal(0);
+  onMount(() => {
+    const bump = () => setTick((n) => n + 1);
+    const later = () => queueMicrotask(bump);
+    document.addEventListener("focusin", bump);
+    document.addEventListener("focusout", later);
+    onCleanup(() => {
+      document.removeEventListener("focusin", bump);
+      document.removeEventListener("focusout", later);
+    });
+  });
+  const shown = (): ShownEntry | undefined => {
+    tick();
+    const k = focus.get()?.dataset.key;
+    return k === undefined ? undefined : byKey().get(k);
+  };
+  const diffLink = useDiffLink();
+  const linksOf = () => {
+    const e = shown();
+    return e === undefined ? undefined : entryLinks(e, diffLink);
   };
   useKeyActions({
     next: step(1),
@@ -344,17 +377,43 @@ function ChangesPage(): JSX.Element {
       if (inside) b.focus();
       return true;
     },
+    // y: the focused entry's name (SPEC §5.7).
+    copy: () => {
+      const e = shown();
+      const text = e === undefined ? undefined : entryCopyText(e, moduleName);
+      if (text === undefined) return changesTexts.noEntry;
+      void copyText(text, keys?.say);
+      return true;
+    },
   });
+  // 1, 2 and 4: the focused entry's docs, source and diff (a link
+  // that goes to a source or diff line jumps there, as Enter does).
   useViewLinks({
     current: "changes",
-    docs: () => undefined,
-    source: () => undefined,
-    diff: () => undefined,
+    docs: () => linksOf()?.docs,
+    source: () => linksOf()?.source,
+    diff: () => linksOf()?.diff,
     changes: () => changesPath,
+    at: (to) => {
+      const l = linksOf();
+      if (l === undefined) return null;
+      switch (to) {
+        case "docs":
+          return { href: l.docs };
+        case "source":
+          return { href: l.source, state: { codeJump: true } };
+        case "diff":
+          return l.diff === undefined
+            ? null
+            : { href: l.diff, state: { codeJump: true } };
+        case "changes":
+          return undefined;
+      }
+    },
+    missing: () => (shown() === undefined ? changesTexts.noEntry : undefined),
   });
   useFileSteps(() => changesTexts.notHere);
   useSideTarget(() => ({ kind: "both-off", why: changesTexts.bothSides }));
-  const focus = lastFocus(() => root, entrySel);
   useCopyLocation(() => focus.get()?.dataset.location ?? { say: noLocation });
   // Before any navigation (a link, a key, the header, Back) and when
   // the page goes away, the entry with focus (or last with it) goes in
@@ -652,14 +711,15 @@ function Entry(props: {
   const hint = useKeyHint("source", () =>
     expanded() ? changesTexts.hideDiff : changesTexts.showDiff,
   );
-  // The source view at the declaration (D-11): head's, base's for a
-  // removed one.
-  const sourceHref = () => {
-    const r = main();
-    return r === undefined
-      ? undefined
-      : lineHref(mainSide(e()), r.path, r.lines[0]);
-  };
+  // Docs, source and diff at the declaration (D-11): head's, base's
+  // for a removed one.
+  const diffLink = useDiffLink();
+  const links = () => entryLinks(e(), diffLink);
+  const docsHint = useKeyHint("docsView");
+  const sourceHint = useKeyHint("sourceView");
+  const diffHint = useKeyHint("diffView");
+  const copyHint = useKeyHint("copy");
+  const copiedText = () => entryCopyText(e(), props.moduleName);
   let sourceLink: HTMLAnchorElement | undefined;
   return (
     <section
@@ -720,17 +780,44 @@ function Entry(props: {
           aria-keyshortcuts={hint().shortcuts}
           onClick={() => props.page.toggleDiff(key())}
         />
-        <Show when={sourceHref()}>
-          {(h) => (
-            <A
-              class="change-source"
-              href={h()}
-              state={{ codeJump: true }}
-              aria-label={`${changesTexts.source}: ${title()}`}
-              ref={(el: HTMLAnchorElement) => (sourceLink = el)}
-            >
-              {changesTexts.source}
-            </A>
+        <Show when={links()}>
+          {(l) => (
+            <>
+              <A
+                class="change-link change-docs"
+                href={l().docs}
+                aria-label={`${changesTexts.docs}: ${title()}`}
+                data-tip={docsHint().tip}
+                aria-keyshortcuts={docsHint().shortcuts}
+              >
+                {changesTexts.docs}
+              </A>
+              <A
+                class="change-link change-source"
+                href={l().source}
+                state={{ codeJump: true }}
+                aria-label={`${changesTexts.source}: ${title()}`}
+                data-tip={sourceHint().tip}
+                aria-keyshortcuts={sourceHint().shortcuts}
+                ref={(el: HTMLAnchorElement) => (sourceLink = el)}
+              >
+                {changesTexts.source}
+              </A>
+              <Show when={l().diff}>
+                {(d) => (
+                  <A
+                    class="change-link change-diff"
+                    href={d()}
+                    state={{ codeJump: true }}
+                    aria-label={`${changesTexts.diff}: ${title()}`}
+                    data-tip={diffHint().tip}
+                    aria-keyshortcuts={diffHint().shortcuts}
+                  >
+                    {changesTexts.diff}
+                  </A>
+                )}
+              </Show>
+            </>
           )}
         </Show>
         <Show when={canSplit(e())}>
@@ -750,6 +837,15 @@ function Entry(props: {
           >
             {changesTexts.pairAgain}
           </button>
+        </Show>
+        <Show when={copiedText()}>
+          {(t) => (
+            <CopyButton
+              text={copiedText}
+              label={copyOf(t())}
+              keyHint={copyHint()}
+            />
+          )}
         </Show>
       </p>
       <div id={regionId}>

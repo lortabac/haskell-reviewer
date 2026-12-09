@@ -46,11 +46,6 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", () => (pressed = false), true);
 }
 
-const linkOf = (t: EventTarget | null): HTMLElement | undefined =>
-  t instanceof Element
-    ? (t.closest<HTMLElement>("a.code-link") ?? undefined)
-    : undefined;
-
 // The card of this document that shows now: one at a time (a page can
 // have several views, like the inline sources of the docs page).
 interface Active {
@@ -70,14 +65,23 @@ export function createHoverCard(opts: {
   view: () => HTMLElement;
   card: () => HTMLElement;
   row: (line: number) => HTMLElement | undefined;
-  // The card of a link word; undefined: none.
-  text: (link: number) => CardText | undefined;
+  // The card of a link word (el: its element); undefined: none.
+  text: (link: number, el: HTMLElement) => CardText | undefined;
   // A drag from a link is on: no card.
   dragging: () => boolean;
   // Selectors of the view's row, its text cell and its gutter (the
   // right edge of it is where cards can't go over).
   parts?: { row: string; cell: string; gutter: string };
+  // The elements that have a card (with data-link). Default: the
+  // source links. Others (the Changes view's) are not links: pointer
+  // only.
+  target?: string;
 }): HoverCard {
+  const target = opts.target ?? "a.code-link";
+  const linkOf = (t: EventTarget | null): HTMLElement | undefined =>
+    t instanceof Element
+      ? (t.closest<HTMLElement>(target) ?? undefined)
+      : undefined;
   const parts = opts.parts ?? {
     row: ".code-row",
     cell: ".code-cell",
@@ -110,7 +114,7 @@ export function createHoverCard(opts: {
   const linkAt = (s: Spot) => {
     const cell = opts.row(s.line)?.querySelector(parts.cell);
     if (cell == null) return undefined;
-    return [...cell.querySelectorAll<HTMLElement>("a.code-link")].find(
+    return [...cell.querySelectorAll<HTMLElement>(target)].find(
       (a) => colIn(cell, a, 0) === s.col,
     );
   };
@@ -247,7 +251,7 @@ export function createHoverCard(opts: {
 
   // Fill the card for el's link word; false if it has none.
   const fill = (el: HTMLElement) => {
-    const t = opts.text(Number(el.dataset.link));
+    const t = opts.text(Number(el.dataset.link), el);
     if (t === undefined) return false;
     const card = opts.card();
     const nodes: Node[] = [];

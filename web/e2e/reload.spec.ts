@@ -780,8 +780,9 @@ test("source: scrolled, never clicked: the same top line (T17a review N3)", asyn
     const r = b.querySelector(".code-row[data-line]")!.getBoundingClientRect();
     b.scrollTop = Math.round((92 + 1 / 4) * r.height);
   });
+  // The virtual rows follow the scroll a moment later.
+  await expect.poll(top).toBe("f45 :: Int");
   const before = await top();
-  expect(before).toBe("f45 :: Int");
   await writeFile(join(project.root, "L.hs"), long(three));
   await button(page).click();
   await reloaded(page);

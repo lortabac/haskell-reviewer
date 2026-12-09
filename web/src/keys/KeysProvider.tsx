@@ -45,6 +45,8 @@ export interface ViewTarget {
   // A router path (no base).
   href: string;
   state?: unknown;
+  // Said once the navigation is done (3 with no entry here).
+  words?: string;
 }
 
 export interface ViewLinks {
@@ -294,6 +296,7 @@ export function KeysProvider(props: ParentProps): JSX.Element {
       return;
     }
     l.leave?.();
+    if (t.words !== undefined) done({ afterNav: t.words });
     navigate(t.href, { state: t.state });
   };
 
