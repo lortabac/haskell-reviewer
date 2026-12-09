@@ -24,17 +24,24 @@ export interface Answered {
 // its generation and partial, undefined to drop it (the loop goes on
 // as before), "stop" to stop for good. Options: first, a first answer
 // got some other way (no fetch for it here); side, whose indexing
-// events count (the page's unless given). Returns: fetch now.
+// events count (the page's unless given); sides, several at once (an
+// answer about both sides): an event of any counts while partial, and
+// "done" only once all are done. Returns: fetch now.
 export function createRefetchLoop<R>(
   get: (signal: AbortSignal) => Promise<R>,
   take: (r: R) => Answered | "stop" | undefined,
-  opts: { first?: Answered | undefined; side?: Accessor<Side> } = {},
+  opts: {
+    first?: Answered | undefined;
+    side?: Accessor<Side>;
+    sides?: readonly Side[];
+  } = {},
 ): () => void {
   const indexing = useContext(IndexingContext);
   const first = opts.first;
   // One side only: a base "done" must not stop a head page.
   const pageSide = usePageSide();
   const side = opts.side ?? pageSide;
+  const watched = (): readonly Side[] => opts.sides ?? [side()];
   // Bumped on each fetch: a late answer of an earlier one is dropped.
   let seq = 0;
   let ac: AbortController | undefined;
@@ -70,11 +77,16 @@ export function createRefetchLoop<R>(
     ac?.abort();
   });
   createEffect(() => {
-    const p = indexing.of(side());
-    if (p === undefined || !partial() || stopped) return;
-    const step = refetchStep(p, answerGen, lastAt, Date.now());
-    if (step === "due") fetchNow();
-    else if (step === "done" && !doneAsked) {
+    const ps = watched().map((s) => indexing.of(s));
+    if (!partial() || stopped) return;
+    const now = Date.now();
+    const steps = ps.map((p) =>
+      p === undefined ? undefined : refetchStep(p, answerGen, lastAt, now),
+    );
+    if (steps.includes("due")) fetchNow();
+    // The last ask needs a done event from every side: a side that
+    // never sends one (D-333, a failed listing) leaves it partial.
+    else if (steps.every((s) => s === "done") && !doneAsked) {
       doneAsked = true;
       fetchNow();
     }

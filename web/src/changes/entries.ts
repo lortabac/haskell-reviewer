@@ -330,7 +330,7 @@ export function idName(id: string): string {
 }
 
 // "class Named", "method area", "instance Eq TS", "sigF".
-export function entryTitle(r: DeclRef): string {
+export function entryTitle(r: Pick<DeclRef, "kind" | "id">): string {
   const word = kindWords[r.kind];
   const name = idName(r.id);
   return word === undefined ? name : `${word} ${name}`;

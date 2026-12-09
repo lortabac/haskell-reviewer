@@ -1,7 +1,7 @@
 // What the reader did on the Changes view, kept in the history entry
 // (D-389): open groups, entries with their diff shown, pairs shown as
 // removed + added, and the entry with focus. Back to the page gets it
-// all again. Not saved anywhere else (G21).
+// all again, Affected open too. Not saved anywhere else (G21).
 import type { EntryChange } from "../api/changes";
 import { entryChanges } from "../api/changes";
 
@@ -13,6 +13,8 @@ export interface ChangesUi {
   split: string[];
   // The entry with focus when we left.
   focus: string | undefined;
+  // Affected (not modified) open: Back opens it and asks again.
+  affected: boolean;
 }
 
 export const emptyUi: ChangesUi = {
@@ -20,6 +22,7 @@ export const emptyUi: ChangesUi = {
   expanded: [],
   split: [],
   focus: undefined,
+  affected: false,
 };
 
 const stateKey = "changesUi";
@@ -47,6 +50,7 @@ export function readUi(state: unknown): ChangesUi | undefined {
     expanded: strings(o.expanded),
     split: strings(o.split),
     focus: typeof o.focus === "string" ? o.focus : undefined,
+    affected: o.affected === true,
   };
 }
 

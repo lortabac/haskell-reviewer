@@ -2,6 +2,7 @@
 // the decoders production uses. See Note [API fixtures] in
 // HaskellReviewer.Server.Wire.
 import { describe, expect, it } from "vitest";
+import { affectedUrl, decodeAffected, whys } from "./affected";
 import { fromCbor } from "./client";
 import { DecodeError } from "./decode";
 import {
@@ -155,10 +156,8 @@ const decoders: Record<string, (value: unknown) => unknown> = {
   "changes-decl-added": decodeDeclAnswer,
   "changes-decl-too-slow": decodeDeclAnswer,
   "changes-not-found": decodeDeclAnswer,
-  // api/changes/affected (JSON): no decoder yet, it comes with the
-  // client (M4/T11b).
-  "changes-affected": (v) => v,
-  "changes-affected-pending": (v) => v,
+  "changes-affected": decodeAffected,
+  "changes-affected-pending": decodeAffected,
   "module-parsed": decodeModulePage,
   "module-parse-error": decodeModulePage,
   "module-pragma-error": decodeModulePage,
@@ -582,6 +581,26 @@ describe("API fixtures", () => {
     expect(changesUrl()).toBe("/api/changes");
     const c: Changes = decodeChanges(fixture("changes-pending"));
     expect(c.generation).toBe(1);
+  });
+
+  it("the affected fixtures cover every value", () => {
+    expect(affectedUrl()).toBe("/api/changes/affected");
+    expect(decodeAffected(fixture("changes-affected-pending")).kind).toBe(
+      "pending",
+    );
+    const a = decodeAffected(fixture("changes-affected"));
+    if (a.kind !== "ready") throw new Error("not ready");
+    expect(a.partial).toBe(true);
+    const users = a.users;
+    expect(sorted(users.map((u) => u.side))).toEqual(["base", "head"]);
+    expect(sorted(users.map((u) => String(u.guess)))).toEqual([
+      "false",
+      "true",
+    ]);
+    expect(users.some((u) => u.path === null)).toBe(true);
+    expect(users.some((u) => u.modules.length > 1)).toBe(true);
+    const uses = users.flatMap((u) => u.uses);
+    expect(sorted(uses.map((x) => x.why))).toEqual(sorted(whys));
   });
 
   it("diff URL: each segment encoded, ws only when ignored", () => {

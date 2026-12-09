@@ -17,13 +17,18 @@ describe("Changes ui in history state", () => {
       expanded: ["a"],
       split: ["b"],
       focus: "c",
+      affected: true,
     };
     expect(readUi(uiState(ui))).toEqual(ui);
     expect(readUi(null)).toBeUndefined();
     expect(readUi({ other: 1 })).toBeUndefined();
     expect(
       readUi({
-        changesUi: { open: { nope: true, body: "x" }, expanded: [1, "k"] },
+        changesUi: {
+          open: { nope: true, body: "x" },
+          expanded: [1, "k"],
+          affected: "yes",
+        },
       }),
     ).toEqual({ ...emptyUi, expanded: ["k"] });
   });
