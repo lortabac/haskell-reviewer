@@ -64,6 +64,7 @@ import HaskellReviewer.Core.SemanticDiff
     touchedModules,
     warmUpSemanticDiff,
   )
+import HaskellReviewer.Core.SemanticDiff.Affected (affectedPlan, forceAffectedPlan)
 import HaskellReviewer.Core.SemanticDiff.Components
   ( MergedEntry (..),
     MergedNotice (..),
@@ -97,6 +98,7 @@ import HaskellReviewer.Effects.DiffLimit
   )
 import HaskellReviewer.Effects.Log (Logger, exceptionMessage, logInfo, logVerbose)
 import HaskellReviewer.Effects.Trace (Span (..), Tracer (..))
+import HaskellReviewer.Server.Affected (warmUpAffectedRoute)
 import HaskellReviewer.Server.Changes (warmUpChangesRoute)
 import HaskellReviewer.Server.Wire.Changes
   ( ChangesView (..),
@@ -116,6 +118,7 @@ import HaskellReviewer.Session.Changes
     declTargets,
     finishChanges,
     forceDecls,
+    newChangesReady,
     slotSide,
   )
 import HaskellReviewer.Session.Index (slotView, withRequest)
@@ -149,8 +152,10 @@ indexing (Note [Listing after the URL] in "HaskellReviewer.App.Run"):
      cut once;
    - the decls for api/changes/decl: each entry's sides by module and
      id, with the module side's text (the slot's, shared);
-   - encode and force the body and the decls (the merge too: in the
-     encode stage).
+   - the Affected plan for api/changes/affected (Note [Affected] in
+     "HaskellReviewer.Core.SemanticDiff.Affected");
+   - encode and force the body, the decls and the plan (the merge too:
+     in the encode stage).
 3. Fill the slot, then log and trace (after: a slow trace file can't
    hold up requests).
 
@@ -300,6 +305,7 @@ computeChanges clock job = do
       mergedOthers = mergeOthers others
       moved = concat [moveEntries m | MergedModuleMove m <- mergedNotices]
       decls = declTargets (fmap fileSource <$> sources) (merged <> moved)
+      plan = affectedPlan pairs merged moved
       view =
         ChangesView
           { modules = (.modules) <$> job.sides,
@@ -311,8 +317,9 @@ computeChanges clock job = do
   (_, encodeStage) <- timed clock $ do
     _ <- evaluate (forceMerged merged mergedNotices mergedOthers)
     _ <- evaluate (forceDecls decls)
+    _ <- evaluate (forceAffectedPlan plan)
     evaluate (LBS.length body)
-  ready <- evaluate ChangesReady {body = body, decls = decls}
+  ready <- newChangesReady body decls plan
   pure
     Computed
       { ready = ready,
@@ -345,6 +352,7 @@ warmUpChanges = do
   warmUpSemanticDiff
   warmUpChangesWire
   warmUpChangesRoute
+  warmUpAffectedRoute
 
 -- * Internal
 

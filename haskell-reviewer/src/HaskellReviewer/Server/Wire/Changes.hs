@@ -14,6 +14,9 @@ module HaskellReviewer.Server.Wire.Changes
     encodeDeclAnswer,
     encodeChangesNotFound,
 
+    -- * Shared
+    kindName,
+
     -- * Warm-up
     coveringChanges,
     coveringDecls,
@@ -605,6 +608,7 @@ ref idx also r h =
     final = maximum [p.span.endLine | p <- parts]
     token t = Cbor.list Cbor.text [tokenClassName t.kind, t.text]
 
+-- | A unit kind on the wire.
 kindName :: UnitKind -> Text
 kindName = \case
   TypeUnit -> "type"

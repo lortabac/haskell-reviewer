@@ -38,6 +38,7 @@ import HaskellReviewer.Core.Modules (ModuleId (..))
 import HaskellReviewer.Core.Names (DeclId (..), DeclNs (..))
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.SemanticDiff (DeclRef (..), Entry (..), UnitKind (..))
+import HaskellReviewer.Core.SemanticDiff.Affected (emptyPlan)
 import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
@@ -47,7 +48,6 @@ import HaskellReviewer.Effects.Log (LogLevel (..), newLogger)
 import HaskellReviewer.Server.Wire.Changes (coveringChanges, encodeChanges)
 import HaskellReviewer.Session.Changes
   ( ChangesProblem (..),
-    ChangesReady (..),
     FileSource (..),
     declTargets,
   )
@@ -83,8 +83,7 @@ routeTests =
           (why, r.status, r.body) @?= (why, 500, "cannot compute changes"),
       testCase "the answer: the stored body as CBOR" $ do
         let body = encodeChanges (Generation 1) coveringChanges
-        let filled = ChangesFilled (Right ChangesReady {body = body, decls = noDecls})
-        r <- getApi api {changes = filled} path
+        r <- getApi api {changes = ChangesWith body noDecls emptyPlan} path
         (r.status, lookup "Content-Type" r.headers) @?= (200, Just "application/cbor")
         r.body @?= body,
       testCase "modules not indexed: pending with the counts" $ do

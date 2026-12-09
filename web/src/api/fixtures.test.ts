@@ -155,6 +155,10 @@ const decoders: Record<string, (value: unknown) => unknown> = {
   "changes-decl-added": decodeDeclAnswer,
   "changes-decl-too-slow": decodeDeclAnswer,
   "changes-not-found": decodeDeclAnswer,
+  // api/changes/affected (JSON): no decoder yet, it comes with the
+  // client (M4/T11b).
+  "changes-affected": (v) => v,
+  "changes-affected-pending": (v) => v,
   "module-parsed": decodeModulePage,
   "module-parse-error": decodeModulePage,
   "module-pragma-error": decodeModulePage,
@@ -211,7 +215,9 @@ const cborNames = Object.keys(decoders).filter(
     (n.startsWith("source-") && n !== "source-not-found") ||
     n.startsWith("markdown-") ||
     (n.startsWith("diff-") && !n.startsWith("diff-files")) ||
-    (n.startsWith("changes") && n !== "changes-not-found"),
+    (n.startsWith("changes") &&
+      n !== "changes-not-found" &&
+      !n.startsWith("changes-affected")),
 );
 
 const sorted = (xs: Iterable<string>) => [...new Set(xs)].sort();

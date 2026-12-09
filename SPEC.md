@@ -954,12 +954,26 @@ Layout:
   constructors and fields are not separate targets). Users of a
   **removed** declaration, and of the old names of moved and renamed ones,
   are looked up on the **base** side, where the name still exists, and
-  listed only if they survive untouched on head. Computed when the section
+  listed only if they survive untouched on head. On base, a removed,
+  moved or renamed declaration's nested names (constructors, fields,
+  associated types) that are gone at the same module and id on head are
+  targets too: a renamed `data Foo = Foo` loses its constructor. The
+  entries of a whole module move are not looked up (they would hit the
+  cap). Computed when the section
   is first expanded, one batched scan per side over all targets. Each use
   goes to its enclosing entry unit; uses in import and export lists, uses
-  inside the target itself and touched units are dropped. At most 1000
+  inside the target itself and touched units are dropped (formatting-only
+  and docs-only units are touched). Users in a changed module with a side
+  not parsed are dropped too: we can't tell if they are touched. A user in
+  a file in several components is one entry, listing every module; one
+  found on both sides is one entry, on head, with the uses of both. Each
+  entry links to its declaration, its first use in the source, and the
+  entries of the changed declarations it uses. At most 1000
   entries, with the count. The precise tier gives exact entries;
-  syntactic-tier entries are labelled heuristic.
+  syntactic-tier entries are labelled heuristic: the section says it is
+  found by name, and an entry whose every use is a guess says "guess". It
+  comes last, after Other changes. It is *partial* while indexing runs
+  (§10.2) and the client asks again on indexing events (D-393).
 - Changes outside any declaration are listed in a final **"Other
   changes"** section. Per Haskell file, the lines the line diff changed
   are cut into the pieces outside every declaration's extent. Each piece
@@ -1800,6 +1814,9 @@ most likely to be reconsidered are the costly whole-project analyses:
 "Affected (not modified)", rename detection, syntactic-tier
 find-references, and inferred types on hover.
 
+Affected is computed only on request (G15): the degrade is in the
+design; T13 decides more if needed.
+
 ---
 
 ## 11. Architecture and tech stack
@@ -2139,8 +2156,13 @@ partial. Find references is on request too (D-294): each parsed module
 keeps, from its parse, the names its free tokens use (as hashes), and a
 request resolves only those tokens, in the modules that have the
 declaration's name, with the same memo. It is *partial* while indexing
-runs or a module read isn't ready. There is no background reverse table;
-one may come in M4 for "Affected".
+runs or a module read isn't ready. There is no background reverse table
+(it would cost memory on both sides, rebuilt per reload). "Affected"
+uses the same scan for a set of declarations at once (D-393): the
+candidates are every target's module, then the modules that have any
+target's name, and only tokens named like a target are resolved; one
+pass per side, about 9 times faster than one find references per
+target on wire-server (D-380).
 
 #### 11.4.6 HIE companions
 
@@ -2229,7 +2251,12 @@ computed on request, with the same limit. Head marks are computed with
 the result. Sandbox
 costs on wire-server (726 changed modules, 1,157 entries): units and
 streams of the changed modules ~0.9 s, match and classify (with renames)
-~0.1 s, one Affected scan 0.1-0.4 s.
+~0.1 s, one Affected scan 0.1-0.4 s. Affected is not computed with the
+answer: only what it looks for (targets, touched units, unsure modules)
+is, forced before the answer is published. Each request runs the scans
+inside a request place (about 0.35 s on wire-server, cold); a complete
+answer (not partial) is kept for the generation and sent again as is
+(D-393).
 
 #### 11.4.9 Rich text
 
@@ -2417,6 +2444,16 @@ a framework would cost more than it saves.
   Same 405, mode 404, pairing 500s, pending and 500 as `api/changes`;
   bad params a plain 400; no such entry a 404 `{generation, kind:
   "not-found", what: "entry"}`; a crash 500 "cannot diff declaration".
+  `GET api/changes/affected` (JSON, D-393) gives the Affected section:
+  `pending` as `api/changes`; then `partial`, `total` and the first 1000
+  users, each with its side (head if found on both), module refs, path,
+  id, kind, lines, the line of its first use, `guess`, and its uses (the
+  name used, on that side: id and module; why: signature, removed,
+  moved, renamed; and the `/changes` entry it belongs to: module and id,
+  as the entry's hash). While partial, the client asks again on the
+  `indexing` events of either side. Same 405, mode 404, pairing 500s
+  and 500 as `api/changes`; a crash in the scan 500 "cannot find
+  affected".
   Every module of
   `api/modules/<side>` has `change` and `settingsChanged` (null and
   false in browse mode). Every response

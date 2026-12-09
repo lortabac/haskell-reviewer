@@ -1109,6 +1109,34 @@ diffTests =
             (_, err) <- stopServer server sigTERM
             let line l = "changes: 10 entries, 0 notices, 4 other in " `isPrefixOf` l
             assertBool err (length (filter line (lines err)) == 1),
+        testCase "api/changes/affected: verbose line, JSON with a user; 405" $ do
+          t <- get
+          let args = ["--verbose", t </> "changes", "--diff", "HEAD~1..HEAD"]
+          withServer id args $ \server -> do
+            waitForLine server ("changes: " `isPrefixOf`)
+            -- Asks again while indexing isn't done: a partial answer.
+            let complete = do
+                  r <- getPath server "api/changes/affected"
+                  let body = Char8.unpack r.body
+                  if "\"partial\":false" `isInfixOf` body
+                    then pure (r, body)
+                    else threadDelay 100_000 >> complete
+            found <- timeout 10_000_000 complete
+            (r, body) <- maybe (assertFailure "still partial after 10 s") pure found
+            r.status @?= 200
+            lookup "content-type" r.headers @?= Just "application/json"
+            assertContains "\"kind\":\"ready\"" body
+            assertContains "\"id\":\"val:main\"" body
+            assertContains "\"id\":\"val:f\"" body
+            let origin =
+                  "Origin: " <> ourOrigin server <> "\r\nContent-Length: 0\r\n"
+                path = tokenPath server <> "api/changes/affected"
+            post <-
+              rawHttp server.port (requestBytes "POST" (goodHost server) path origin)
+            post.status @?= 405
+            (_, err) <- stopServer server sigTERM
+            let line l = "affected: " `isPrefixOf` l && "; partial no" `isSuffixOf` l
+            assertBool err (length (filter line (lines err)) == 1),
         testCase "BASE...HEAD: base is the merge base" $ do
           t <- get
           let root = t </> "repo" </> "pkg"

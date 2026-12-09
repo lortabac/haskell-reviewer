@@ -17,6 +17,8 @@ module HaskellReviewer.Session.Resolve
     importWait,
     findReferences,
     referencesIn,
+    scanReferences,
+    scanIn,
 
     -- * Warm-up
     warmUpResolve,
@@ -46,6 +48,8 @@ import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import HaskellReviewer.Core.Entities (ExportSet, forceExportSets)
 import HaskellReviewer.Core.FileContent (FileSize (..), TooLargeInfo (..))
@@ -54,11 +58,18 @@ import HaskellReviewer.Core.ModuleModel (TextOnlyReason (..), textOnlyModule)
 import HaskellReviewer.Core.Modules (ModuleId (..), ModuleIndex)
 import HaskellReviewer.Core.Names (DeclId)
 import HaskellReviewer.Core.References
-  ( RefsAnswer (..),
+  ( RefTarget (..),
+    RefsAnswer (..),
     RefsInput (..),
+    ScanAnswer (..),
+    ScanInput (..),
     findRefs,
     forceRefsAnswer,
+    forceScanAnswer,
     mayRefer,
+    mayReferAny,
+    nameKeys,
+    scanRefs,
   )
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.Resolve
@@ -105,7 +116,8 @@ is dropped. Both are equal anyway.
 
 'findReferences' reads the slots and the memo the same way, then
 resolves the candidates one after the other, and puts all their new
-final sets in the memo at once.
+final sets in the memo at once. 'scanReferences' (many targets, for
+Affected) does the same.
 
 A result that read a module not ready yet is partial ('isPartial'):
 the client asks again later. To make that rarer, 'awaitImports' first
@@ -238,11 +250,46 @@ referencesIn graph order states memo home d =
             ],
         indexing = any notDone states
       }
+
+-- | Find the references to all these targets in one pass, over the
+-- whole side, with the slots as they are now: it never waits. Like
+-- 'findReferences': same transaction, the answer forced, the new final
+-- sets put in the memo. See Note [Find references] in
+-- "HaskellReviewer.Core.References".
+scanReferences :: Resolver -> Set RefTarget -> IO ScanAnswer
+scanReferences r targets = do
+  (states, memo) <- atomically $ (,) <$> readStates r.index <*> readTVar r.memo
+  let answer = scanIn r.graph states memo targets
+  _ <- evaluate (forceScanAnswer answer)
+  unless (Map.null answer.newFinal) $
+    atomically (modifyTVar' r.memo (`Map.union` answer.newFinal))
+  pure answer
+
+-- | What 'scanReferences' computes, from slot states and a memo read at
+-- once. Pure: the Affected route's warm-up runs it too. Other modules
+-- go in id order.
+scanIn ::
+  ModuleGraph ->
+  Map ModuleId SlotState ->
+  Map ModuleId ExportSet ->
+  Set RefTarget ->
+  ScanAnswer
+scanIn graph states memo targets =
+  scanRefs
+    ScanInput
+      { resolve = ResolveInput {graph = graph, state = moduleState states, memo = memo},
+        targets = targets,
+        others =
+          [ i
+          | (i, Ready (IndexedParsed s)) <- Map.toList states,
+            Set.notMember i homes,
+            mayReferAny keys s.occKeys
+          ],
+        indexing = any notDone states
+      }
   where
-    notDone = \case
-      Pending -> True
-      Parsing -> True
-      _ -> False
+    keys = nameKeys [t.decl | t <- Set.toList targets]
+    homes = Set.map (\t -> t.module_) targets
 
 -- * Warm-up
 
@@ -308,6 +355,13 @@ warmUpStates =
     extra n = LooseModule (pathOf ["warm-up", n <> ".hs"])
 
 -- * Internal
+
+-- | Pending or parsing.
+notDone :: SlotState -> Bool
+notDone = \case
+  Pending -> True
+  Parsing -> True
+  _ -> False
 
 -- | Ready, failed or no slot.
 isDone :: Index -> ModuleId -> STM Bool

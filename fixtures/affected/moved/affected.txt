@@ -1,0 +1,7 @@
+head: targets 
+  users 0; dropped: import/export 0, no unit 0, self 0, touched 0, unsure 0, touched on head 0
+base: targets A.hs@val:movedF moved
+  users 1; dropped: import/export 0, no unit 0, self 2, touched 0, unsure 0, touched on head 0
+total 1, partial no
+user base Use.hs val:u lines 5-8 line 6
+  uses base A.hs@val:movedF moved -> head B.hs val:movedF

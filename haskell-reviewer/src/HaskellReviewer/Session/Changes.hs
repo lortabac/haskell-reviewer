@@ -22,6 +22,7 @@ module HaskellReviewer.Session.Changes
     Waiting (..),
 
     -- * Operations
+    newChangesReady,
     newChangesSlot,
     watchChanges,
     finishChanges,
@@ -70,6 +71,7 @@ import HaskellReviewer.Core.SemanticDiff
     TextDiff (..),
     entryRefs,
   )
+import HaskellReviewer.Core.SemanticDiff.Affected (AffectedPlan)
 import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Tokens (Tokens)
@@ -101,8 +103,9 @@ is not done, and waits again once all are done, for the job's answer.
 A watched module always gets done: the workers fill it, or it fails
 when they stop.
 
-Q-RTS-BLACKHOLE: request threads read the slot. The Watch, the body
-and the decls are forced before they go in.
+Q-RTS-BLACKHOLE: request threads read the slot. The Watch, the body,
+the decls and the Affected plan are forced before they go in. The
+Affected cache holds only bodies forced before the write.
 -}
 
 -- | Where a generation's Changes answer goes. See Note [Changes slot].
@@ -134,12 +137,18 @@ data ChangesProblem
   deriving (Eq, Show)
 
 -- | The answer: the encoded body of api/changes, and what
--- api/changes/decl needs.
+-- api/changes/decl and api/changes/affected need.
 data ChangesReady = ChangesReady
   { body :: LBS.ByteString,
     -- | Each side's entries by module and id. More than one for a key
     -- several units share, in the list's order.
-    decls :: Pair (Map DeclKey (NonEmpty DeclTarget))
+    decls :: Pair (Map DeclKey (NonEmpty DeclTarget)),
+    -- | What Affected looks for (Note [Affected] in
+    -- "HaskellReviewer.Core.SemanticDiff.Affected").
+    affected :: AffectedPlan,
+    -- | The body of api/changes/affected, once an answer was complete
+    -- (not partial). Forced before it goes in.
+    affectedCache :: TVar (Maybe LBS.ByteString)
   }
 
 -- | A declaration on one side: its module and id.
@@ -184,6 +193,23 @@ data Waiting = Waiting
     total :: Int
   }
   deriving (Eq, Show)
+
+-- | An answer, with an empty Affected cache. The caller forces the
+-- rest.
+newChangesReady ::
+  LBS.ByteString ->
+  Pair (Map DeclKey (NonEmpty DeclTarget)) ->
+  AffectedPlan ->
+  IO ChangesReady
+newChangesReady body decls plan = do
+  cache <- newTVarIO Nothing
+  pure
+    ChangesReady
+      { body = body,
+        decls = decls,
+        affected = plan,
+        affectedCache = cache
+      }
 
 -- | A new slot, NotStarted.
 newChangesSlot :: IO ChangesSlot
