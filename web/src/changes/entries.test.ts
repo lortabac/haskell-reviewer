@@ -5,7 +5,9 @@ import { changesFixture } from "../../test/changes";
 import {
   canSplit,
   entryFlags,
+  entryCopyText,
   entryHash,
+  entryLinks,
   entryKey,
   isMovement,
   movementsOnly,
@@ -396,5 +398,61 @@ describe("movements and split pairs (D-389)", () => {
       r.notices.map((n) => (n.kind === "shared-keys" ? n.id : n.kind)),
     ).toEqual(["val:m", "renames-skipped"]);
     expect(filteredText(4, 30)).toBe("4 of 30 entries shown (movements only).");
+  });
+});
+
+describe("entryLinks", () => {
+  const diffLink = (
+    side: string,
+    path: string,
+    at?: { side: string; line: number },
+  ) => `/diff/${path}#${side}-L${at?.line ?? 0}`;
+  const link = (e: ChangeEntry) => entryLinks(e, diffLink);
+  it("a head entry: its first line on head", () => {
+    expect(link(entry())).toEqual({
+      docs: "/docs/head/A#val%3Af",
+      source: "/src/head/src/A.hs#L3",
+      diff: "/diff/src/A.hs#head-L3",
+    });
+  });
+  it("a removed one: base", () => {
+    const e = entry({ head: null, base: ref({ lines: [6, 7] }) });
+    expect(link(e)).toEqual({
+      docs: "/docs/base/A#val%3Af",
+      source: "/src/base/src/A.hs#L6",
+      diff: "/diff/src/A.hs#base-L6",
+    });
+  });
+  it("a moved one: the head module", () => {
+    const e = entry({ head: ref({ modules: ["B"], path: "src/B.hs" }) });
+    expect(link(e)?.docs).toBe("/docs/head/B#val%3Af");
+  });
+  it("a split half: its own side", () => {
+    const [removed, added] = splitEntries(
+      [entry({ link: { kind: "inferred", score: 80 } })],
+      new Set([entryKey(entry({ link: { kind: "inferred", score: 80 } }))]),
+    );
+    expect(link(removed!)?.source).toContain("/src/base/");
+    expect(link(added!)?.source).toContain("/src/head/");
+  });
+  it("no diff for the file", () => {
+    expect(entryLinks(entry(), () => undefined)?.diff).toBeUndefined();
+  });
+});
+
+describe("entryCopyText", () => {
+  const mod = (r: string) => `M.${r}`;
+  it("a value, an operator, a method, a type", () => {
+    expect(entryCopyText(entry(), mod)).toBe("M.A.f");
+    const op = entry({ head: ref({ id: "val:<+>" }) });
+    expect(entryCopyText(op, mod)).toBe("M.A.<+>");
+    const m = entry({ head: ref({ id: "val:area", kind: "method" }) });
+    expect(entryCopyText(m, mod)).toBe("M.A.area");
+    const t = entry({ head: ref({ id: "type:T", kind: "type" }) });
+    expect(entryCopyText(t, mod)).toBe("M.A.T");
+  });
+  it("an instance: its title", () => {
+    const i = entry({ head: ref({ id: "inst:Eq:TS", kind: "instance" }) });
+    expect(entryCopyText(i, mod)).toBe("instance Eq TS");
   });
 });

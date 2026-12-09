@@ -180,7 +180,7 @@ describe("ChangesView", () => {
     press("]", "BracketRight");
     expect(status()).toBe(changesTexts.notHere);
     press("4", "Digit4");
-    expect(status()).toBe("No diff for this page.");
+    expect(status()).toBe(changesTexts.noEntry);
   });
 
   it("Copy location: the focused entry's main side", async () => {
@@ -647,5 +647,153 @@ describe("Changes entries (D-389)", () => {
       l.textContent?.startsWith("flags:lib"),
     );
     expect(settings?.querySelector("a")).toBeNull();
+  });
+
+  describe("1, 2, 4 and y on an entry (T10)", () => {
+    const nav = (root: HTMLElement) =>
+      root.querySelector('nav[aria-label="View"]')!;
+    const item = (root: HTMLElement, label: string) =>
+      [...nav(root).children].find((c) => c.textContent?.startsWith(label));
+
+    it("1 goes to the focused entry's docs", async () => {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      entryOf(main, "sigF").focus();
+      press("1", "Digit1");
+      await vi.waitFor(() =>
+        expect(window.location.pathname + window.location.hash).toBe(
+          "/tok/docs/head/Sig#val%3AsigF",
+        ),
+      );
+    });
+
+    it("2 and 4: the first line, on the main side", async () => {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      entryOf(main, "sigF").focus();
+      press("2", "Digit2");
+      await vi.waitFor(() =>
+        expect(window.location.pathname + window.location.hash).toBe(
+          "/tok/src/head/sem/src/Sig.hs#L3",
+        ),
+      );
+    });
+
+    it("4: a removed entry goes to base", async () => {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      entryOf(main, "removedT").focus();
+      press("4", "Digit4");
+      await vi.waitFor(() =>
+        expect(window.location.pathname + window.location.hash).toBe(
+          "/tok/diff/sem/src/Removed.hs#base-L6",
+        ),
+      );
+    });
+
+    it("no entry: No entry here.", async () => {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      for (const k of ["1", "2", "4"]) {
+        press(k, `Digit${k}`);
+        expect(status()?.trim()).toBe(changesTexts.noEntry);
+      }
+      press("y");
+      expect(status()?.trim()).toBe(changesTexts.noEntry);
+      expect(window.location.pathname).toBe("/tok/changes");
+    });
+
+    it("the header follows the focused entry, and keeps it with focus in the header", async () => {
+      const { root, main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      expect(item(root, "Docs")?.tagName).toBe("SPAN");
+      entryOf(main, "sigF").focus();
+      await vi.waitFor(() => expect(item(root, "Docs")?.tagName).toBe("A"));
+      expect(item(root, "Docs")?.getAttribute("href")).toBe(
+        "/tok/docs/head/Sig#val%3AsigF",
+      );
+      expect(item(root, "Source")?.getAttribute("href")).toBe(
+        "/tok/src/head/sem/src/Sig.hs#L3",
+      );
+      // Focus in the header: the entry still counts.
+      (item(root, "Docs") as HTMLElement).focus();
+      await Promise.resolve();
+      expect(item(root, "Docs")?.tagName).toBe("A");
+      // Focus elsewhere: muted again.
+      (document.activeElement as HTMLElement).blur();
+      await vi.waitFor(() => expect(item(root, "Docs")?.tagName).toBe("SPAN"));
+    });
+
+    it("the actions row: Docs, Source, Diff links and Copy", async () => {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      const a = entryOf(main, "removedT");
+      const hrefs = [...a.querySelectorAll(".change-actions a")].map((l) =>
+        l.getAttribute("href"),
+      );
+      expect(hrefs).toEqual([
+        "/tok/docs/base/Removed#val%3AremovedT",
+        "/tok/src/base/sem/src/Removed.hs#L6",
+        "/tok/diff/sem/src/Removed.hs#base-L6",
+      ]);
+      expect(
+        a
+          .querySelector(".change-actions .copy-button")
+          ?.getAttribute("aria-label"),
+      ).toBe("Copy Removed.removedT");
+    });
+
+    it("y copies the qualified name; an instance, its title", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      entryOf(main, "sigF").focus();
+      press("y");
+      await vi.waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("Sig.sigF"),
+      );
+      entryOf(main, "instance Eq TS").focus();
+      press("y");
+      await vi.waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("instance Eq TS"),
+      );
+    });
+
+    it("the Copy button's name is the text it copies", async () => {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      const label = (t: string) =>
+        entryOf(main, t)
+          .querySelector(".change-actions .copy-button")
+          ?.getAttribute("aria-label");
+      expect(label("instance Eq TS")).toBe("Copy instance Eq TS");
+      expect(label("sigF")).toBe("Copy Sig.sigF");
+    });
+
+    it("the Copy button copies the same", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      entryOf(main, "sigF")
+        .querySelector<HTMLButtonElement>(".change-actions .copy-button")!
+        .click();
+      await vi.waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("Sig.sigF"),
+      );
+    });
+
+    it("Back after 1 focuses the entry again", async () => {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      entryOf(main, "sigF").focus();
+      press("1", "Digit1");
+      await vi.waitFor(() =>
+        expect(window.location.pathname).toBe("/tok/docs/head/Sig"),
+      );
+      window.history.back();
+      await vi.waitFor(() => expect(focusedTitle()).toBe("sigF"));
+    });
   });
 });

@@ -160,29 +160,29 @@ export const keymap: readonly KeyRow[] = [
     // The name at the cursor (source, diff) has no button: an accepted
     // D-45 exception (D-368).
     control:
-      "Copy buttons, Copy location in the header; the name at the cursor (source, diff): key only",
+      "Copy buttons (Changes entries too), Copy location in the header; the name at the cursor (source, diff): key only",
   },
   {
     id: "docsView",
     bindings: ["[Shift]+1"],
     keys: ["1"],
-    label: "Docs view",
+    label: "Docs view (on a Changes entry: its docs)",
     where: "Everywhere",
-    control: "Docs link in the header",
+    control: "Docs link in the header; Docs link of a Changes entry",
   },
   {
     id: "sourceView",
     bindings: ["[Shift]+2"],
     keys: ["2"],
-    label: "Source view",
+    label: "Source view (on a Changes entry: its source)",
     where: "Everywhere",
-    control: "Source link in the header",
+    control: "Source link in the header; Source link of a Changes entry",
   },
   {
     id: "changesView",
     bindings: ["[Shift]+3"],
     keys: ["3"],
-    label: "Changes view",
+    label: "Changes view, at the entry of the declaration or line",
     where: "Diff mode",
     control: "Changes link in the header",
   },
@@ -190,9 +190,9 @@ export const keymap: readonly KeyRow[] = [
     id: "diffView",
     bindings: ["[Shift]+4"],
     keys: ["4"],
-    label: "Diff view",
+    label: "Diff view (on a Changes entry: its diff)",
     where: "Diff mode",
-    control: "Diff link in the header",
+    control: "Diff link in the header; Diff link of a Changes entry",
   },
   {
     id: "otherSide",

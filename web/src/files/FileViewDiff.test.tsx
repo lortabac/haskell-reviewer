@@ -444,3 +444,70 @@ describe("4, the diff here", () => {
     expect(status()).toBe("No changes in this file.");
   });
 });
+
+describe("3, the Changes entry here", () => {
+  const where = () => `${location.pathname}${location.hash}`;
+  const ref = (id: string, lines: [number, number]) => ({
+    modules: ["A"],
+    path: "src/A.hs",
+    id,
+    kind: "value",
+    lines,
+    code: null,
+    marks: [],
+  });
+  const plain = { docsAlso: false, moved: false, renamed: false, link: null };
+  const answer = cbor({
+    generation: 1,
+    kind: "ready",
+    notices: [],
+    others: [],
+    entries: [
+      {
+        ...plain,
+        change: "body",
+        link: { kind: "by-key" },
+        base: ref("val:f", [2, 3]),
+        head: ref("val:f", [3, 5]),
+      },
+      {
+        ...plain,
+        change: "removed",
+        base: ref("val:gone", [5, 5]),
+        head: null,
+      },
+    ],
+  });
+  const routes: Record<string, [number, unknown]> = {
+    "/tok/api/changes": [200, answer],
+  };
+
+  it("a line of an entry: its hash", async () => {
+    const { main } = open("/tok/src/head/src/A.hs#L4", routes);
+    await ready(main);
+    await vi.waitFor(() => expect(labels(main)[3]).toBe("4, modified"));
+    press("3", "Digit3");
+    await vi.waitFor(() => expect(where()).toBe("/tok/changes#A@val%3Af"));
+  });
+
+  it("base: the entry that has the line on base", async () => {
+    const { main } = open("/tok/src/base/src/A.hs#L5", routes);
+    await ready(main);
+    await vi.waitFor(() =>
+      expect(main.querySelector(".code-view")).not.toBeNull(),
+    );
+    press("3", "Digit3");
+    await vi.waitFor(() => expect(where()).toBe("/tok/changes#A@val%3Agone"));
+  });
+
+  it("a line between entries: the top, with words", async () => {
+    const { main } = open("/tok/src/head/src/A.hs#L1", routes);
+    await ready(main);
+    await vi.waitFor(() => expect(labels(main)[0]).toBe("1"));
+    press("3", "Digit3");
+    await vi.waitFor(() => expect(where()).toBe("/tok/changes"));
+    await vi.waitFor(() =>
+      expect(status()?.trim()).toBe("No changed declaration here."),
+    );
+  });
+});

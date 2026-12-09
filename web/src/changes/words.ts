@@ -23,6 +23,11 @@ export const changesTexts = {
   shownSplit: "Shown as removed + added.",
   pairedAgain: "Paired again.",
   noEntry: "No entry here.",
+  // 3 from another view (Q6).
+  noChangeHere: "No changed declaration here.",
+  docs: "Docs",
+  diff: "Diff",
+  copy: "Copy",
   // An entry's diff.
   loadingDiff: "Loading diff…",
   diffFailed: "Couldn't load the diff.",
@@ -265,4 +270,9 @@ export function movedFromText(module: string): string {
 
 export function movedToText(module: string): string {
   return `Moved to ${module}, unchanged.`;
+}
+
+// The Copy button's name: "Copy Sig.sigF".
+export function copyOf(text: string): string {
+  return `Copy ${text}`;
 }

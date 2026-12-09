@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainPieces, styledPieces } from "../source/display";
+import { plainPieces, type StyledPiece, styledPieces } from "../source/display";
 import { markedNodes, markPieces } from "./marks";
 
 const text = (ps: { text: string; mark: boolean }[]) =>
@@ -57,5 +57,40 @@ describe("markPieces", () => {
       (mark as HTMLElement).tagName,
       (mark as HTMLElement).className,
     ]).toEqual(["MARK", "dd-mark"]);
+  });
+
+  const linked = (text: string, link: number): StyledPiece => ({
+    text,
+    cls: null,
+    link,
+    ctrl: false,
+  });
+
+  it("hover: words with a card go in a span", () => {
+    const ps = [linked("f ", 0), linked("Int", 2), linked(" -> ", 0)].map(
+      (p) => ({ ...p, mark: false }),
+    );
+    const nodes = markedNodes(ps, (k) => k === 2);
+    expect(nodes.map((n) => n.textContent)).toEqual(["f ", "Int", " -> "]);
+    const span = nodes[1] as HTMLElement;
+    expect([span.className, span.dataset.link]).toEqual(["code-hover", "2"]);
+  });
+
+  it("hover: no card, no span", () => {
+    const ps = [linked("Int", 2)].map((p) => ({ ...p, mark: false }));
+    expect(markedNodes(ps, () => false)[0]).toBeInstanceOf(Text);
+    expect(markedNodes(ps)[0]).toBeInstanceOf(Text);
+  });
+
+  it("hover: a word cut by a mark has a span on each side", () => {
+    const ps = [
+      { ...linked("In", 1), mark: false },
+      { ...linked("t", 1), mark: true },
+    ];
+    const nodes = markedNodes(ps, () => true);
+    expect((nodes[0] as HTMLElement).className).toBe("code-hover");
+    const mark = nodes[1] as HTMLElement;
+    expect(mark.className).toBe("dd-mark");
+    expect((mark.firstChild as HTMLElement).className).toBe("code-hover");
   });
 });

@@ -1001,9 +1001,15 @@ Layout:
   has no link; a file: its sign (+ − ~ →) and path.
 
 **Navigation**: the view has no identifier links, so that it stays a
-summary. Hovering an identifier still shows its type or signature. Clicking
-a declaration opens the **full-source view** at that declaration on the head
-side, or on the base side if the declaration was removed.
+summary. In an entry's expanded diff, hovering an identifier with a card
+shows its type or signature (D-392): pointer only, the words are not links
+and not Tab stops; the heads have no hover yet. Clicking a declaration
+opens the **full-source view** at that declaration on the head side, or on
+the base side if the declaration was removed. Each entry's actions row has
+Docs, Source and Diff links (the same places as `1`, `2`, `4` on the
+focused entry; base side for a removed one) and a Copy button; the
+header's Docs, Source and Diff follow the focused entry. `3` from docs,
+source and diff lands on the entry of the declaration or line (§5.3).
 
 ### 4.7 Global search ("jump to")
 
@@ -1145,13 +1151,13 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `g r` | Find references |
 | `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389) |
 | `f` | Find in file (source and diff views) |
-| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `2` and `4` act on the focused entry: the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. Until the declaration landings (M4/T10), `3` and the Changes item go to the top of `/changes`, and on `/changes` `1`, `2` and `4` say there is nothing (D-388) |
+| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `1`, `2` and `4` act on the focused entry: the docs, the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. `3` lands on the entry (M4/T10, D-392): docs: the focused item's (a constructor or field: its parent's; a Removed item: its own); source and diff: the entry with the smallest span around the cursor's line on its side. No entry there: the top, and "No changed declaration here.". On `/changes`, with no entry focused, `1`, `2` and `4` say "No entry here." |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
 | `b` | View on the other side (base/head), at the same place (§5.1, D-349). Diff mode only |
 | `r` | Reload (§5.2, D-354): the Reload button in the header. Browse mode and `--diff REV` |
 | `t` | Hide or show the sidebar: the sidebar button in the header (D-363) |
 | `a` | Ask the LLM about the focus/selection |
-| `y` | Copy the focused item's primary identifier (§5.7). The name at the cursor in the source and diff views has no button: an accepted D-45 exception (D-368) |
+| `y` | Copy the focused item's primary identifier (§5.7); on `/changes`, the entry's qualified name (D-392). The name at the cursor in the source and diff views has no button: an accepted D-45 exception (D-368) |
 | `Esc` | Close the hover card if one shows; else close the overlay/panel; clear the selection |
 | `?` | Show the keyboard help (also "Keyboard shortcuts" in the header's ⋯ menu) |
 
@@ -1318,7 +1324,8 @@ link in the grid, `1`/`2` (D-342).
     where Copy location does it, D-369);
   - module names;
   - qualified declaration names (`Data.Foo.bar`; for instances, the
-    instance head);
+    instance head; also on each Changes entry, where an instance copies
+    its title, D-392);
   - revision hashes (always the **full** hash, even when the label shows
     an abbreviation);
   - LLM messages, both questions and answers (copied as raw Markdown);

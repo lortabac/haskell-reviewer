@@ -172,8 +172,17 @@ button.change-inferred {
   outline-offset: 2px;
 }
 
-.change-source {
+.change-link {
   color: var(--color-link);
+}
+
+/* The copy button shows with the entry, as in a declaration's row. */
+.change-entry:hover .change-actions > .copy-button {
+  opacity: 1;
+}
+
+.change-actions > .copy-button {
+  margin-left: 0;
 }
 
 /* An entry's diff: a static table. The box scrolls sideways, never
@@ -185,6 +194,17 @@ button.change-inferred {
 .dd-note {
   margin: 0;
   color: var(--color-muted);
+}
+
+/* The card goes in the wrap, not in the scroll box. */
+.dd-wrap {
+  position: relative;
+}
+
+/* A word with a hover card: not a link, so only a faint underline. */
+.code-hover:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
 }
 
 .dd-box {

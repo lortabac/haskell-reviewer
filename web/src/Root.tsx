@@ -6,6 +6,8 @@ import {
   type JSX,
   type ParentProps,
   Show,
+  untrack,
+  useContext,
 } from "solid-js";
 import { defaultPrefs, type Prefs } from "./api/prefs";
 import { defaultSide, sessionSides } from "./api/session";
@@ -89,7 +91,9 @@ export function Root(
                         // resources would keep the old side. Reading
                         // props.children here builds new routes.
                         <Show when={pageKey()} keyed>
-                          {(s) => <Keyed on={s}>{props.children}</Keyed>}
+                          {(k) => (
+                            <FixedSide on={k}>{props.children}</FixedSide>
+                          )}
                         </Show>
                       }
                     >
@@ -102,6 +106,22 @@ export function Root(
           </ChangesProvider>
         </DiffFilesProvider>
       </PrefsProvider>
+    </SideContext.Provider>
+  );
+}
+
+// The page has the side it was mounted with. The live side changes
+// before the old page goes (`b`, or a URL with no side): the old page
+// would run again against its own text. The page mounts again on any
+// side change, so nothing is lost. on: the Show key, unused. The Show
+// only calls a child that takes an argument; with `() =>` the page
+// never remounts and memory blows up.
+function FixedSide(props: ParentProps<{ on: string }>): JSX.Element {
+  const live = useContext(SideContext);
+  const fixed = untrack(live);
+  return (
+    <SideContext.Provider value={() => fixed}>
+      {props.children}
     </SideContext.Provider>
   );
 }
@@ -144,12 +164,6 @@ function PageFrame(props: ParentProps): JSX.Element {
       {props.children}
     </Frame>
   );
-}
-
-// Just its children. on: the value the Show around it is keyed on (so
-// the Show's callback has an argument to use).
-function Keyed(props: ParentProps<{ on: string }>): JSX.Element {
-  return <>{props.children}</>;
 }
 
 // A URL with a side the session doesn't have, and one explicit link to

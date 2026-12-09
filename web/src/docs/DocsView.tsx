@@ -42,6 +42,7 @@ import {
   changesPath,
   useKeys,
   useViewLinks,
+  type ViewTarget,
 } from "../keys/KeysProvider";
 import { useChanges } from "../changes/store";
 import {
@@ -667,6 +668,31 @@ function ModulePage(props: {
     const href = diffLink(s, path, { side: s, line: declLine(d) });
     return href === undefined ? undefined : { href, state: { codeJump: true } };
   };
+  // 3: the entry of the item with focus (else the first declaration
+  // on screen), or of the declaration around it. A Removed item: its
+  // own. None: the top of Changes, with words once the answer is in.
+  const changesAt = (): ViewTarget => {
+    const r = rootEl();
+    const a = document.activeElement;
+    const li =
+      r === undefined || a === null
+        ? null
+        : a.closest<HTMLElement>("li[data-change-hash]");
+    if (li !== null && r?.contains(li) === true) {
+      return { href: changesPath + (li.dataset.changeHash ?? "") };
+    }
+    let el: Element | null | undefined =
+      focus.get() ?? (r === undefined ? undefined : currentSection(r));
+    while (el != null && r?.contains(el) === true) {
+      const d = el instanceof HTMLElement ? handleOf(el) : undefined;
+      const b = d === undefined ? undefined : changed()?.byHandle.get(d.n);
+      if (b !== undefined) return { href: changesPath + b.hash };
+      el = el.parentElement?.closest("li.subdecl, section.decl");
+    }
+    return changed() === undefined
+      ? { href: changesPath }
+      : { href: changesPath, words: changesTexts.noChangeHere };
+  };
   useViewLinks({
     current: "docs",
     docs: () => docsHref(side(), props.typedRef),
@@ -680,6 +706,7 @@ function ModulePage(props: {
     },
     at: (to) => {
       const path = props.page.path;
+      if (to === "changes") return changesAt();
       if (to === "diff") return diffAt();
       if (to !== "source" || path === null) return undefined;
       const d = declHere();
