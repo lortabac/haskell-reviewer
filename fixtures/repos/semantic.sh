@@ -31,6 +31,8 @@
 #   NewBroken new module that does not parse    other: not-parsed (head)
 #   flags/Fast  #ifdef FAST, cpp-options added   body
 #   flags/Same  unchanged, but the options changed   other: settings
+#   Callers   unchanged; uses sigF, removedT, oldName, movedF and the
+#             method area: Affected (not an entry)
 #   sem.cabal, flags.cabal, README.md, notes.txt, old.txt   file lines
 #
 # Usage: /bin/sh semantic.sh DIR
@@ -78,7 +80,7 @@ CABAL
 
 sem_cabal "Sig Body Docs Fmt Added Removed Gone MoveFrom Rename SigDocs
     BodyDocs DerivAdd DerivDel Strategy Standalone Alpha InstCtx Class Cpp
-    Splice Broken TextOnly WasBroken"
+    Splice Broken TextOnly WasBroken Callers"
 flags_cabal ""
 
 put Sig <<'EOF2'
@@ -284,6 +286,32 @@ wasF :: Int
 wasF = = 1
 EOF2
 
+# The same on both sides: it uses what changed.
+put Callers <<'EOF2'
+module Callers where
+
+import Class (Shape (..))
+import MoveFrom (movedF)
+import Removed (removedT)
+import Rename (oldName)
+import Sig (sigF)
+
+useSig :: Int -> Integer
+useSig n = sigF n
+
+useRemoved :: Char
+useRemoved = removedT
+
+useRenamed :: [Int]
+useRenamed = oldName [1, 2]
+
+useMoved :: [Int]
+useMoved = movedF [3]
+
+useArea :: Shape a => a -> Int
+useArea = area
+EOF2
+
 cat > "$f/Fast.hs" <<'EOF2'
 {-# LANGUAGE CPP #-}
 module Fast where
@@ -306,7 +334,7 @@ commit_at "$d" 0 -m base
 
 sem_cabal "Sig Body Docs Fmt Added Removed New MoveFrom MoveTo Rename SigDocs
     BodyDocs DerivAdd DerivDel Strategy Standalone Alpha InstCtx Class Cpp
-    Splice Broken TextOnly WasBroken NewBroken"
+    Splice Broken TextOnly WasBroken NewBroken Callers"
 flags_cabal '
   cpp-options: -DFAST'
 

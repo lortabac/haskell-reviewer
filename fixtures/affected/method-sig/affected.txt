@@ -1,0 +1,9 @@
+head: targets A.hs@val:area signature
+  users 2; dropped: import/export 0, no unit 0, self 1, touched 0, unsure 0, touched on head 0
+base: targets 
+  users 0; dropped: import/export 0, no unit 0, self 0, touched 0, unsure 0, touched on head 0
+total 2, partial no
+user head Use.hs inst:Shape:Sq lines 7-8 line 8
+  uses head A.hs@val:area signature -> head A.hs val:area
+user head Use.hs val:twice lines 10-11 line 11
+  uses head A.hs@val:area signature -> head A.hs val:area

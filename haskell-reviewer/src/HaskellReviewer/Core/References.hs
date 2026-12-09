@@ -10,6 +10,8 @@ module HaskellReviewer.Core.References
     hasKey,
     keyHash,
     mayRefer,
+    nameKeys,
+    mayReferAny,
     occKeyCount,
 
     -- * Finding
@@ -22,6 +24,14 @@ module HaskellReviewer.Core.References
     findRefs,
     forceRefsAnswer,
     refsLimit,
+
+    -- * Scanning for many targets
+    RefTarget (..),
+    ScanInput (..),
+    TargetMatch (..),
+    ScanAnswer (..),
+    scanRefs,
+    forceScanAnswer,
 
     -- * Lines
     lineCap,
@@ -38,6 +48,7 @@ import Data.IntSet qualified as IntSet
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -109,6 +120,13 @@ For declaration d of module H:
 Results go in candidate order, then token order (line, column). The
 first 'refsLimit' are kept, with their lines ('refLine'); 'total'
 counts them all.
+
+Many targets at once ('scanRefs', for Affected, D-393): the same
+scan, over a set of (module, declaration). The homes are every
+target's module, first, in id order; then the modules whose keys have
+any target's name ('mayReferAny'). Only tokens named like a target
+are resolved. Each match says which target it hit. 'findRefs' is the
+one-target case.
 -}
 
 -- * The index
@@ -163,6 +181,17 @@ keyHash = OccKey . Text.foldl' step 14695981039346656037
 -- [Find references].
 mayRefer :: DeclId -> OccKeys -> Bool
 mayRefer d keys = maybe False (hasKey keys . keyHash) (declName d)
+
+-- | The keys of some declarations' names, each once. Instances have
+-- none.
+nameKeys :: [DeclId] -> [OccKey]
+nameKeys ds =
+  map keyHash (Set.toList (Set.fromList [n | d <- ds, Just n <- [declName d]]))
+
+-- | Can a module with these keys refer to any of the names? Keys from
+-- 'nameKeys'. The same as 'mayRefer' on any of the declarations.
+mayReferAny :: [OccKey] -> OccKeys -> Bool
+mayReferAny ks keys = any (hasKey keys) ks
 
 -- | How many keys. For tests and measures.
 occKeyCount :: OccKeys -> Int
@@ -234,23 +263,21 @@ refsLimit = 1000
 findRefs :: RefsInput -> RefsAnswer
 findRefs input =
   RefsAnswer
-    { partial = input.indexing || or [isPartial r | (_, _, r) <- done],
-      total = length matches,
-      results = withLines input.resolve.state (take refsLimit matches),
-      resolved = length done,
-      newFinal = Map.difference memo input.resolve.memo
+    { partial = a.partial,
+      total = length a.matches,
+      results = withLines input.resolve.state (take refsLimit [t.match | t <- a.matches]),
+      resolved = a.resolved,
+      newFinal = a.newFinal
     }
   where
-    keep = maybe (const False) (==) (declName input.decl)
-    candidates = input.home : filter (/= input.home) input.others
-    (memo, doneRev) = foldl' step (input.resolve.memo, []) candidates
-    done = reverse doneRev
-    step (m, acc) i = case input.resolve.state i of
-      ModuleParsed p
-        | Just r <- resolveModuleOnly input.resolve {memo = m} i keep ->
-            (m `Map.union` r.newFinal, (i, p, r) : acc)
-      _ -> (m, acc)
-    matches = concat [moduleMatches input i p r | (i, p, r) <- done]
+    a =
+      scanRefs
+        ScanInput
+          { resolve = input.resolve,
+            targets = Set.singleton RefTarget {module_ = input.home, decl = input.decl},
+            others = input.others,
+            indexing = input.indexing
+          }
 
 -- | Force it fully.
 forceRefsAnswer :: RefsAnswer -> ()
@@ -261,18 +288,100 @@ forceRefsAnswer a =
         foldr (seq . ref) () a.results `seq`
           forceExportSets a.newFinal
   where
-    ref r =
-      r.match.span `seq`
-        r.match.kind `seq`
-          foldr seq () r.match.reasons `seq`
-            r.line
+    ref r = forceMatch r.match `seq` r.line
+
+-- * Scanning for many targets
+
+-- | A declaration of a module: what a scan looks for.
+data RefTarget = RefTarget
+  { module_ :: ModuleId,
+    decl :: DeclId
+  }
+  deriving (Eq, Ord, Show)
+
+-- | What 'scanRefs' reads.
+data ScanInput = ScanInput
+  { -- | The module states and the memo, read at once.
+    resolve :: ResolveInput,
+    targets :: Set RefTarget,
+    -- | The other modules to look in, in results order: those whose
+    -- keys have a target's name ('mayReferAny'). Homes are skipped if
+    -- there.
+    others :: [ModuleId],
+    -- | A slot isn't done yet.
+    indexing :: Bool
+  }
+
+-- | A reference, and the target it names.
+data TargetMatch = TargetMatch
+  { target :: RefTarget,
+    match :: RefMatch
+  }
+  deriving (Eq, Show)
+
+-- | What a scan finds. See Note [Find references].
+data ScanAnswer = ScanAnswer
+  { partial :: Bool,
+    -- | Every match, in candidate order, then token order. No cap.
+    matches :: [TargetMatch],
+    -- | How many modules were resolved, homes too.
+    resolved :: Int,
+    -- | The modules resolved, with their text and parse.
+    scanned :: Map ModuleId ParsedInput,
+    -- | Final export sets computed here, not in the memo yet.
+    newFinal :: Map ModuleId ExportSet
+  }
+
+-- | Find the references to every target in one pass. See Note [Find
+-- references].
+scanRefs :: ScanInput -> ScanAnswer
+scanRefs input =
+  ScanAnswer
+    { partial = input.indexing || or [isPartial r | (_, _, r) <- done],
+      matches = concat [moduleMatches input homes i p r | (i, p, r) <- done],
+      resolved = length done,
+      scanned = Map.fromList [(i, p) | (i, p, _) <- done],
+      newFinal = Map.difference memo input.resolve.memo
+    }
+  where
+    names = Set.fromList [n | t <- Set.toList input.targets, Just n <- [declName t.decl]]
+    keep n = Set.member n names
+    homes = Set.fromList [t.module_ | t <- Set.toList input.targets]
+    candidates = Set.toAscList homes <> filter (`Set.notMember` homes) input.others
+    (memo, doneRev) = foldl' step (input.resolve.memo, []) candidates
+    done = reverse doneRev
+    step (m, acc) i = case input.resolve.state i of
+      ModuleParsed p
+        | Just r <- resolveModuleOnly input.resolve {memo = m} i keep ->
+            (m `Map.union` r.newFinal, (i, p, r) : acc)
+      _ -> (m, acc)
+
+-- | Force it fully. The parsed inputs are the slots': WHNF only.
+forceScanAnswer :: ScanAnswer -> ()
+forceScanAnswer a =
+  a.partial `seq`
+    a.resolved `seq`
+      foldr (\t r -> t.target `seq` forceMatch t.match `seq` r) () a.matches `seq`
+        foldr seq () a.scanned `seq`
+          forceExportSets a.newFinal
+
+-- | Force a match.
+forceMatch :: RefMatch -> ()
+forceMatch m = m.span `seq` m.kind `seq` foldr seq () m.reasons
 
 -- | The references in one candidate, in token order.
-moduleMatches :: RefsInput -> ModuleId -> ParsedInput -> ModuleResolution -> [RefMatch]
-moduleMatches input self p res =
+moduleMatches ::
+  ScanInput ->
+  -- | The targets' modules.
+  Set ModuleId ->
+  ModuleId ->
+  ParsedInput ->
+  ModuleResolution ->
+  [TargetMatch]
+moduleMatches input homes self p res =
   [x | (TokenIx i, o) <- tokens, Just x <- [hitAt i o]]
   where
-    isHome = self == input.home
+    isHome = Set.member self homes
     occs = p.parsed.occurrences
     -- Elsewhere, only the tokens resolved can be references.
     tokens
@@ -286,27 +395,31 @@ moduleMatches input self p res =
     hitAt i o = mainHit <|> punHit
       where
         mainHit = case o.resolution of
-          TopLevelRef d c | isHome, d == input.decl -> Just (ours (kindOf o.role) c)
+          TopLevelRef d c | isHome, isTarget self d -> Just (ours (kindOf o.role) d c)
           FreeRef _ -> resolvedHit (kindOf o.role) =<< IntMap.lookup i res.names
           _ -> Nothing
         punHit = case o.punField of
-          Just (TopLevelRef d c) | isHome, d == input.decl -> Just (ours RefUse c)
+          Just (TopLevelRef d c) | isHome, isTarget self d -> Just (ours RefUse d c)
           Just (FreeRef _) -> resolvedHit RefUse =<< IntMap.lookup i res.punFields
           _ -> Nothing
-        ours k c = matchOf k [ReasonThisModule | c == Occ.Heuristic]
+        ours k d c = matchOf self d k [ReasonThisModule | c == Occ.Heuristic]
         resolvedHit k = \case
-          Exact (DeclTarget m d) | isTarget m d -> Just (matchOf k [])
+          Exact (DeclTarget m d) | isTarget m d -> Just (matchOf m d k [])
           Heuristic rs (DeclTarget m d)
-            | isTarget m d -> Just (matchOf k (map linkReason (NonEmpty.toList rs)))
+            | isTarget m d -> Just (matchOf m d k (map linkReason (NonEmpty.toList rs)))
           _ -> Nothing
-        matchOf k rs =
-          RefMatch
-            { module_ = self,
-              span = tokenSpanAt p.parsed.tokens i,
-              kind = k,
-              reasons = rs
+        matchOf m d k rs =
+          TargetMatch
+            { target = RefTarget {module_ = m, decl = d},
+              match =
+                RefMatch
+                  { module_ = self,
+                    span = tokenSpanAt p.parsed.tokens i,
+                    kind = k,
+                    reasons = rs
+                  }
             }
-    isTarget m d = m == input.home && d == input.decl
+    isTarget m d = Set.member RefTarget {module_ = m, decl = d} input.targets
 
 -- | What a token's role makes of it.
 kindOf :: Role -> RefKind

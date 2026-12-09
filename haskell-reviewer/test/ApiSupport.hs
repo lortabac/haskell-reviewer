@@ -137,12 +137,13 @@ import HaskellReviewer.Core.RelPath
   )
 import HaskellReviewer.Core.Renames (Change)
 import HaskellReviewer.Core.Root (CanonicalRoot (..))
+import HaskellReviewer.Core.SemanticDiff.Affected (AffectedList, AffectedPlan, emptyPlan)
 import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclLine)
 import HaskellReviewer.Core.Sides (Pair (..), Side (..), Sides (..), lookupSide)
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import HaskellReviewer.Core.Tokens (Tokens, noTokens)
 import HaskellReviewer.Core.Xdg (XdgProblem (..))
-import HaskellReviewer.Effects.Clock (Microseconds (..))
+import HaskellReviewer.Effects.Clock (Microseconds (..), systemClock)
 import HaskellReviewer.Effects.DiffLimit
   ( GuardedDeclDiff,
     GuardedDiff,
@@ -154,6 +155,8 @@ import HaskellReviewer.Effects.FileSystem (ListError (..), ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), Logger, newLogger)
 import HaskellReviewer.Effects.Parser (parseGuarded)
 import HaskellReviewer.Effects.Source (EntrySource (..), textKeyOf)
+import HaskellReviewer.Effects.Trace (noTracer)
+import HaskellReviewer.Server.Affected (findAffected)
 import HaskellReviewer.Server.Api (FilesApi (..))
 import HaskellReviewer.Server.Api qualified as Api (newSnapshot)
 import HaskellReviewer.Server.CborJson (cborToJson)
@@ -164,7 +167,7 @@ import HaskellReviewer.Server.Wire (SessionInfo (..), encodeSession)
 import HaskellReviewer.Session.Changes
   ( ChangesProblem (..),
     -- Positional: their field names clash with TestApi's and others.
-    ChangesReady (ChangesReady),
+    ChangesReady,
     DeclKey (DeclKey),
     DeclSide (DeclSide),
     DeclTarget (DeclTarget),
@@ -172,6 +175,7 @@ import HaskellReviewer.Session.Changes
     Watch (Watch),
     WatchSide (WatchSide),
     finishChanges,
+    newChangesReady,
     newChangesSlot,
     watchChanges,
   )
@@ -240,6 +244,9 @@ data TestApi = TestApi
     declDiff :: Whitespace -> Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff,
     -- | What the Changes slot holds (api/changes), in diff mode.
     changes :: TestChanges,
+    -- | api/changes/affected's scans. By default as in production,
+    -- quiet.
+    affected :: Pair Snapshot -> AffectedPlan -> IO AffectedList,
     -- | What api/session says. Browse by default.
     session :: SessionInfo,
     -- | What POST api/reload does. 'Nothing' (a 404) by default.
@@ -250,6 +257,9 @@ data TestApi = TestApi
 data TestChanges
   = -- | Finished with this.
     ChangesFilled (Either ChangesProblem ChangesReady)
+  | -- | Finished with this body, decls and plan; a new cache per
+    -- request.
+    ChangesWith LBS.ByteString (Pair (Map DeclKey (NonEmpty DeclTarget))) AffectedPlan
   | -- | Watching every module of both sides, as listed: pending until
     -- the workers did them all, then waiting for ever.
     ChangesWatchAll
@@ -321,7 +331,7 @@ diffRouteApi headFiles baseFiles cs =
 declsApi :: Pair (Map DeclKey (NonEmpty DeclTarget)) -> TestApi
 declsApi decls =
   (diffRouteApi [file "src/A.hs", file "src/B.hs"] [file "src/A.hs"] [])
-    { changes = ChangesFilled (Right (ChangesReady "" decls))
+    { changes = ChangesWith "" decls emptyPlan
     }
   where
     file p = DiffFile {path = p, kind = EntryFile, answer = Right (TextContent "")}
@@ -672,6 +682,7 @@ apiFor snap =
       lineDiff = guardedLineDiff diffTimeLimit,
       declDiff = guardedDeclDiff diffTimeLimit,
       changes = ChangesFilled (Left ChangesNotRun),
+      affected = findAffected silent systemClock noTracer,
       session = BrowseSession,
       reload = Nothing
     }
@@ -1398,6 +1409,9 @@ sendApiQuery method headers reqBody query api path = do
     changesSlot <- newChangesSlot
     case api.changes of
       ChangesFilled x -> void (finishChanges changesSlot x)
+      ChangesWith body decls plan -> do
+        answer <- newChangesReady body decls plan
+        void (finishChanges changesSlot (Right answer))
       ChangesWatchAll -> case listed of
         DiffSides Pair {head = Right h, base = Right b} -> do
           let side snap = do
@@ -1413,7 +1427,8 @@ sendApiQuery method headers reqBody query api path = do
       DiffRoutes
         { current = pure live,
           lineDiff = api.lineDiff,
-          declDiff = api.declDiff
+          declDiff = api.declDiff,
+          affected = api.affected
         }
   clients <- newClients
   let events =

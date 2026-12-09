@@ -1866,6 +1866,34 @@ changesTests =
               v <- maybe (assertFailure "not JSON") pure (Aeson.decode j)
               semanticChecks v
           ],
+      goldenVsString "api/changes/affected: semantic.sh's Callers" semanticAffected $
+        runChangesOf "semantic" "HEAD~1..HEAD" id $ \_ fake app -> do
+          waitLines fake "changes: " 1
+          waitLines fake "indexing: done" 1
+          r <- getSidePath app ["changes", "affected"]
+          (r.status, lookup "Content-Type" r.headers) @?= (200, Just "application/json")
+          assertBool (show r.body) ("\"partial\":false" `inBody` r)
+          -- Complete: the second answer comes from the cache.
+          again <- getSidePath app ["changes", "affected"]
+          again.body @?= r.body
+          out <- readIORef fake.console
+          length (filter ("affected: " `Text.isPrefixOf`) out) @?= 1
+          names <- map (.name) <$> readIORef fake.spans
+          forM_ ["affected", "affected-head", "affected-base"] $ \n ->
+            assertBool (show names) (n `elem` names)
+          pure (perUserJson r.body),
+      testCase "api/changes/affected: Main uses f through the test-suite's A" $
+        runChanges "HEAD~1..HEAD" id $ \fake app -> do
+          waitLines fake "changes: " 1
+          waitLines fake "indexing: done" 1
+          r <- getSidePath app ["changes", "affected"]
+          r.status @?= 200
+          forM_
+            [ "\"partial\":false",
+              "\"modules\":[\"Main\"],\"path\":\"test/Main.hs\",\"id\":\"val:main\"",
+              "{\"id\":\"val:f\",\"module\":\"p:test:t:A\",\"why\":\"signature\""
+            ]
+            $ \needle -> assertBool (show r.body) (needle `inBody` r),
       testCase "the compute throws: one line, then 500" $ do
         let boom d = d {computeChanges = \_ _ -> ioError (userError "boom")}
         runChanges "HEAD~1..HEAD" boom $ \fake app -> do
@@ -1934,6 +1962,7 @@ changesTests =
     sharedGolden = "../fixtures/repos/changes-shared.api.json"
     dropGolden = "../fixtures/repos/changes-drop.api.json"
     semanticGolden = "../fixtures/repos/semantic.api.json"
+    semanticAffected = "../fixtures/repos/semantic-affected.api.json"
     -- The CBOR body of api/changes on semantic.sh.
     semanticBody =
       runChangesOf "semantic" "HEAD~1..HEAD" id $ \_ fake app -> do
@@ -1989,6 +2018,15 @@ perLineJson body = do
   h <- one (TMap [(TString k, v) | (TString k, v) <- fields, k `elem` scalar])
   ss <- traverse section listed
   Right (LBS.intercalate "\n" (h : ss) <> "\n")
+
+-- | The body of api/changes/affected, one user per line, so a golden
+-- diff is easy to read.
+perUserJson :: LBS.ByteString -> LBS.ByteString
+perUserJson body =
+  LBS.fromStrict . Text.Encoding.encodeUtf8 $
+    Text.replace "},{\"side\":" "},\n{\"side\":" $
+      Text.Encoding.decodeUtf8 (LBS.toStrict body)
+        <> "\n"
 
 -- | An entry as the table in semantic.sh says it: module, id, kind of
 -- ref, change, flags, link. The module is head's, else base's.

@@ -112,6 +112,7 @@ library
     HaskellReviewer.Core.Root
     HaskellReviewer.Core.Search
     HaskellReviewer.Core.SemanticDiff
+    HaskellReviewer.Core.SemanticDiff.Affected
     HaskellReviewer.Core.SemanticDiff.Components
     HaskellReviewer.Core.SemanticDiff.DeclDiff
     HaskellReviewer.Core.SemanticDiff.HeadMarks
@@ -164,6 +165,7 @@ library
     HaskellReviewer.Session.TextStore
 
     -- Server
+    HaskellReviewer.Server.Affected
     HaskellReviewer.Server.Api
     HaskellReviewer.Server.Assets
     HaskellReviewer.Server.Body
@@ -182,6 +184,7 @@ library
     HaskellReviewer.Server.Security
     HaskellReviewer.Server.TextSearch
     HaskellReviewer.Server.Wire
+    HaskellReviewer.Server.Wire.Affected
     HaskellReviewer.Server.Wire.Changes
     HaskellReviewer.Server.Wire.Diff
     HaskellReviewer.Server.Wire.Markdown
@@ -297,6 +300,8 @@ test-suite haskell-reviewer-test
     HaskellReviewer.App.CliTest
     HaskellReviewer.App.RunTest
     HaskellReviewer.Core.AddressTest
+    HaskellReviewer.Core.AffectedGoldenTest
+    HaskellReviewer.Core.AffectedTest
     HaskellReviewer.Core.BlobIdTest
     HaskellReviewer.Core.CabalFileTest
     HaskellReviewer.Core.ChangedTest
@@ -377,6 +382,7 @@ test-suite haskell-reviewer-test
     HaskellReviewer.Effects.SpawnTest
     HaskellReviewer.Effects.TraceTest
     HaskellReviewer.Effects.WorkTreeTest
+    HaskellReviewer.Server.AffectedTest
     HaskellReviewer.Server.ApiGoldenTest
     HaskellReviewer.Server.ApiTest
     HaskellReviewer.Server.AssetsTest

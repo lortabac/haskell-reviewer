@@ -23,6 +23,8 @@ import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import HaskellReviewer.App.CliTest qualified
 import HaskellReviewer.App.RunTest qualified
 import HaskellReviewer.Core.AddressTest qualified
+import HaskellReviewer.Core.AffectedGoldenTest qualified
+import HaskellReviewer.Core.AffectedTest qualified
 import HaskellReviewer.Core.BlobIdTest qualified
 import HaskellReviewer.Core.CabalFileTest qualified
 import HaskellReviewer.Core.ChangedTest qualified
@@ -111,6 +113,8 @@ import HaskellReviewer.Effects.Spawn (prepareSpawning)
 import HaskellReviewer.Effects.SpawnTest qualified
 import HaskellReviewer.Effects.TraceTest qualified
 import HaskellReviewer.Effects.WorkTreeTest qualified
+import HaskellReviewer.Server.Affected (warmUpAffectedRoute)
+import HaskellReviewer.Server.AffectedTest qualified
 import HaskellReviewer.Server.Api (warmUpSideNames)
 import HaskellReviewer.Server.ApiGoldenTest qualified
 import HaskellReviewer.Server.ApiTest qualified
@@ -335,6 +339,8 @@ main = do
                 HaskellReviewer.Core.ParserTest.tests,
                 HaskellReviewer.Core.ParserTest.linearTests,
                 HaskellReviewer.Core.ReferencesTest.tests,
+                HaskellReviewer.Core.AffectedGoldenTest.tests,
+                HaskellReviewer.Core.AffectedTest.tests,
                 HaskellReviewer.Core.ResolveGoldenTest.tests,
                 HaskellReviewer.Core.ResolveTest.tests,
                 HaskellReviewer.Core.ResolveTest.linearTests,
@@ -361,6 +367,7 @@ main = do
                       HaskellReviewer.Server.SidesTest.tests,
                       HaskellReviewer.Server.DiffTest.tests,
                       HaskellReviewer.Server.ChangesTest.tests,
+                      HaskellReviewer.Server.AffectedTest.tests,
                       HaskellReviewer.Server.SourceTest.tests,
                       HaskellReviewer.Server.TextSearchTest.tests,
                       HaskellReviewer.Effects.SourceTest.parsingTests
@@ -398,4 +405,9 @@ serveWarmUps = warmUpGzip >> warmUpPrefs >> warmUpReload
 -- | What the API group shares: the fixtures, and the routes' shared
 -- values (the prefs, the Changes encoder).
 warmUpApi :: IO ()
-warmUpApi = forceFixtures >> warmUpPrefs >> warmUpChangesWire >> warmUpChangesRoute
+warmUpApi =
+  forceFixtures
+    >> warmUpPrefs
+    >> warmUpChangesWire
+    >> warmUpChangesRoute
+    >> warmUpAffectedRoute

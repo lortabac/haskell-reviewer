@@ -27,17 +27,24 @@ import HaskellReviewer.Core.References
   ( RefKind (..),
     RefLine (..),
     RefMatch (..),
+    RefTarget (..),
     Reference (..),
     RefsAnswer (..),
     RefsInput (..),
+    ScanAnswer (..),
+    ScanInput (..),
+    TargetMatch (..),
     findRefs,
     hasKey,
     keyHash,
     lineCap,
     mayRefer,
+    mayReferAny,
+    nameKeys,
     occKeyCount,
     occKeys,
     refLine,
+    scanRefs,
   )
 import HaskellReviewer.Core.Resolve
   ( ModuleResolution (..),
@@ -75,6 +82,11 @@ tests =
       testCase "the finder agrees with a full resolution" $
         forEachProject $
           \input mods -> mapM_ (finderAgrees input mods) mods,
+      testCase "the batched scan agrees with findRefs per target" $
+        forEachProject batchedAgrees,
+      testCase "mayReferAny is any mayRefer" $
+        forEachProject $
+          \input mods -> mapM_ (anyAgrees input mods) mods,
       testCase "kinds, guesses; locals and doc names don't count" kindsCase,
       testCase "a backtick use, tabs before it; a guess of the home module" extrasCase,
       testCase "partial: a module read isn't ready, or a slot isn't done" partialCase,
@@ -151,6 +163,76 @@ finderAgrees input mods home = case input.state home of
                 <> [(m, s) | m <- parsedMods, s <- resolvedSpans input m home d]
       (show d, Set.fromList (spans byKeys)) @?= (show d, expected)
   _ -> pure ()
+
+-- | All the names of one module as one target set, then of two
+-- modules next to each other (two homes): the matches, by target, are
+-- the union of 'findRefs' for each; partial too.
+batchedAgrees :: ResolveInput -> [ModuleId] -> Assertion
+batchedAgrees input mods = do
+  forM_ parsedMods $ \home -> agrees [home]
+  forM_ (zip named (drop 1 named)) $ \(a, b) -> agrees [a, b]
+  where
+    keyed = [(m, occKeys q.text q.parsed) | m <- mods, ModuleParsed q <- [input.state m]]
+    parsedMods = map fst keyed
+    named = [m | m <- parsedMods, not (null (declsOf m))]
+    declsOf m = case input.state m of
+      ModuleParsed p -> [e.decl | e <- moduleNames p.parsed.declarations]
+      _ -> []
+    agrees homes = do
+      let targets = [RefTarget {module_ = h, decl = d} | h <- homes, d <- declsOf h]
+          others t = sortOn show [m | (m, k) <- keyed, m /= t.module_, mayRefer t.decl k]
+          one t =
+            findRefs
+              RefsInput
+                { resolve = input,
+                  home = t.module_,
+                  decl = t.decl,
+                  others = others t,
+                  indexing = False
+                }
+          keys = nameKeys (map (.decl) targets)
+          -- A module with no names is no home.
+          scanned = map (.module_) targets
+          batched =
+            scanRefs
+              ScanInput
+                { resolve = input,
+                  targets = Set.fromList targets,
+                  others =
+                    sortOn
+                      show
+                      [m | (m, k) <- keyed, m `notElem` scanned, mayReferAny keys k],
+                  indexing = False
+                }
+          row t m = (t, m.module_, m.span, m.kind, m.reasons)
+          expected = Set.fromList [row t r.match | t <- targets, r <- (one t).results]
+          got = Set.fromList [row t.target t.match | t <- batched.matches]
+      (show homes, got) @?= (show homes, expected)
+      (show homes, batched.partial) @?= (show homes, any (\t -> (one t).partial) targets)
+
+-- | 'mayReferAny' over a module's names is 'mayRefer' on any of them,
+-- against every module's keys.
+anyAgrees :: ResolveInput -> [ModuleId] -> ModuleId -> Assertion
+anyAgrees input mods home = case input.state home of
+  ModuleParsed p -> do
+    let ds = [e.decl | e <- moduleNames p.parsed.declarations]
+    forM_ [(m, occKeys q.text q.parsed) | m <- mods, ModuleParsed q <- [input.state m]] $
+      \(m, keys) ->
+        forM_ (ds : [[d] | d <- ds]) $ \some ->
+          (show (home, m, some), mayReferAny (nameKeys some) keys)
+            @?= (show (home, m, some), any (`mayRefer` keys) some)
+  _ -> pure ()
+
+-- | The same input, with this indexing flag.
+withIndexing :: Bool -> RefsInput -> RefsInput
+withIndexing b i =
+  RefsInput
+    { resolve = i.resolve,
+      home = i.home,
+      decl = i.decl,
+      others = i.others,
+      indexing = b
+    }
 
 -- | The tokens of a module the occurrence table links to a declaration.
 ownSpans :: ParsedInput -> DeclId -> [Span]
@@ -321,7 +403,7 @@ partialCase = do
           ]
       ask indexing =
         findRefs
-          (refsInput input (modId "A") (declOf input "A" "a")) {indexing = indexing}
+          (withIndexing indexing (refsInput input (modId "A") (declOf input "A" "a")))
   -- B read C, which isn't ready.
   (ask False).partial @?= True
   let done =
@@ -331,7 +413,8 @@ partialCase = do
             ("B", "module B where\nimport A\nb = a\n")
           ]
       askDone indexing =
-        findRefs (refsInput done (modId "A") (declOf done "A" "a")) {indexing = indexing}
+        findRefs $
+          withIndexing indexing (refsInput done (modId "A") (declOf done "A" "a"))
   (askDone False).partial @?= False
   (askDone True).partial @?= True
   (askDone False).total @?= 3

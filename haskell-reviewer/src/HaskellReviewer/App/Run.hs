@@ -205,6 +205,7 @@ import HaskellReviewer.Effects.Trace
     openFileTracer,
     renderTraceFileError,
   )
+import HaskellReviewer.Server.Affected (findAffected)
 import HaskellReviewer.Server.Api (FilesApi (..), newSnapshot, warmUpSideNames)
 import HaskellReviewer.Server.Diff (DiffRoutes (..), warmUpDiff)
 import HaskellReviewer.Server.Events
@@ -822,7 +823,8 @@ serveSides deps logger opts root config langs listers tracer shutdown t0 w0 = do
                     DiffRoutes
                       { current = diffCurrent live,
                         lineDiff = guardedLineDiff diffTimeLimit,
-                        declDiff = guardedDeclDiff diffTimeLimit
+                        declDiff = guardedDeclDiff diffTimeLimit,
+                        affected = findAffected logger deps.clock tracer
                       }
               routes =
                 Routes

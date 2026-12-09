@@ -64,6 +64,7 @@ import HaskellReviewer.Core.Renames
     ModifiedFile (..),
     RenamedFile (..),
   )
+import HaskellReviewer.Core.SemanticDiff.Affected (AffectedList, AffectedPlan)
 import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclLine)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Similarity (Score (..))
@@ -171,7 +172,10 @@ data DiffRoutes = DiffRoutes
     lineDiff :: Whitespace -> Pair Text -> IO GuardedDiff,
     -- | api\/changes\/decl's diff, each side's lines with its file's
     -- tokens. Production: 'guardedDeclDiff' 'diffTimeLimit'.
-    declDiff :: Whitespace -> Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff
+    declDiff :: Whitespace -> Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff,
+    -- | api\/changes\/affected's scans, over both sides of one
+    -- generation. Production: 'HaskellReviewer.Server.Affected.findAffected'.
+    affected :: Pair Snapshot -> AffectedPlan -> IO AffectedList
   }
 
 -- | See Note [Diff route]. 'Nothing': browse mode.

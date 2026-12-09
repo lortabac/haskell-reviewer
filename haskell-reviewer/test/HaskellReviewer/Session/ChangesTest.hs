@@ -35,6 +35,7 @@ import HaskellReviewer.Core.SemanticDiff
     TextDiff (..),
     UnitKind (..),
   )
+import HaskellReviewer.Core.SemanticDiff.Affected (emptyPlan)
 import HaskellReviewer.Core.SemanticDiff.Components (MergedEntry (..))
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
@@ -59,6 +60,7 @@ import HaskellReviewer.Session.Changes
     declTargets,
     finishChanges,
     forceDecls,
+    newChangesReady,
     newChangesSlot,
     slotSide,
     watchChanges,
@@ -153,7 +155,8 @@ states = do
   describe <$> now (changesNowSTM slot) >>= (@?= "pending 0/3")
   failUnfinished index (IndexCrashed "stop")
   describe <$> now (changesNowSTM slot) >>= (@?= "waits")
-  finishChanges slot (Right ChangesReady {body = "abc", decls = noDecls}) >>= (@?= True)
+  ready <- newChangesReady "abc" noDecls emptyPlan
+  finishChanges slot (Right ready) >>= (@?= True)
   describe <$> now (changesNowSTM slot) >>= (@?= "body 3")
 
 firstWins :: Assertion
@@ -169,7 +172,8 @@ firstWins = do
   slot2 <- newChangesSlot
   _ <- watchChanges slot2 Watch {sides = Pair {head = side, base = side}}
   finishChanges slot2 (Left ChangesStopped) >>= (@?= True)
-  finishChanges slot2 (Right ChangesReady {body = "", decls = noDecls}) >>= (@?= False)
+  ready <- newChangesReady "" noDecls emptyPlan
+  finishChanges slot2 (Right ready) >>= (@?= False)
 
 realIndex :: Assertion
 realIndex = do

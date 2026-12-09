@@ -334,7 +334,8 @@ may need more rounds after feedback (human, 2026-12-03).
   the config (default 0.8), min 8 tokens, greedy deterministic pairing,
   score in the tooltip, "show as removed + added" override.
 - "Affected (not modified)" section, one level, syntactic tier (labelled
-  heuristic).
+  heuristic). Server done: `api/changes/affected`, one batched scan per
+  side (D-393); the section itself comes with T11b.
 - Docs view badges and "Removed in this change" block (D-13).
 - `/changes` URLs; header order Docs · Source · Changes · Diff, keys
   `1` `2` `3` `4` (Changes is `3`, Diff moves to `4`, D-379); `j k` in

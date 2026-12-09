@@ -100,6 +100,11 @@ import HaskellReviewer.Server.Wire
     encodeModuleTree,
     helloPayload,
   )
+import HaskellReviewer.Server.Wire.Affected
+  ( coveringAffected,
+    encodeAffected,
+    encodeAffectedPending,
+  )
 import HaskellReviewer.Server.Wire.Changes
   ( coveringChanges,
     encodeChanges,
@@ -208,6 +213,13 @@ cases =
     cbor "changes-pending" $
       pure (encodeChangesPending (Generation 1) Waiting {ready = 12, total = 40}),
     cbor "changes" (pure (encodeChanges (Generation 1) coveringChanges)),
+    -- Affected (api/changes/affected, JSON): pending, every value.
+    json "changes-affected-pending" $
+      let w = Waiting {ready = 12, total = 40}
+       in pure (encodeAffectedPending (Generation 1) w <> "\n"),
+    json "changes-affected" $ do
+      let idx = Pair {head = resolveWarmUpIndex, base = resolveWarmUpIndex}
+      pure (encodeAffected (Generation 1) idx coveringAffected <> "\n"),
     -- One entry's diff (api/changes/decl): both sides with elided
     -- lines, added, too slow; no such entry.
     cbor "changes-decl" (okDecl declsFixture "?side=head&module=A&decl=val:f"),

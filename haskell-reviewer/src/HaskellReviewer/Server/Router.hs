@@ -20,6 +20,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import HaskellReviewer.Core.Address (Port, Token)
+import HaskellReviewer.Server.Affected (affectedApp)
 import HaskellReviewer.Server.Api
   ( FilesApi,
     fileApp,
@@ -129,6 +130,10 @@ Paths below are what the router sees, after the token.
   api/changes/decl?side=&module=&decl=[&line=][&ws=ignore]: one
   entry's diff, as CBOR (same Note); same methods and mode check, bad
   params a plain 400, no such entry a 404 with a JSON body.
+  api/changes/affected: the unchanged declarations that use a changed
+  one, as JSON (Note [Affected route] in
+  "HaskellReviewer.Server.Affected"); same methods and mode check, a
+  crash in the scan a plain 500.
 - api/session: the mode and, in diff mode, the revisions, as JSON
   (D-332, encodeSession in "HaskellReviewer.Server.Wire"). Fixed for
   the process. GET and HEAD only (405 otherwise).
@@ -267,6 +272,7 @@ router shell routes req respond = case req.pathInfo of
   "api" : "diff" : path -> diffApp routes.files routes.diff path req respond
   ["api", "changes"] -> changesApp routes.diff req respond
   ["api", "changes", "decl"] -> changesDeclApp routes.files routes.diff req respond
+  ["api", "changes", "affected"] -> affectedApp routes.files routes.diff req respond
   ["api", "prefs"] -> prefsApp routes.prefs req respond
   ["api", "reload"] -> reloadApp routes.reload req respond
   ["api", "session"] -> getOnly (json routes.session)
