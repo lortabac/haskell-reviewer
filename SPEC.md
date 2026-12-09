@@ -939,10 +939,11 @@ Layout:
   notices stay. Summary "4 of 30 entries shown (movements only).",
   none: "No movements."; a hash whose entry it hides: "Not shown:
   Movements only is on.".
-- Open groups, entries with their diff shown, split pairs and the
-  focused entry (saved before leaving the page) are kept in
-  the history entry: Back to the page gets them back and focuses that
-  entry. A hash focuses its entry once (a
+- Open groups, entries with their diff shown, split pairs, Affected
+  open, and the focused entry (saved before leaving the page) are kept
+  in the history entry (a reload keeps them too, D-394): Back to the
+  page gets them back and focuses that entry. A hash focuses its entry
+  once (a
   new answer after a reload doesn't), and only when focus is nowhere
   or in the page.
 - **Affected (not modified)**: a final, collapsed section that lists
@@ -973,7 +974,10 @@ Layout:
   syntactic-tier entries are labelled heuristic: the section says it is
   found by name, and an entry whose every use is a guess says "guess". It
   comes last, after Other changes. It is *partial* while indexing runs
-  (§10.2) and the client asks again on indexing events (D-393).
+  (§10.2) and the client asks again on indexing events of either side,
+  only while the section is open (D-393, D-394). No entry is signature
+  changed, removed, moved or renamed: no section. Its users are not
+  `j`/`k`/`n`/`p` stops, and Movements only doesn't hide it.
 - Changes outside any declaration are listed in a final **"Other
   changes"** section. Per Haskell file, the lines the line diff changed
   are cut into the pieces outside every declaration's extent. Each piece
@@ -1119,6 +1123,8 @@ side there is no file watching. Instead:
   the first on screen (a removed one: the module and its "No
   declaration…" notice; a refs page goes to that docs page); source and
   diff keep the same code line (D-356); other pages keep the URL.
+  Changes also keeps its open groups, open diffs, split pairs and
+  Affected (D-394).
   Source: the cursor, the marked lines and the top line on screen, each
   by its outline declaration plus the offset in it, clamped to it (a
   line above the first declaration, or one whose declaration is gone:

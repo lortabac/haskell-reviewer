@@ -6,19 +6,22 @@
 }
 
 .change-group > summary,
-.changes-others > summary {
+.changes-others > summary,
+.changes-affected > summary {
   cursor: pointer;
 }
 
 /* The heading sits on the summary's line, next to the marker. */
 .change-group > summary > h2,
-.changes-others > summary > h2 {
+.changes-others > summary > h2,
+.changes-affected > summary > h2 {
   display: inline;
   font-size: 1.25rem;
 }
 
 .change-group,
-.changes-others {
+.changes-others,
+.changes-affected {
   margin: 0 0 var(--space-3);
 }
 
@@ -316,4 +319,47 @@ button.change-inferred {
 
 .change-other-path {
   font-family: var(--font-mono);
+}
+
+/* Affected (not modified), D-393. Its tip is long: let it wrap. */
+.changes-heuristic {
+  cursor: help;
+}
+
+.changes-affected > summary[data-tip]::after {
+  width: max-content;
+  max-width: min(30rem, 80vw);
+  white-space: normal;
+}
+
+.changes-affected-summary {
+  color: var(--color-muted);
+}
+
+.affected-users {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.affected-user {
+  margin: 0 0 var(--space-2) var(--space-2);
+  padding: 0 var(--space-2);
+  border-left: 2px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.affected-title-row,
+.affected-uses {
+  margin: 0;
+}
+
+.affected-title {
+  margin-right: var(--space-1);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.affected-uses {
+  font-size: 0.9em;
 }

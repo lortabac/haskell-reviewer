@@ -276,3 +276,31 @@ export function movedToText(module: string): string {
 export function copyOf(text: string): string {
   return `Copy ${text}`;
 }
+
+// Affected (not modified): the users of changed declarations (D-393).
+export const affectedTexts = {
+  title: "Affected (not modified)",
+  heuristic: "heuristic",
+  heuristicTip: "Found by name, without a build: may miss or add some users.",
+  loading: "Finding users…",
+  failed: "Couldn't find the users.",
+  none: "No unchanged declaration uses a changed one.",
+  partial: "partial",
+  stillIndexing: "Still indexing: more may show up.",
+  guess: "guess",
+  uses: "uses",
+  signature: "signature changed",
+  removed: "removed",
+};
+
+// "12 declarations use a changed one."; over the cap, "Showing 1,000
+// of 1,067.".
+export function affectedCountText(shown: number, total: number): string {
+  if (shown < total) {
+    const n = (k: number) => k.toLocaleString("en-US");
+    return `Showing ${n(shown)} of ${n(total)}.`;
+  }
+  return total === 1
+    ? "1 declaration uses a changed one."
+    : `${total.toLocaleString("en-US")} declarations use a changed one.`;
+}

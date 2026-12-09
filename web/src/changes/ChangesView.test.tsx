@@ -1,4 +1,6 @@
-import { createSignal } from "solid-js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createRoot, createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Indexing } from "../api/events";
 import { defaultPrefs } from "../api/prefs";
@@ -6,7 +8,10 @@ import { changesFixture } from "../../test/changes";
 import { cbor, stubFetch } from "../../test/fixtures";
 import { mountAppAt, unmountApp } from "../../test/mount";
 import { diffSession } from "../../test/sessions";
-import type { GenerationState } from "../events/generation";
+import {
+  createGenerationState,
+  type GenerationState,
+} from "../events/generation";
 import { changesTexts } from "./words";
 
 const entrySel = "section.change-entry";
@@ -795,5 +800,471 @@ describe("Changes entries (D-389)", () => {
       window.history.back();
       await vi.waitFor(() => expect(focusedTitle()).toBe("sigF"));
     });
+  });
+});
+
+describe("Affected (not modified) (D-393)", () => {
+  const affectedUrl = "/tok/api/changes/affected";
+  // fixtures/repos/semantic-affected.api.json: the semantic repo's
+  // answer, written by the Haskell tests.
+  const semanticAffected = (): Record<string, unknown> =>
+    JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          "../../../fixtures/repos/semantic-affected.api.json",
+        ),
+        "utf-8",
+      ),
+    ) as Record<string, unknown>;
+
+  type Answer = [number, unknown] | "never";
+
+  function openAffected(
+    url: string,
+    affected: () => Answer,
+    opts: {
+      changes?: () => Uint8Array;
+      indexing?: () => Indexing | undefined;
+      generation?: GenerationState;
+    } = {},
+  ) {
+    const calls: string[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
+      const u =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.pathname + input.search
+            : input.url;
+      calls.push(u);
+      const a: Answer =
+        u === affectedUrl
+          ? affected()
+          : u === "/tok/api/changes"
+            ? [200, (opts.changes ?? (() => readyWith()))()]
+            : u === "/tok/api/prefs"
+              ? [200, defaultPrefs]
+              : [404, "not found"];
+      if (a === "never") return new Promise<Response>(() => {});
+      const [status, body] = a;
+      return Promise.resolve(
+        body instanceof Uint8Array
+          ? new Response(new Uint8Array(body), {
+              status,
+              headers: { "Content-Type": "application/cbor" },
+            })
+          : new Response(JSON.stringify(body), {
+              status,
+              headers: { "Content-Type": "application/json" },
+            }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const root = mountAppAt(
+      url,
+      undefined,
+      opts.indexing,
+      null,
+      diffSession,
+      opts.generation,
+    );
+    const main = root.querySelector("main");
+    if (main === null) throw new Error("no main");
+    const asked = () => calls.filter((c) => c === affectedUrl).length;
+    return { root, main, asked };
+  }
+
+  const section = (main: HTMLElement) =>
+    main.querySelector<HTMLDetailsElement>("details.changes-affected");
+
+  // Open or close it, as a click on the summary does.
+  const toggle = (main: HTMLElement, open = true) => {
+    const d = section(main)!;
+    d.open = open;
+    d.dispatchEvent(new Event("toggle"));
+  };
+
+  const users = (main: HTMLElement) => [
+    ...(section(main)?.querySelectorAll("li.affected-user") ?? []),
+  ];
+
+  const userOf = (main: HTMLElement, title: string) => {
+    const u = users(main).find(
+      (x) => x.querySelector(".affected-title")?.textContent === title,
+    );
+    if (u === undefined) throw new Error(`no user ${title}`);
+    return u;
+  };
+
+  it("last, closed, no fetch; one fetch on open; the users", async () => {
+    const { main, asked } = openAffected("/tok/changes", () => [
+      200,
+      semanticAffected(),
+    ]);
+    await loaded(main);
+    const d = section(main)!;
+    expect(d.open).toBe(false);
+    // Last on the page, after Other changes.
+    expect(main.querySelector(".changes")?.lastElementChild).toBe(d);
+    expect(d.querySelector("h2")?.textContent).toBe("Affected (not modified)");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked()).toBe(0);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    expect(asked()).toBe(1);
+    expect(d.querySelector(".changes-affected-summary")?.textContent).toBe(
+      "5 declarations use a changed one.",
+    );
+    expect(d.querySelector(".refs-partial")).toBeNull();
+    expect(d.querySelector(".change-module h3")?.textContent).toBe(
+      "Callers sem/src/Callers.hs",
+    );
+    expect(
+      users(main).map((u) => u.querySelector(".affected-uses")?.textContent),
+    ).toEqual([
+      "uses sigF (signature changed)",
+      "uses removedT (removed)",
+      "uses oldName (renamed to newName)",
+      "uses movedF (moved to MoveTo)",
+      "uses area (signature changed)",
+    ]);
+    // No guess here.
+    expect(d.querySelector(".affected-user .change-flag")).toBeNull();
+    // Closed and open again: no new fetch (complete).
+    toggle(main, false);
+    toggle(main);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked()).toBe(1);
+  });
+
+  it("the heuristic label and its tip", async () => {
+    const { main } = openAffected("/tok/changes", () => "never");
+    await loaded(main);
+    const summary = section(main)!.querySelector("summary")!;
+    const pill = summary.querySelector<HTMLElement>(".changes-heuristic")!;
+    expect(pill.textContent).toBe("heuristic");
+    const tip = "Found by name, without a build: may miss or add some users.";
+    // On the summary: hover and keyboard focus show it.
+    expect(summary.dataset.tip).toBe(tip);
+    const why = document.getElementById(
+      summary.getAttribute("aria-describedby") ?? "",
+    );
+    expect(why?.textContent).toBe(tip);
+  });
+
+  it("links: docs, source at the first use, the entry", async () => {
+    const { main } = openAffected("/tok/changes", () => [
+      200,
+      semanticAffected(),
+    ]);
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    const sig = userOf(main, "useSig");
+    expect(sig.querySelector(".affected-title")?.getAttribute("href")).toBe(
+      "/tok/docs/head/Callers#val%3AuseSig",
+    );
+    expect(sig.querySelector(".affected-source")?.getAttribute("href")).toBe(
+      "/tok/src/head/sem/src/Callers.hs#L10",
+    );
+    // A base user: base's docs and source.
+    const removed = userOf(main, "useRemoved");
+    expect(
+      removed.querySelector(".affected-source")?.getAttribute("href"),
+    ).toBe("/tok/src/base/sem/src/Callers.hs#L13");
+    expect(removed.querySelector(".affected-title")?.getAttribute("href")).toBe(
+      "/tok/docs/base/Callers#val%3AuseRemoved",
+    );
+    const renamed = userOf(main, "useRenamed").querySelector<HTMLAnchorElement>(
+      ".affected-uses a",
+    )!;
+    expect(renamed.getAttribute("href")).toBe(
+      "/tok/changes#Rename@val%3AnewName",
+    );
+    const use = sig.querySelector<HTMLAnchorElement>(".affected-uses a")!;
+    expect(use.getAttribute("href")).toBe("/tok/changes#Sig@val%3AsigF");
+    use.click();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("sigF"));
+    expect(window.location.hash).toBe("#Sig@val%3AsigF");
+    // The same link again: focus goes back to the entry.
+    use.focus();
+    use.click();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("sigF"));
+  });
+
+  it("states: loading, failed, none, over the cap, a guess", async () => {
+    const one = (semanticAffected().users as unknown[])[0] as Record<
+      string,
+      unknown
+    >;
+    let answer: Answer = "never";
+    const { main } = openAffected("/tok/changes", () => answer);
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() =>
+      expect(
+        section(main)!.querySelector(".changes-affected > p")?.textContent,
+      ).toBe("Finding users…"),
+    );
+    unmountApp();
+    answer = [500, "cannot find affected"];
+    const failed = openAffected("/tok/changes", () => answer).main;
+    await loaded(failed);
+    toggle(failed);
+    await vi.waitFor(() =>
+      expect(section(failed)!.textContent).toContain(
+        "Couldn't find the users.",
+      ),
+    );
+    unmountApp();
+    answer = [
+      200,
+      { generation: 1, kind: "ready", partial: false, total: 0, users: [] },
+    ];
+    const none = openAffected("/tok/changes", () => answer).main;
+    await loaded(none);
+    toggle(none);
+    await vi.waitFor(() =>
+      expect(section(none)!.textContent).toContain(
+        "No unchanged declaration uses a changed one.",
+      ),
+    );
+    unmountApp();
+    answer = [
+      200,
+      {
+        generation: 1,
+        kind: "ready",
+        partial: false,
+        total: 1067,
+        users: [{ ...one, guess: true }],
+      },
+    ];
+    const capped = openAffected("/tok/changes", () => answer).main;
+    await loaded(capped);
+    toggle(capped);
+    await vi.waitFor(() =>
+      expect(
+        section(capped)!.querySelector(".changes-affected-summary")
+          ?.textContent,
+      ).toBe("Showing 1 of 1,067."),
+    );
+    expect(
+      section(capped)!.querySelector(".affected-user .change-flag")
+        ?.textContent,
+    ).toBe("guess");
+  });
+
+  it("partial: asks again on either side's events, stops once complete", async () => {
+    const [ix, setIx] = createSignal<Indexing>();
+    const partial = { ...semanticAffected(), partial: true };
+    let answer: Answer = [200, partial];
+    const now = vi.spyOn(Date, "now");
+    let t = 100_000;
+    now.mockImplementation(() => t);
+    const { main, asked } = openAffected("/tok/changes", () => answer, {
+      indexing: ix,
+    });
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() =>
+      expect(section(main)!.querySelector(".refs-partial")?.textContent).toBe(
+        "partial Still indexing: more may show up.",
+      ),
+    );
+    expect(asked()).toBe(1);
+    t += 2000;
+    setIx({ generation: 1, side: "base", total: 40, ready: 20, failed: 0 });
+    await vi.waitFor(() => expect(asked()).toBe(2));
+    t += 2000;
+    answer = [200, semanticAffected()];
+    setIx({ generation: 1, side: "head", total: 40, ready: 20, failed: 0 });
+    await vi.waitFor(() => expect(asked()).toBe(3));
+    await vi.waitFor(() =>
+      expect(section(main)!.querySelector(".refs-partial")).toBeNull(),
+    );
+    t += 2000;
+    setIx({ generation: 1, side: "head", total: 40, ready: 30, failed: 0 });
+    setIx({ generation: 1, side: "base", total: 40, ready: 40, failed: 0 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked()).toBe(3);
+  });
+
+  it("closed while partial: no more asking", async () => {
+    const [ix, setIx] = createSignal<Indexing>();
+    const now = vi.spyOn(Date, "now");
+    let t = 100_000;
+    now.mockImplementation(() => t);
+    const { main, asked } = openAffected(
+      "/tok/changes",
+      () => [200, { ...semanticAffected(), partial: true }],
+      { indexing: ix },
+    );
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    toggle(main, false);
+    t += 2000;
+    setIx({ generation: 1, side: "head", total: 40, ready: 20, failed: 0 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked()).toBe(1);
+    // Open again: asks now.
+    toggle(main);
+    await vi.waitFor(() => expect(asked()).toBe(2));
+  });
+
+  it("hidden when no entry can have users", async () => {
+    const { main } = openAffected("/tok/changes", () => [200, {}], {
+      changes: () =>
+        readyWith((a) => {
+          a.entries = (
+            a.entries as { change: string; moved: boolean; renamed: boolean }[]
+          ).filter((e) => e.change === "body" && !e.moved && !e.renamed);
+        }),
+    });
+    await loaded(main);
+    expect(section(main)).toBeNull();
+  });
+
+  it("Movements only doesn't hide it, and it is no j / k stop", async () => {
+    const { main } = openAffected("/tok/changes?only=movements", () => [
+      200,
+      semanticAffected(),
+    ]);
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    const last = entries(main)
+      .filter((e) => e.closest("details:not([open])") === null)
+      .at(-1)!;
+    last.focus();
+    press("j");
+    expect(status()).toBe(changesTexts.noMore);
+  });
+
+  it("Back opens it again and asks again", async () => {
+    const { main, asked } = openAffected("/tok/changes", () => [
+      200,
+      semanticAffected(),
+    ]);
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    userOf(main, "useSig")
+      .querySelector<HTMLAnchorElement>(".affected-source")!
+      .click();
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/src/head/sem/src/Callers.hs"),
+    );
+    window.history.back();
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/changes"),
+    );
+    const page = document.querySelector("main") as HTMLElement;
+    await vi.waitFor(() => expect(users(page)).toHaveLength(5));
+    expect(section(page)!.open).toBe(true);
+    expect(asked()).toBe(2);
+  });
+
+  it("a reload keeps the ui: Affected open, a diff open, a split pair", async () => {
+    const gen = createRoot(() => createGenerationState());
+    let g = 1;
+    const { main, asked } = openAffected(
+      "/tok/changes",
+      () => [200, { ...semanticAffected(), generation: g }],
+      {
+        changes: () => readyWith((a) => (a.generation = g)),
+        generation: gen,
+      },
+    );
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    expect(asked()).toBe(1);
+    entryOf(main, "bodyF")
+      .querySelector<HTMLButtonElement>(".change-diff-toggle")!
+      .click();
+    entryOf(main, "newBody")
+      .querySelector<HTMLButtonElement>(
+        "button.change-action:not(.change-diff-toggle)",
+      )!
+      .click();
+    await vi.waitFor(() => expect(entryOf(main, "oldBody")).toBeDefined());
+    const old = main.querySelector(".changes");
+    g = 2;
+    gen.seen(2);
+    await vi.waitFor(() => expect(asked()).toBe(2));
+    const page = document.querySelector("main") as HTMLElement;
+    // A new page, with the same ui.
+    await vi.waitFor(() => expect(users(page)).toHaveLength(5));
+    expect(page.querySelector(".changes")).not.toBe(old);
+    expect(section(page)!.open).toBe(true);
+    expect(
+      entryOf(page, "bodyF")
+        .querySelector(".change-diff-toggle")
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      entryOf(page, "oldBody").closest("details")?.getAttribute("data-change"),
+    ).toBe("removed");
+  });
+
+  it("Movements only and a split pair: no new fetch, same section", async () => {
+    const { main, asked } = openAffected("/tok/changes", () => [
+      200,
+      semanticAffected(),
+    ]);
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    const before = section(main);
+    const link = users(main)[0]!.querySelector("a")!;
+    main
+      .querySelector<HTMLInputElement>(".changes-filter input[type=checkbox]")!
+      .click();
+    await vi.waitFor(() =>
+      expect(window.location.search).toBe("?only=movements"),
+    );
+    main
+      .querySelector<HTMLInputElement>(".changes-filter input[type=checkbox]")!
+      .click();
+    await vi.waitFor(() => expect(window.location.search).toBe(""));
+    entryOf(main, "newBody")
+      .querySelector<HTMLButtonElement>(
+        "button.change-action:not(.change-diff-toggle)",
+      )!
+      .click();
+    await vi.waitFor(() => expect(status()).toBe(changesTexts.shownSplit));
+    expect(section(main)).toBe(before);
+    expect(users(main)[0]!.querySelector("a")).toBe(link);
+    expect(section(main)!.open).toBe(true);
+    expect(asked()).toBe(1);
+  });
+
+  it("a new partial answer keeps the rows and the focus in them", async () => {
+    const [ix, setIx] = createSignal<Indexing>();
+    const now = vi.spyOn(Date, "now");
+    let t = 100_000;
+    now.mockImplementation(() => t);
+    const { main, asked } = openAffected(
+      "/tok/changes",
+      () => [200, { ...semanticAffected(), partial: true }],
+      { indexing: ix },
+    );
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    const link = userOf(main, "useMoved").querySelector<HTMLAnchorElement>(
+      ".affected-uses a",
+    )!;
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    t += 2000;
+    setIx({ generation: 1, side: "base", total: 40, ready: 20, failed: 0 });
+    await vi.waitFor(() => expect(asked()).toBe(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.activeElement).toBe(link);
+    expect(link.isConnected).toBe(true);
   });
 });

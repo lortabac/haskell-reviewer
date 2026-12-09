@@ -84,6 +84,8 @@ import {
   type ShownEntry,
   splitEntries,
 } from "./entries";
+import { AffectedSection } from "./AffectedSection";
+import { hasTargets } from "./affected";
 import { OtherChanges } from "./OtherChanges";
 import { useChanges } from "./store";
 import {
@@ -212,23 +214,28 @@ function ChangesPage(): JSX.Element {
     const r = ready();
     return r === undefined ? undefined : splitEntries(r.entries, splitSet());
   });
+  // Sidebar order of modules.
+  const rank = createMemo(() => {
+    const head = modules.ok();
+    const base = modules.other();
+    return moduleRank(
+      head === undefined ? undefined : moduleOrder(head),
+      base === undefined ? undefined : moduleOrder(base),
+    );
+  });
   const grouped = createMemo(() => {
     const r = ready();
     const es = all();
     if (r === undefined || es === undefined) return undefined;
-    const head = modules.ok();
-    const base = modules.other();
-    const rank = moduleRank(
-      head === undefined ? undefined : moduleOrder(head),
-      base === undefined ? undefined : moduleOrder(base),
-    );
     const kept = movements()
       ? movementsOnly(es, r.notices)
       : { entries: es, notices: r.notices };
     return {
-      ...groupEntries(kept.entries, kept.notices, rank),
+      ...groupEntries(kept.entries, kept.notices, rank()),
       total: es.length,
       others: r.others,
+      // Movements only doesn't hide Affected (Q8).
+      affected: hasTargets(r.entries),
     };
   });
   const moduleName = (ref: string, side: MainSide): string => {
@@ -411,6 +418,19 @@ function ChangesPage(): JSX.Element {
       }
     },
     missing: () => (shown() === undefined ? changesTexts.noEntry : undefined),
+    // A reload lands here with the reader's ui: the router's state may
+    // be older than what writeUi put in the history entry.
+    here: () => {
+      const old = location.state;
+      return {
+        href: changesPath + location.search + location.hash,
+        state: {
+          ...(typeof old === "object" && old !== null ? old : {}),
+          keep: undefined,
+          ...uiState(untrack(ui)),
+        },
+      };
+    },
   });
   useFileSteps(() => changesTexts.notHere);
   useSideTarget(() => ({ kind: "both-off", why: changesTexts.bothSides }));
@@ -447,6 +467,39 @@ function ChangesPage(): JSX.Element {
       (root !== undefined && root.contains(a))
     );
   };
+  // Focus the entry a hash names, or say why not. Gives a cancel.
+  const land = (hash: string, shown: HTMLElement[]): (() => void) => {
+    const want = parseEntryHash(hash);
+    const el =
+      want === undefined
+        ? undefined
+        : shown.find(
+            (e) => e.dataset.ref === want.ref && e.dataset.id === want.id,
+          );
+    if (el !== undefined) return focusEntry(el);
+    const hidden =
+      want !== undefined &&
+      movements() &&
+      (all() ?? []).some((e) => {
+        const r = mainRef(e);
+        return r?.modules[0] === want.ref && r.id === want.id;
+      });
+    keys?.say(hidden ? changesTexts.hiddenByFilter : changesTexts.notFound);
+    return () => {};
+  };
+  // A link to an entry (Affected's uses): a new hash goes through the
+  // URL and the effect below; the same hash again changes no URL, so
+  // land here.
+  const goEntry = (hash: string, ev: MouseEvent) => {
+    if (!plainClick(ev)) return;
+    const at = parseEntryHash(location.hash);
+    const to = parseEntryHash(hash);
+    if (at?.ref !== to?.ref || at?.id !== to?.id) {
+      page.goHash(hash);
+      return;
+    }
+    land(hash, [...(root?.querySelectorAll<HTMLElement>(entrySel) ?? [])]);
+  };
   createEffect(
     on([grouped, () => location.hash], ([g, hash]) => {
       if (g === undefined) return;
@@ -473,25 +526,7 @@ function ChangesPage(): JSX.Element {
           }
           if (hash === "") return;
         }
-        const want = parseEntryHash(hash);
-        const el =
-          want === undefined
-            ? undefined
-            : shown.find(
-                (e) => e.dataset.ref === want.ref && e.dataset.id === want.id,
-              );
-        if (el !== undefined) {
-          cancel = focusEntry(el);
-          return;
-        }
-        const hidden =
-          want !== undefined &&
-          movements() &&
-          (all() ?? []).some((e) => {
-            const r = mainRef(e);
-            return r?.modules[0] === want.ref && r.id === want.id;
-          });
-        keys?.say(hidden ? changesTexts.hiddenByFilter : changesTexts.notFound);
+        cancel = land(hash, shown);
       });
       onCleanup(() => {
         cancelAnimationFrame(frame);
@@ -553,6 +588,16 @@ function ChangesPage(): JSX.Element {
                 </For>
                 <Show when={g().others.length > 0}>
                   <OtherChanges others={g().others} />
+                </Show>
+                <Show when={g().affected}>
+                  <AffectedSection
+                    open={ui().affected}
+                    onToggle={(o) => update((u) => ({ ...u, affected: o }))}
+                    rank={rank()}
+                    moduleName={moduleName}
+                    entryHref={(hash) => withBase(base(), page.hrefOf(hash))}
+                    goEntry={goEntry}
+                  />
                 </Show>
               </>
             )}
