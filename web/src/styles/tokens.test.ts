@@ -184,6 +184,8 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
     ["accent", "bg"],
     ["accent", "decl-head"],
     ["focus", "decl-head"],
+    // Change badge borders on the head band (D-391).
+    ...changes.map((c): [string, string] => [c, "decl-head"]),
     // The dashed bar by excluded lines.
     ["hl-excluded", "surface"],
     // The focus ring on a diff row.

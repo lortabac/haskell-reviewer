@@ -474,12 +474,26 @@ Differences from Hackage, made on purpose for reviewers:
 
 **In diff mode** (D-13) the docs view shows the head side by default, with
 a side switch, and Previous file / Next file by the h1 (D-367). Each
-declaration touched by the diff carries the badge of its §4.6 primary
-classification (*signature*, *body*, *docs*, *formatting*, *added*), plus
-its *moved* / *renamed* flags. The badge links to that declaration's diff.
-Declarations removed on head are listed in a collapsed "Removed in this
-change" block at the end of the module page. The sidebar's "changed only"
-filter also applies here.
+declaration touched by the diff carries a badge in its heading, after
+the signature, on both sides (D-391): the §4.6 class ("added",
+"removed", "signature changed", "body changed", "docs changed",
+"formatting only"), then "moved" / "renamed"; a "Moved or renamed only"
+entry has just the flags. Text and colour (green added, red removed,
+amber signature/body/docs, grey formatting, purple moved/renamed). The
+badge is a link to the declaration's `/changes` entry (its name ends in
+"(open in Changes)" for screen readers); Back comes to the declaration.
+Methods get their own badge; constructors and fields go with their
+type. A closed instance list says how many of its instances
+changed: "Instances (5, 2 changed)". On head, the declarations of the
+base module no longer there are listed in a collapsed "Removed in this
+change (_n_)" block at the end of the page: name (a link to the base
+docs), badge ("removed", or "moved to M", plus ", renamed to x"), base
+head. A module moved whole, unchanged, gets a muted "Moved from A,
+unchanged." line (base: "Moved to B, unchanged.") linking to `/changes`.
+While the changes load or when they fail, a muted note by the "Exported
+only" toggle says so ("Loading changes…", "Loading changes… 12 of 40
+modules", "Couldn't load the changes.").
+The sidebar's "changed only" filter also applies here.
 
 **Markdown files** (`.md`, `.markdown`; D-328) have a docs view too: the
 file rendered, at `/md/<side>/<path>`, with the same rich text rules as
@@ -1124,14 +1138,14 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 |-----|--------|
 | `/` | Focus global search (`"text"` in quotes searches file contents) |
 | `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff) |
-| `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`; docs M4) |
+| `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`). Docs (diff mode, D-391): the next / previous badged declaration or method; a closed instance list with changed ones opens and its first (`p`: last) changed instance gets focus; the "Removed in this change" summary is the last stop. "No more changes." at the ends ("No more changes (2 hidden by Exported only)." when the toggle hides some), "No changed declarations in this module." with none, the loading words while the changes load. Tab reaches the badges too |
 | `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
 | `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389) |
 | `f` | Find in file (source and diff views) |
-| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `2` and `4` act on the focused entry: the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. Until the declaration landings (M4/T10), `3` and the Changes item go to the top of `/changes`, and on `/changes` `1`, `2` and `4` say there is nothing (D-388) |
+| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `2` and `4` act on the focused entry: the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. Until the declaration landings (M4/T10), `3` and the Changes item go to the top of `/changes`, and on `/changes` `1`, `2` and `4` say there is nothing (D-388) |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
 | `b` | View on the other side (base/head), at the same place (§5.1, D-349). Diff mode only |
 | `r` | Reload (§5.2, D-354): the Reload button in the header. Browse mode and `--diff REV` |
@@ -1148,7 +1162,7 @@ Following a link from the source view (a link in the code, `g d`,
 References, `1`/`2`) first adds the cursor's line to the history, so
 Back comes to it (D-339).
 On the docs page, a declaration's References and Go to source links,
-`g r`, `2` and the header Docs/Source switch do the same with its
+a declaration's change badge (D-391), `g r`, `2` and the header Docs/Source switch do the same with its
 top-level declaration, if it has focus (D-340).
 The diff view does the same with `#<side>-L<line>` of its cursor: a
 link in the grid, `1`/`2` (D-342).

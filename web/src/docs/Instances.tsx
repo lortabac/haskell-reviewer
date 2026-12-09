@@ -3,6 +3,7 @@
 // so an instance anchor lands in its home's list.
 import { createMemo, For, type JSX, Show } from "solid-js";
 import type { Handle } from "../api/module";
+import { instancesText } from "../changes/words";
 import { ScopeContext, usePage } from "./context";
 import { Decl, type Shown } from "./Decl";
 
@@ -33,14 +34,20 @@ export function InstancesList(props: {
     }
     return out;
   });
+  // Badged ones (D-391): said in the summary, and a stop for n / p
+  // while closed.
+  const changed = () =>
+    decls().filter((d) => d.kind !== "splice" && page.changeOf(d.n)).length;
   return (
     <Show when={decls().length > 0}>
       <details
         class="decl-instances"
+        data-home={props.home}
+        data-changes={changed() > 0 ? changed() : undefined}
         open={open()}
         onToggle={(e) => state()[1](e.currentTarget.open)}
       >
-        <summary>Instances ({decls().length})</summary>
+        <summary>{instancesText(decls().length, changed())}</summary>
         <Show when={open()}>
           {/* eslint-disable-next-line solid/reactivity -- home never changes */}
           <ScopeContext.Provider value={`${props.home}/`}>

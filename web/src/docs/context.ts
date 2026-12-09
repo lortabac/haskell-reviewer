@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import type { DeclInfo, Handle } from "../api/module";
 import type { Highlight } from "../source/highlight";
+import type { Badge } from "./changeBadges";
 import type { PageIndex } from "./pageIndex";
 
 export interface PageCtx {
@@ -38,6 +39,11 @@ export interface PageCtx {
   wantSource: () => void;
   // The highlighting of the inline sources, when it is there.
   highlight: () => Highlight | undefined;
+  // Its change badge (D-391). Undefined outside diff mode or until the
+  // changes are in.
+  changeOf: (n: Handle) => Badge | undefined;
+  // The /changes link of a badge.
+  changeHref: (b: Badge) => string;
 }
 
 export const PageContext = createContext<PageCtx>();

@@ -1,5 +1,5 @@
 // Words of the Changes view (SPEC §4.6, D-388).
-import type { Area, EntryChange, UnitKind } from "../api/changes";
+import type { Area, ChangeEntry, EntryChange, UnitKind } from "../api/changes";
 
 export const changesTexts = {
   title: "Changes",
@@ -208,4 +208,61 @@ export function renamesSkippedText(
 
 export function moduleMovedText(from: string, to: string, n: number): string {
   return `Module ${from} is now ${to}, ${plural(n, "declaration", "declarations")}, unchanged.`;
+}
+
+// Docs badges (D-391): the class word, then flags.
+export const badgeTexts = {
+  added: "added",
+  removed: "removed",
+  signature: "signature changed",
+  body: "body changed",
+  docs: "docs changed",
+  formatting: "formatting only",
+  moved: "moved",
+  renamed: "renamed",
+  tip: "Open in Changes",
+  // After the badge's words, for screen readers.
+  where: " (open in Changes)",
+  removedTitle: "Removed in this change",
+  none: "No changed declarations in this module.",
+  failed: "Couldn't load the changes.",
+};
+
+// "signature changed, moved". Moved or renamed only: the flags alone.
+export function badgeLabel(e: ChangeEntry): string {
+  const out: string[] = [];
+  if (e.change !== "moved-or-renamed") out.push(badgeTexts[e.change]);
+  if (e.moved) out.push(badgeTexts.moved);
+  if (e.renamed) out.push(badgeTexts.renamed);
+  return out.join(", ");
+}
+
+// A removed one that went to another module.
+export function movedTo(module: string): string {
+  return `moved to ${module}`;
+}
+
+export function renamedTo(name: string): string {
+  return `renamed to ${name}`;
+}
+
+// n / p at the end, some badged ones hidden.
+export function noMoreHidden(n: number): string {
+  return `No more changes (${n} hidden by Exported only).`;
+}
+
+// "Instances (5, 2 changed)".
+export function instancesText(n: number, changed: number): string {
+  return changed === 0
+    ? `Instances (${n})`
+    : `Instances (${n}, ${changed} changed)`;
+}
+
+// A module moved whole (D-391).
+export function movedFromText(module: string): string {
+  return `Moved from ${module}, unchanged.`;
+}
+
+export function movedToText(module: string): string {
+  return `Moved to ${module}, unchanged.`;
 }

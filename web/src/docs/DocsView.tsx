@@ -27,7 +27,7 @@ import { useDiffLink } from "../diff/link";
 import { useAnswerGeneration } from "../events/generation";
 import { useGoneHome, useQuietReload } from "../events/ReloadApply";
 import { hrefFor, lineHref, withBase } from "../files/paths";
-import { usePageSide } from "../session";
+import { usePageSide, useSession } from "../session";
 import { pageLinkInfos } from "../source/links";
 import {
   currentItem,
@@ -39,9 +39,22 @@ import {
   useCopyLocation,
   useKeyActions,
   useFileSteps,
+  changesPath,
   useKeys,
   useViewLinks,
 } from "../keys/KeysProvider";
+import { useChanges } from "../changes/store";
+import {
+  badgeTexts,
+  changesTexts,
+  movedFromText,
+  movedToText,
+  noMoreHidden,
+  pendingText,
+} from "../changes/words";
+import { hiddenChanged, movedModule, pageChanges } from "./changeBadges";
+import { stepChange } from "./changeSteps";
+import { RemovedBlock } from "./RemovedBlock";
 import { copyText } from "../copy/clipboard";
 import { lastFocus } from "../copy/lastFocus";
 import { pushOrigin } from "../source/origin";
@@ -311,7 +324,7 @@ function anchorLabel(
 // aren't counted here, D-204). The status is mounted (and in the
 // accessibility tree) at all times; only its text changes (C4), so a
 // screen reader never misses it.
-function Toolbar(props: { hidden: number }): JSX.Element {
+function Toolbar(props: { hidden: number; note?: string }): JSX.Element {
   const prefs = usePrefs();
   const text = () =>
     prefs.exportedOnly() && props.hidden > 0
@@ -330,6 +343,9 @@ function Toolbar(props: { hidden: number }): JSX.Element {
       <span class="docs-toolbar-status" aria-live="polite">
         {text()}
       </span>
+      <Show when={props.note}>
+        {(n) => <span class="docs-toolbar-note">{n()}</span>}
+      </Show>
     </div>
   );
 }
@@ -341,6 +357,9 @@ function TextOnlyPage(props: {
   const source = useSourceHref(() => props.page);
   const line = () => reasonLine(props.parse.reason) ?? 1;
   const keys = useKeys();
+  const session = useSession();
+  // n / p: nothing to step through here.
+  const noChange = () => session.mode === "diff" && badgeTexts.none;
   useKeyActions({
     copy: () => {
       const path = props.page.path;
@@ -348,6 +367,8 @@ function TextOnlyPage(props: {
       void copyText(path, keys?.say);
       return true;
     },
+    nextChange: noChange,
+    prevChange: noChange,
   });
   useCopyLocation(() => props.page.path ?? { say: noSource });
   return (
@@ -440,12 +461,76 @@ function ModulePage(props: {
   });
   /* eslint-enable solid/reactivity */
   const b = createMemo(() => body(props.parsed, ix(), prefs.exportedOnly()));
+  // Change badges (D-391), diff mode only. Reading the state starts the
+  // shared fetch.
+  const changes = useChanges();
+  const modules = useModules();
+  const changed = createMemo(() => {
+    const st = changes.state();
+    const s = side();
+    if (st.kind !== "ready" || s === "tree") return undefined;
+    const byRef = modules.byRef();
+    return pageChanges(
+      st.value.entries,
+      s,
+      props.page.ref,
+      ix(),
+      (r) => byRef.get(r)?.name ?? r,
+    );
+  });
+  // The whole module moved: the other side's name.
+  const moved = createMemo(() => {
+    const st = changes.state();
+    const s = side();
+    if (st.kind !== "ready" || s === "tree") return undefined;
+    const r = movedModule(st.value.notices, s, props.page.ref);
+    if (r === undefined) return undefined;
+    const name = modules.otherByRef()?.get(r)?.name ?? r;
+    return s === "head" ? movedFromText(name) : movedToText(name);
+  });
+  const changesNote = (): string | undefined => {
+    const st = changes.state();
+    if (st.kind === "loading") return changesTexts.loading;
+    if (st.kind === "pending") return pendingText(st.ready, st.total);
+    if (st.kind === "failed") return badgeTexts.failed;
+    return undefined;
+  };
+  // n / p (D-391).
+  const changeStep = (dir: 1 | -1) => (): false | string | true => {
+    const st = changes.state();
+    switch (st.kind) {
+      case "browse":
+        return false;
+      case "loading":
+        return changesTexts.loading;
+      case "pending":
+        return pendingText(st.ready, st.total);
+      case "failed":
+        return badgeTexts.failed;
+      case "ready":
+        break;
+    }
+    const c = changed();
+    const r = rootEl();
+    if (c === undefined || r === undefined) return false;
+    if (c.byHandle.size === 0 && c.removed.length === 0) return badgeTexts.none;
+    const openList = (d: HTMLDetailsElement) => {
+      const home = Number(d.dataset.home);
+      if (!Number.isNaN(home)) instancesOpen(home)[1](true);
+      d.open = true;
+    };
+    if (stepChange(r, dir, openList)) return true;
+    const n = hiddenChanged(c.byHandle, ix(), prefs.exportedOnly());
+    return n > 0 ? noMoreHidden(n) : changesTexts.noMore;
+  };
   // Keys (D-298): the declaration with focus, else the first on screen.
   const rootEl = () => root;
   const keys = useKeys();
   const handleOf = (el: HTMLElement) =>
     ix().byHandle.get(Number(el.dataset.handle));
   useKeyActions({
+    nextChange: changeStep(1),
+    prevChange: changeStep(-1),
     copy: () => {
       const r = rootEl();
       const item = r === undefined ? undefined : currentItem(r);
@@ -568,6 +653,20 @@ function ModulePage(props: {
   // 2: the source at the declaration with focus, else the first on
   // screen.
   const diffLink = useDiffLink();
+  // 4: the diff at the line of the item with focus, else of the first
+  // declaration on screen (D-391). None: the file's diff.
+  const diffAt = () => {
+    const path = props.page.path;
+    const s = side();
+    if (path === null || s === "tree") return undefined;
+    const r = rootEl();
+    const item =
+      focus.get() ?? (r === undefined ? undefined : currentSection(r));
+    const d = item === undefined ? undefined : handleOf(item);
+    if (d === undefined) return undefined;
+    const href = diffLink(s, path, { side: s, line: declLine(d) });
+    return href === undefined ? undefined : { href, state: { codeJump: true } };
+  };
   useViewLinks({
     current: "docs",
     docs: () => docsHref(side(), props.typedRef),
@@ -581,6 +680,7 @@ function ModulePage(props: {
     },
     at: (to) => {
       const path = props.page.path;
+      if (to === "diff") return diffAt();
       if (to !== "source" || path === null) return undefined;
       const d = declHere();
       const line =
@@ -633,6 +733,8 @@ function ModulePage(props: {
     },
     wantSource: source.want,
     highlight: source.highlight,
+    changeOf: (n) => changed()?.byHandle.get(n),
+    changeHref: (c) => withBase(base(), changesPath + c.hash),
   };
   // The element of a declaration. In an instance list if it or a
   // parent is an instance with a home (opened first); else in the main
@@ -780,7 +882,9 @@ function ModulePage(props: {
     const url = new URL(a.href, window.location.href);
     if (url.origin !== window.location.origin) return;
     if (url.pathname !== window.location.pathname) {
-      if (a.matches("a.decl-goto, a.decl-refs, a.subdecl-refs")) {
+      if (
+        a.matches("a.decl-goto, a.decl-refs, a.subdecl-refs, a.decl-change")
+      ) {
         saveDecl(a, url.href);
       }
       return;
@@ -841,6 +945,13 @@ function ModulePage(props: {
             }}
           </Show>
           <Meta page={props.page} />
+          <Show when={moved()}>
+            {(m) => (
+              <p class="docs-meta docs-moved">
+                <a href={withBase(base(), changesPath)}>{m()}</a>
+              </p>
+            )}
+          </Show>
           <Show when={header().warning}>
             {(w) => <WarningNotice warning={w()} />}
           </Show>
@@ -860,12 +971,13 @@ function ModulePage(props: {
               <For each={ext().enabled}>{(e) => <li>{e}</li>}</For>
             </ul>
           </details>
-          <Toolbar hidden={hidden()} />
+          <Toolbar hidden={hidden()} note={changesNote()} />
           <PageBody
             parsed={props.parsed}
             body={b()}
             exportedOnly={prefs.exportedOnly()}
           />
+          <RemovedBlock items={changed()?.removed ?? []} />
         </PageContext.Provider>
       </LinksContext.Provider>
     </div>

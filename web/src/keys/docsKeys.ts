@@ -70,7 +70,7 @@ export function stepSection(
   return true;
 }
 
-const topOf = (el: Element) => el.getBoundingClientRect().top;
+export const topOf = (el: Element) => el.getBoundingClientRect().top;
 
-const marginOf = (el: Element) =>
+export const marginOf = (el: Element) =>
   Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0;

@@ -12,6 +12,7 @@ import type {
   Handle,
 } from "../api/module";
 import { CopyButton } from "../copy/CopyButton";
+import { ChangeBadge } from "./ChangeBadge";
 import { Signature } from "./Code";
 import { declCopyText, hasCopyText } from "./copyText";
 import { usePage, useAnchor } from "./context";
@@ -74,6 +75,10 @@ export function Decl(props: {
   const toggle = createSourceToggle(source, what);
   const sourceHint = useKeyHint("sourceView", () => "Go to source");
   const copyHint = useKeyHint("copy");
+  const changed = () => {
+    const h = n(props.decl);
+    return h !== undefined && page.changeOf(h) !== undefined;
+  };
   const derivedFor = () => {
     const f = head().derivedFor;
     return f === undefined || f.n === props.home ? undefined : f;
@@ -84,6 +89,7 @@ export function Decl(props: {
       class="decl"
       tabindex="-1"
       data-handle={n(props.decl)}
+      data-change={changed() ? "" : undefined}
       aria-labelledby={headId}
     >
       <Dynamic
@@ -97,6 +103,7 @@ export function Decl(props: {
           labels={labels(props.decl)}
           mark={mark(props.decl, page.marks)}
         />
+        <ChangeBadge n={n(props.decl)} />
       </Dynamic>
       <Show when={props.decl.kind === "splice"}>
         <p class="decl-note">Template Haskell splice.</p>

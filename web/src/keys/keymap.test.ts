@@ -54,6 +54,14 @@ describe("keymap", () => {
     expect(keymap.find((r) => r.id === "open")?.bindings).toEqual([]);
   });
 
+  it("n / p work in docs too, with badges as their control (D-391)", () => {
+    for (const id of ["nextChange", "prevChange"]) {
+      const r = keymap.find((x) => x.id === id);
+      expect(r?.where).toContain("docs (diff mode)");
+      expect(r?.control).toContain("change badges (docs)");
+    }
+  });
+
   it("Shift only on ? / 1 2 3 4", () => {
     const withShift = keymap
       .filter((r) => r.bindings.some((b) => b.includes("Shift")))
