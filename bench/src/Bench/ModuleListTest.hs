@@ -73,7 +73,8 @@ tests =
                 Generated,
                 NoSource "symlink"
               ]
-        lookup "pkg:test:spec:Main" [(m.ref, m.source) | m <- ms] @?= Just PreprocessedByFlags,
+        lookup "pkg:test:spec:Main" [(m.ref, m.source) | m <- ms]
+          @?= Just PreprocessedByFlags,
       testCase "queue order: only the parsed ones" $ do
         ms <- modulesFixture
         map (.ref) (queueOrder Tree ms)
@@ -166,8 +167,10 @@ tests =
       testCase "idle plan: n steps, in range, same for the same seed" $ do
         let plan = idlePlan 1 50 7
         length plan @?= 50
-        assertBool "module index in range" (all (\st -> st.index >= 0 && st.index < 7) plan)
-        assertBool "gap in 200..1000" (all (\st -> st.gapMs >= 200 && st.gapMs <= 1000) plan)
+        assertBool "module index in range" $
+          all (\st -> st.index >= 0 && st.index < 7) plan
+        assertBool "gap in 200..1000" $
+          all (\st -> st.gapMs >= 200 && st.gapMs <= 1000) plan
         idlePlan 1 50 7 @?= plan
         assertBool "another seed, another plan" (idlePlan 2 50 7 /= plan),
       testCase "on demand: asked during indexing counts, even if it ends after done" $ do
@@ -175,7 +178,8 @@ tests =
         onDemandStatus False OnDemandTimes {startUs = 500, doneUs = 500} @?= Counted,
       testCase "on demand: asked after indexing is left out" $ do
         onDemandStatus True OnDemandTimes {startUs = 100, doneUs = 500} @?= IndexedBefore
-        onDemandStatus False OnDemandTimes {startUs = 501, doneUs = 500} @?= IndexedBefore,
+        onDemandStatus False OnDemandTimes {startUs = 501, doneUs = 500}
+          @?= IndexedBefore,
       testCase "idle plan: no modules" $
         idlePlan 1 50 0 @?= []
     ]

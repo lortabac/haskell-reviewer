@@ -1,11 +1,14 @@
 -- | A start-up run (plan §2.1): from the spawn to "UI usable", one
 -- on-demand module page while indexing, the end of indexing, idle
 -- memory, stop. In diff mode (D-357) the UI's first page is on head,
--- and @api\/session@ is part of "UI usable".
+-- and @api\/session@ is part of "UI usable". Diff mode also waits for
+-- the Changes answer (D-395).
 module Bench.Startup
   ( -- * Types
     StartupRun (..),
     UiParts (..),
+    StartupChanges (..),
+    ChangesSpans (..),
     OnDemand (..),
     FileList (..),
     FileSource (..),
@@ -15,10 +18,12 @@ module Bench.Startup
   )
 where
 
+import Bench.Changes (ChangesKind (..), Pending, parseChangesKind)
+import Bench.ChangesRun (checkChangesKind)
 import Bench.Http (Gzip (..), HttpResponse (..))
 import Bench.IndexLog (DiffLog, IndexDone)
 import Bench.Machine (LoadAvg, getLoadAvg)
-import Bench.Mode (Mode (..), Side, modeSides)
+import Bench.Mode (Mode (..), Side, diffSide, modeSides)
 import Bench.ModuleList
   ( OnDemandStatus,
     OnDemandTimes (..),
@@ -29,13 +34,15 @@ import Bench.ModuleList
 import Bench.Queries (SearchAnswer (..), parseSearchAnswer, queries)
 import Bench.RtsStats (RtsStats)
 import Bench.Run
-  ( DoneAt (..),
+  ( ChangesAt (..),
+    DoneAt (..),
     Ended (..),
     ProcMemory (..),
     RunError,
     Session (..),
     SessionConfig,
     Timed (..),
+    awaitChanges,
     awaitDone,
     failWith,
     getApi,
@@ -48,7 +55,8 @@ import Bench.Run
   )
 import Bench.Shell (assetPaths)
 import Bench.Url
-  ( diffFilesPath,
+  ( changesPath,
+    diffFilesPath,
     filesPath,
     indexingPath,
     modulePath,
@@ -57,7 +65,15 @@ import Bench.Url
     sessionPath,
   )
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (Concurrently (..), mapConcurrently)
+import Control.Concurrent.Async
+  ( Async,
+    Concurrently (..),
+    mapConcurrently,
+    race,
+    wait,
+    withAsync,
+  )
+import Control.Concurrent.MVar (readMVar)
 import Control.Monad (unless, when)
 import Data.Aeson ((.:))
 import Data.Aeson qualified as Aeson
@@ -69,6 +85,7 @@ import Data.List.NonEmpty qualified as NE
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Server.CborJson (cborToJson, renderCborJsonError)
+import System.Timeout (timeout)
 
 -- * Types
 
@@ -109,7 +126,37 @@ data StartupRun = StartupRun
     rts :: RtsStats,
     files :: FileList,
     -- | The diff-mode log lines (D-358); all 'Nothing' in browse mode.
-    diffLog :: DiffLog
+    diffLog :: DiffLog,
+    -- | Diff mode only (D-395).
+    changes :: Maybe StartupChanges
+  }
+
+-- | When the Changes answer was there (D-395). The run waits for the
+-- product's @changes:@ line, then asks @api\/changes@: a lower bound,
+-- as the client asks again at most once a second (D-286).
+data StartupChanges = StartupChanges
+  { -- | @api\/changes@ sent with the UI's first requests: 'Nothing' if
+    -- it was ready already, else how far the changed modules were.
+    atUi :: Maybe Pending,
+    -- | When the line came, since start.
+    lineUs :: Integer,
+    -- | The end of the fetch after it, since start.
+    readyUs :: Integer,
+    -- | The fetch, from request to the last byte.
+    requestUs :: Integer,
+    wireBytes :: Int,
+    spans :: ChangesSpans
+  }
+
+-- | The changes job's trace spans (D-386).
+data ChangesSpans = ChangesSpans
+  { waited :: Maybe Integer,
+    total :: Maybe Integer,
+    lines :: Maybe Integer,
+    match :: Maybe Integer,
+    renames :: Maybe Integer,
+    other :: Maybe Integer,
+    encode :: Maybe Integer
   }
 
 -- | When each part of "UI usable" was there. The assets go out right
@@ -127,7 +174,10 @@ data UiParts = UiParts
     -- but not part of "UI usable".
     diffFilesUs :: Maybe Integer,
     -- | Its own request time, from request to the last byte.
-    diffFilesRequestUs :: Maybe Integer
+    diffFilesRequestUs :: Maybe Integer,
+    -- | The side of the module page; 'Nothing' in browse mode or with
+    -- no page. In diff mode UI usable is over head's runs (D-395).
+    moduleSide :: Maybe Side
   }
 
 -- | The module page asked for while indexing.
@@ -172,7 +222,9 @@ data ApiAnswers = ApiAnswers
     -- | Diff mode only.
     session :: Maybe Timed,
     -- | Diff mode only.
-    diffFiles :: Maybe Timed
+    diffFiles :: Maybe Timed,
+    -- | Diff mode only: as the client's docs page asks (D-395).
+    changes :: Maybe Timed
   }
 
 steps :: Mode -> Maybe Sample -> Session -> IO (Ended -> RtsStats -> StartupRun)
@@ -210,6 +262,7 @@ steps mode sample s = do
   fileList <- checkFilesBody api.files.response.body
   mapM_ (\t -> ok "session" t >> decodeJson "session" t) api.session
   mapM_ (\t -> ok "diff-files" t >> decodeJson "diff-files" t) api.diffFiles
+  mapM_ (ok "changes") api.changes
 
   let uiSet =
         [shell, api.prefs, api.modules, api.search]
@@ -226,71 +279,125 @@ steps mode sample s = do
             searchUs = api.search.endUs,
             moduleUs = (.endUs) <$> api.modulePage,
             diffFilesUs = (.endUs) <$> api.diffFiles,
-            diffFilesRequestUs = (.us) <$> api.diffFiles
+            diffFilesRequestUs = (.us) <$> api.diffFiles,
+            moduleSide = do
+              m <- sample
+              _ <- api.modulePage
+              diffSide m.side
           }
 
-  doneAt <- awaitDone s
-  let onDemand = do
-        m <- sample
-        t <- api.modulePage
-        let status =
-              onDemandStatus
-                api.progress.finished
-                OnDemandTimes {startUs = t.endUs - t.us, doneUs = doneAt.atUs}
-        Just
-          OnDemand
-            { sample = m,
-              us = t.us,
-              status = status,
-              doneBefore = api.progress.doneCount,
-              total = api.progress.total
-            }
-  -- Pairing: diff mode only (D-358). The span has the exact time; the
-  -- log line has whole ms.
-  let pairingName = case mode of
-        Browse -> []
-        _ -> ["pairing"]
-  spans <- traceSpans s (["startup", "files", "indexing"] <> pairingName)
-  (startupSpan, filesSpan, indexingSpan, pairingSpan) <- case spans of
-    [a, b, c] -> pure (a, b, c, Nothing)
-    [a, b, c, d] -> pure (a, b, c, d)
-    _ -> failWith "trace spans: wrong count"
-  -- Idle memory: indexing is over, the server waits.
-  threadDelay 1_000_000
-  mem <- procMemory s
-  load <- getLoadAvg
-  -- Late: the pairing line can come after the done line.
-  diffLog <- readDiffLog s
+  -- Diff mode: the Changes answer, fetched once the line comes. The
+  -- fetch can fall in the idle window below; the sample is still 1 s
+  -- after done. The 120 s limit counts from done, as in the other runs:
+  -- wait for the line or done, whichever comes first.
+  let fetchChanges = do
+        _ <- race (readMVar s.changes) (awaitDone s)
+        c <- awaitChanges s
+        t <- getApi s Gzip changesPath
+        pure (c, t)
+      later = case mode of
+        Browse -> Nothing
+        _ -> Just fetchChanges
+  withMaybeAsync later $ \fetch -> do
+    doneAt <- awaitDone s
+    let onDemand = do
+          m <- sample
+          t <- api.modulePage
+          let status =
+                onDemandStatus
+                  api.progress.finished
+                  OnDemandTimes {startUs = t.endUs - t.us, doneUs = doneAt.atUs}
+          Just
+            OnDemand
+              { sample = m,
+                us = t.us,
+                status = status,
+                doneBefore = api.progress.doneCount,
+                total = api.progress.total
+              }
+    -- Pairing: diff mode only (D-358). The span has the exact time; the
+    -- log line has whole ms.
+    let pairingName = case mode of
+          Browse -> []
+          _ -> ["pairing"]
+    spans <- traceSpans s (["startup", "files", "indexing"] <> pairingName)
+    (startupSpan, filesSpan, indexingSpan, pairingSpan) <- case spans of
+      [a, b, c] -> pure (a, b, c, Nothing)
+      [a, b, c, d] -> pure (a, b, c, d)
+      _ -> failWith "trace spans: wrong count"
+    -- Idle memory: indexing is over, the server waits.
+    threadDelay 1_000_000
+    mem <- procMemory s
+    load <- getLoadAvg
+    -- Late: the pairing line can come after the done line.
+    diffLog <- readDiffLog s
+    changes <- traverse (changesOf api.changes) fetch
 
-  pure $ \ended rts ->
-    StartupRun
-      { urlUs = s.urlUs,
-        serveUs = shell.endUs,
-        filesUs = api.files.endUs,
-        uiUsableUs = maximum (map (.endUs) uiSet),
-        parts = parts,
-        uiWireBytes = sum (map (.response.wireBytes) uiSet),
-        searchPartial = answer.partial,
-        onDemand = onDemand,
-        doneUs = doneAt.atUs,
-        done = doneAt.line,
-        startupSpanUs = startupSpan,
-        filesSpanUs = filesSpan,
-        indexingSpanUs = indexingSpan,
-        pairingSpanUs = pairingSpan,
-        idleRssBytes = mem.rssBytes,
-        hwmBytes = mem.hwmBytes,
-        loadAvg = load,
-        stopUs = ended.stopUs,
-        rts = rts,
-        files = fileList,
-        diffLog = diffLog
-      }
+    pure $ \ended rts ->
+      StartupRun
+        { urlUs = s.urlUs,
+          serveUs = shell.endUs,
+          filesUs = api.files.endUs,
+          uiUsableUs = maximum (map (.endUs) uiSet),
+          parts = parts,
+          uiWireBytes = sum (map (.response.wireBytes) uiSet),
+          searchPartial = answer.partial,
+          onDemand = onDemand,
+          doneUs = doneAt.atUs,
+          done = doneAt.line,
+          startupSpanUs = startupSpan,
+          filesSpanUs = filesSpan,
+          indexingSpanUs = indexingSpan,
+          pairingSpanUs = pairingSpan,
+          idleRssBytes = mem.rssBytes,
+          hwmBytes = mem.hwmBytes,
+          loadAvg = load,
+          stopUs = ended.stopUs,
+          rts = rts,
+          files = fileList,
+          diffLog = diffLog,
+          changes = changes
+        }
   where
+    -- The fetch, its spans, and what the UI's ask got. Only the kinds:
+    -- the body is big.
+    changesOf atUiT fetch = do
+      (c, t) <- wait fetch
+      checkChangesKind t
+      atUi <- case atUiT of
+        Nothing -> pure Nothing
+        Just u -> case parseChangesKind u.response.body of
+          Left e -> failWith ("changes: " <> e)
+          Right (KindPending p) -> pure (Just p)
+          Right KindReady -> pure Nothing
+      sp <-
+        traceSpans s changesSpanNames >>= \case
+          [a, b, c', d, e, f, g] ->
+            pure
+              ChangesSpans
+                { waited = a,
+                  total = b,
+                  lines = c',
+                  match = d,
+                  renames = e,
+                  other = f,
+                  encode = g
+                }
+          _ -> failWith "changes spans: wrong count"
+      pure
+        StartupChanges
+          { atUi = atUi,
+            lineUs = c.atUs,
+            readyUs = t.endUs,
+            requestUs = t.us,
+            wireBytes = t.response.wireBytes,
+            spans = sp
+          }
     checkModulePage m t = do
       ok (Text.unpack m.ref) t
       case cborToJson (LBS.fromStrict t.response.body) of
-        Left e -> failWith (Text.unpack m.ref <> ": " <> Text.unpack (renderCborJsonError e))
+        Left e ->
+          failWith (Text.unpack m.ref <> ": " <> Text.unpack (renderCborJsonError e))
         Right _ -> pure ()
 
 -- | The indexing look, then the API requests in parallel. @api\/prefs@
@@ -310,12 +417,35 @@ apiRequests mode sample s = do
       <*> Concurrently (getApi s Gzip (filesPath first))
       <*> Concurrently (diffOnly (getApi s Gzip sessionPath))
       <*> Concurrently (diffOnly (getApi s Gzip diffFilesPath))
+      <*> Concurrently (diffOnly changesAtUi)
   where
     sides = modeSides mode
     first = NE.head sides
     diffOnly act = case mode of
       Browse -> pure Nothing
       _ -> Just <$> act
+    -- The server holds it once the changed modules are indexed, until
+    -- the answer is there: bounded, so a stuck job breaks the run.
+    changesAtUi =
+      timeout 120_000_000 (getApi s Gzip changesPath)
+        >>= maybe (failWith "changes: no answer within 120 s") pure
+
+-- | The changes job's spans (D-386), in 'ChangesSpans' order.
+changesSpanNames :: [Text]
+changesSpanNames =
+  [ "changes-wait",
+    "changes",
+    "changes-lines",
+    "changes-match",
+    "changes-renames",
+    "changes-other",
+    "changes-encode"
+  ]
+
+-- | 'withAsync' if there is something to run.
+withMaybeAsync :: Maybe (IO a) -> (Maybe (Async a) -> IO b) -> IO b
+withMaybeAsync Nothing k = k Nothing
+withMaybeAsync (Just act) k = withAsync act (k . Just)
 
 -- | Fail the run unless it's a 200.
 ok :: String -> Timed -> IO ()

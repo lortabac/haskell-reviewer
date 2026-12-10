@@ -78,6 +78,8 @@ data ModeRuns = ModeRuns
     census :: Bool,
     -- | Worktree: one steady run, as its steady work is range's.
     maxSteadyRuns :: Maybe Int,
+    -- | Changes runs (D-395): none in browse mode, one in worktree.
+    maxChangesRuns :: Maybe Int,
     -- | Search and refs while indexing.
     duringRuns :: Bool,
     -- | Needs the base commit in the checkout.
@@ -94,6 +96,7 @@ modeRuns = \case
     ModeRuns
       { census = True,
         maxSteadyRuns = Nothing,
+        maxChangesRuns = Just 0,
         duringRuns = True,
         needsBase = False,
         needsClean = False
@@ -102,6 +105,7 @@ modeRuns = \case
     ModeRuns
       { census = False,
         maxSteadyRuns = Nothing,
+        maxChangesRuns = Nothing,
         duringRuns = True,
         needsBase = True,
         needsClean = False
@@ -110,6 +114,7 @@ modeRuns = \case
     ModeRuns
       { census = False,
         maxSteadyRuns = Just 1,
+        maxChangesRuns = Just 1,
         duringRuns = False,
         needsBase = True,
         needsClean = True

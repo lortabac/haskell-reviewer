@@ -1,11 +1,13 @@
 -- | The SPEC §10.1 targets (and D-208's search, D-303's refs, D-308's
--- text search and D-358's diff targets), and whether a run met them.
+-- text search and D-358's diff targets), the §10.2 memory budget
+-- (D-395), and whether a run met them.
 -- Missing one never fails the bench (§10.3): the table says MISS and
 -- the human decides.
 module Bench.Targets
   ( -- * Types
     Stat (..),
     Bound (..),
+    Unit (..),
     Target (..),
     Verdict (..),
 
@@ -23,20 +25,22 @@ module Bench.Targets
     textSearchAfterMedian,
     textSearchAfterP95,
     diffAfterP95,
-    memoryBudgetBytes,
+    memoryBudget,
 
     -- * Verdicts
     verdict,
     verdictOf,
     sideVerdicts,
+    uiUsableBySide,
     renderVerdict,
     statText,
   )
 where
 
-import Bench.Mode (Side)
+import Bench.Mode (Side, diffSide)
 import Bench.Projects (Role (..))
 import Bench.Stats (Latency (..), Summary (..), latency, summarize)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NE
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -45,11 +49,15 @@ import Text.Printf (printf)
 -- * Types
 
 -- | Which number of the samples is checked.
-data Stat = Median | P95
+data Stat = Median | P95 | Max
   deriving (Eq, Show)
 
 -- | "< limit" (SPEC §10.1) or "≤ limit" (D-208).
 data Bound = Below | AtMost
+  deriving (Eq, Show)
+
+-- | What a target's numbers are.
+data Unit = Micros | Bytes
   deriving (Eq, Show)
 
 -- | A §10.1 (or D-208) target: which statistic, under what limit.
@@ -60,7 +68,8 @@ data Target = Target
     label :: Text,
     stat :: Stat,
     bound :: Bound,
-    limitUs :: Integer
+    unit :: Unit,
+    limit :: Integer
   }
   deriving (Eq, Show)
 
@@ -70,10 +79,11 @@ data Verdict = Verdict
     -- | Which side the samples are from, in diff mode. 'Nothing' in
     -- browse mode, and for the start-up targets.
     side :: Maybe Side,
-    valueUs :: Double,
+    -- | In the target's unit.
+    value :: Double,
     -- | The worst sample, shown next to the value. 'Nothing' if the
     -- value is already the max.
-    maxUs :: Maybe Double,
+    worst :: Maybe Double,
     met :: Bool
   }
   deriving (Eq, Show)
@@ -88,7 +98,8 @@ urlAndAccepting =
       label = "§10.1 URL + accepting < 300 ms",
       stat = Median,
       bound = Below,
-      limitUs = 300_000
+      unit = Micros,
+      limit = 300_000
     }
 
 -- | 10 s for the large project, else 1 s. The small project is under
@@ -100,7 +111,8 @@ uiUsable role =
       label = "§10.1 UI usable < " <> (if large then "10 s" else "1 s"),
       stat = Median,
       bound = Below,
-      limitUs = if large then 10_000_000 else 1_000_000
+      unit = Micros,
+      limit = if large then 10_000_000 else 1_000_000
     }
   where
     large = role == Large
@@ -113,7 +125,8 @@ onDemandModule =
       label = "§10.1 on-demand module < 300 ms",
       stat = P95,
       bound = Below,
-      limitUs = 300_000
+      unit = Micros,
+      limit = 300_000
     }
 
 -- | Every module once, back to back, after indexing.
@@ -124,7 +137,8 @@ navigation =
       label = "§10.1 navigation < 100 ms (back to back)",
       stat = P95,
       bound = Below,
-      limitUs = 100_000
+      unit = Micros,
+      limit = 100_000
     }
 
 -- | Pages with 0.2–1 s gaps, so idle and major GCs can get in the way.
@@ -135,7 +149,8 @@ navigationIdle =
       label = "§10.1 navigation < 100 ms (idle gaps)",
       stat = P95,
       bound = Below,
-      limitUs = 100_000
+      unit = Micros,
+      limit = 100_000
     }
 
 -- | Every source page once, back to back, after indexing. Apart from
@@ -147,7 +162,8 @@ navigationSource =
       label = "§10.1 navigation < 100 ms (source, back to back)",
       stat = P95,
       bound = Below,
-      limitUs = 100_000
+      unit = Micros,
+      limit = 100_000
     }
 
 -- | Source pages with the same gaps as 'navigationIdle'.
@@ -158,7 +174,8 @@ navigationSourceIdle =
       label = "§10.1 navigation < 100 ms (source, idle gaps)",
       stat = P95,
       bound = Below,
-      limitUs = 100_000
+      unit = Micros,
+      limit = 100_000
     }
 
 -- | Search after indexing, median.
@@ -169,7 +186,8 @@ searchAfterMedian =
       label = "D-208 search after indexing ≤ 30 ms",
       stat = Median,
       bound = AtMost,
-      limitUs = 30_000
+      unit = Micros,
+      limit = 30_000
     }
 
 -- | Search after indexing, p95.
@@ -180,7 +198,8 @@ searchAfterP95 =
       label = "D-208 search after indexing ≤ 100 ms",
       stat = P95,
       bound = AtMost,
-      limitUs = 100_000
+      unit = Micros,
+      limit = 100_000
     }
 
 -- | Find references after indexing, pooled over the project's queries.
@@ -191,7 +210,8 @@ refsAfterP95 =
       label = "D-303 find references after indexing < 300 ms",
       stat = P95,
       bound = Below,
-      limitUs = 300_000
+      unit = Micros,
+      limit = 300_000
     }
 
 -- | Text search after indexing, the store loaded, limit 8 (the box),
@@ -203,7 +223,8 @@ textSearchAfterMedian =
       label = "D-308 text search after load ≤ 50 ms",
       stat = Median,
       bound = AtMost,
-      limitUs = 50_000
+      unit = Micros,
+      limit = 50_000
     }
 
 -- | The same, p95.
@@ -214,7 +235,8 @@ textSearchAfterP95 =
       label = "D-308 text search after load ≤ 150 ms",
       stat = P95,
       bound = AtMost,
-      limitUs = 150_000
+      unit = Micros,
+      limit = 150_000
     }
 
 -- | A changed file's diff after indexing (D-358): opening it is
@@ -227,41 +249,65 @@ diffAfterP95 =
       label = "§10.1 diff after indexing < 100 ms",
       stat = P95,
       bound = Below,
-      limitUs = 100_000
+      unit = Micros,
+      limit = 100_000
     }
 
--- | SPEC §10.2's budget (D-361), for the large project only.
-memoryBudgetBytes :: Role -> Maybe Integer
-memoryBudgetBytes Large = Just (2 * 1024 * 1024 * 1024)
-memoryBudgetBytes _ = Nothing
+-- | SPEC §10.2's budget (D-361, D-395), for the large project only: the
+-- max of max_mem_in_use over the runs.
+memoryBudget :: Role -> Maybe Target
+memoryBudget Large =
+  Just
+    Target
+      { key = "memory_budget",
+        label = "§10.2 memory budget < 2 GiB (max_mem_in_use)",
+        stat = Max,
+        bound = Below,
+        unit = Bytes,
+        limit = 2 * 1024 * 1024 * 1024
+      }
+memoryBudget _ = Nothing
 
 -- * Verdicts
 
 -- | Check a value (and the worst sample, shown next to it).
 verdict :: Target -> Double -> Maybe Double -> Verdict
 verdict t value worst =
-  Verdict {target = t, side = Nothing, valueUs = value, maxUs = worst, met = ok}
+  Verdict {target = t, side = Nothing, value = value, worst = worst, met = ok}
   where
-    limit = fromInteger t.limitUs
+    limit = fromInteger t.limit
     ok = case t.bound of
       Below -> value < limit
       AtMost -> value <= limit
 
--- | The target's statistic over the samples (microseconds), with the
--- max. 'Nothing' without samples.
+-- | The target's statistic over the samples (in its unit), with the
+-- max ('Nothing' when the statistic is the max). 'Nothing' without
+-- samples.
 verdictOf :: Target -> [Integer] -> Maybe Verdict
 verdictOf t xs = do
   ne <- NE.nonEmpty (map fromInteger xs)
-  let value = case t.stat of
-        Median -> (summarize ne).median
-        P95 -> (latency ne).p95
-  Just (verdict t value (Just (maximum ne)))
+  Just $ case t.stat of
+    Median -> verdict t (summarize ne).median (Just (maximum ne))
+    P95 -> verdict t (latency ne).p95 (Just (maximum ne))
+    Max -> verdict t (maximum ne) Nothing
 
 -- | One verdict per side, so a slow side can't hide behind the other
 -- one (D-357). Sides without samples get none.
 sideVerdicts :: Target -> [(Maybe Side, [Integer])] -> [Verdict]
 sideVerdicts t perSide =
   [v {side = s} | (s, xs) <- perSide, Just v <- [verdictOf t xs]]
+
+-- | UI usable in diff mode is over the runs whose first page is on the
+-- first side (head), D-395: the samples of each side, head first. A
+-- run with no page counts as the first side. Browse mode: one group,
+-- side 'Nothing'.
+uiUsableBySide :: NonEmpty Side -> [(Maybe Side, a)] -> [(Maybe Side, [a])]
+uiUsableBySide sides runs =
+  [ (diffSide s, [x | (rs, x) <- runs, maybe (s == first) (== s) rs])
+  | s <- NE.toList sides
+  ]
+  where
+    first = NE.head sides
 
 -- | One line of the table, e.g.
 --
@@ -276,15 +322,19 @@ renderVerdict project v =
     <> ": "
     <> (if v.met then "ok" else "MISS")
     <> " ("
-    <> ms v.valueUs
-    <> " ms"
-    <> maybe "" (\m -> "; max " <> ms m) v.maxUs
+    <> num v.value
+    <> unitText
+    <> maybe "" (\m -> "; max " <> num m) v.worst
     <> ")"
     <> (if v.met then "" else " → §10.3: record, decide, log")
   where
-    ms us = Text.pack (printf "%.1f" (us / 1000))
+    (scale, unitText) = case v.target.unit of
+      Micros -> (1000, " ms")
+      Bytes -> (1024 * 1024, " MiB")
+    num x = Text.pack (printf "%.1f" (x / scale :: Double))
 
 -- | The name in the table and the JSON.
 statText :: Stat -> Text
 statText Median = "median"
 statText P95 = "p95"
+statText Max = "max"

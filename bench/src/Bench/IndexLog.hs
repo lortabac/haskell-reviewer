@@ -1,5 +1,5 @@
--- | Reads the product's verbose "indexing: done" log line (D-164), and
--- the diff-mode lines (D-358).
+-- | Reads the product's verbose "indexing: done" log line (D-164), the
+-- diff-mode lines (D-358) and the changes line (D-386, D-395).
 module Bench.IndexLog
   ( -- * Types
     IndexDone (..),
@@ -7,12 +7,15 @@ module Bench.IndexLog
     PairingLine (..),
     WorkTreeLine (..),
     DiffLog (..),
+    ChangesLine (..),
 
     -- * Parsing
     parseDoneLine,
     parseChangedLine,
     parsePairingLine,
     parseWorkTreeLine,
+    parseChangesLine,
+    parseChangesCrash,
     noDiffLog,
     addDiffLine,
   )
@@ -132,6 +135,35 @@ parseWorkTreeLine l = do
   if r5 == " read from disk"
     then Just WorkTreeLine {entries = n, hashed = h, fromDisk = d}
     else Nothing
+
+-- | > changes: 812 entries, 3 notices, 40 other in 833 ms (lines 410, ...
+--
+-- Logged once the answer is there. The times are whole ms: not kept,
+-- the trace spans have them.
+data ChangesLine = ChangesLine
+  { entries :: Int,
+    notices :: Int,
+    others :: Int
+  }
+  deriving (Eq, Show)
+
+-- | 'Nothing' for any other line. A digit must follow @changes: @, so
+-- the crash line ('parseChangesCrash') is not this one.
+parseChangesLine :: String -> Maybe ChangesLine
+parseChangesLine l = do
+  r0 <- after "changes: " l
+  (e, r1) <- number r0
+  r2 <- stripPrefix " entries, " r1
+  (n, r3) <- number r2
+  r4 <- stripPrefix " notices, " r3
+  (o, r5) <- number r4
+  _ <- stripPrefix " other in " r5
+  Just ChangesLine {entries = e, notices = n, others = o}
+
+-- | The message of @cannot compute changes: \<msg\>@; 'Nothing' for any
+-- other line.
+parseChangesCrash :: String -> Maybe String
+parseChangesCrash = after "cannot compute changes: "
 
 -- | The diff-mode lines of one run: the first of each kind. Strict, so
 -- adding a line doesn't keep every line seen in a thunk.

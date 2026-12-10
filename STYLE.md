@@ -131,14 +131,13 @@ Avoid type families.
 
 ## Formatting
 
-`ormolu` is the formatter, with default settings. Run it before committing:
-
-```
-ormolu -i $(git ls-files --cached --others --exclude-standard '*.hs' ':!fixtures/')
-```
+`ormolu` is the formatter, with default settings. Run `make fmt` before
+committing (`make fmt-check` only checks; CI runs it).
 
 `fixtures/` is left out: its `.hs` files are test input and must stay as
-they are.
+they are. So is `spikes/parser-count/`: its probes are broken on purpose.
+`bench/` has no `.cabal` above it, so the Makefile passes ormolu the
+package's language and extensions.
 
 Keep lines to about 90 characters or less. `ormolu` doesn't enforce a limit,
 so this is on the author: break long expressions, signatures and comments

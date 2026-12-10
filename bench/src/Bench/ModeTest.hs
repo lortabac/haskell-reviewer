@@ -48,9 +48,10 @@ tests =
         modeSides Browse @?= Tree :| []
         modeSides Range @?= Head :| [Base]
         modeSides WorkTree @?= Head :| [Base],
-      testCase "what each mode runs (D-357)" $ do
+      testCase "what each mode runs (D-357, D-395)" $ do
         map ((.census) . modeRuns) allModes @?= [True, False, False]
         map ((.maxSteadyRuns) . modeRuns) allModes @?= [Nothing, Nothing, Just 1]
+        map ((.maxChangesRuns) . modeRuns) allModes @?= [Just 0, Nothing, Just 1]
         map ((.duringRuns) . modeRuns) allModes @?= [True, True, False]
         map ((.needsBase) . modeRuns) allModes @?= [False, True, True]
         map ((.needsClean) . modeRuns) allModes @?= [False, False, True],

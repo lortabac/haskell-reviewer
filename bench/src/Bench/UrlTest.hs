@@ -3,7 +3,10 @@ module Bench.UrlTest (tests) where
 import Bench.Mode (Side (..))
 import Bench.Queries (RefsQuery (..))
 import Bench.Url
-  ( diffFilesPath,
+  ( affectedPath,
+    changesDeclPath,
+    changesPath,
+    diffFilesPath,
     diffPath,
     encodePath,
     encodeQueryValue,
@@ -63,5 +66,12 @@ tests =
         diffFilesPath @?= "api/diff-files",
       testCase "a diff path keeps its slashes; space and Unicode encoded" $ do
         diffPath "src/A.hs" @?= "api/diff/src/A.hs"
-        diffPath "a b/Ü.hs" @?= "api/diff/a%20b/%C3%9C.hs"
+        diffPath "a b/Ü.hs" @?= "api/diff/a%20b/%C3%9C.hs",
+      testCase "changes paths" $ do
+        changesPath @?= "api/changes"
+        affectedPath @?= "api/changes/affected"
+        changesDeclPath Head "p:lib:A" "val:<$>" 12
+          @?= "api/changes/decl?side=head&module=p%3Alib%3AA&decl=val%3A%3C%24%3E&line=12"
+        changesDeclPath Base "a b" "inst:Show:Ü" 1
+          @?= "api/changes/decl?side=base&module=a%20b&decl=inst%3AShow%3A%C3%9C&line=1"
     ]

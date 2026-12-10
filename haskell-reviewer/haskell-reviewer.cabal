@@ -261,6 +261,8 @@ test-suite haskell-reviewer-test
   main-is:            Main.hs
   other-modules:
     ApiSupport
+    Bench.Changes
+    Bench.ChangesTest
     Bench.DiffAnswer
     Bench.DiffAnswerTest
     Bench.DiffFiles
@@ -472,6 +474,8 @@ benchmark haskell-reviewer-bench
   hs-source-dirs: ../bench/app ../bench/src
   main-is:        Main.hs
   other-modules:
+    Bench.Changes
+    Bench.ChangesRun
     Bench.DiffAnswer
     Bench.DiffFiles
     Bench.Fallbacks
@@ -487,6 +491,8 @@ benchmark haskell-reviewer-bench
     Bench.Refs
     Bench.RefsDuring
     Bench.Report
+    Bench.Report.Changes
+    Bench.Report.Format
     Bench.Report.Json
     Bench.RtsStats
     Bench.Run

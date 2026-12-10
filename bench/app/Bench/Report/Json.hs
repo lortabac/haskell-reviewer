@@ -1,11 +1,25 @@
--- | The bench's JSON report, schema 5 (D-357, D-358; schema 4 was
--- D-308). One entry per project and mode; a browse entry has every
--- schema-4 key with the same meaning, plus the new ones.
+-- | The bench's JSON report, schema 6 (D-395; schema 5 was D-357,
+-- D-358). One entry per project and mode. Schema-5 keys keep their
+-- meaning, except @memory.budget_met@ (the changes runs count too) and
+-- the @ui_usable@ target (head's runs, side head, in diff mode). The new
+-- keys are null or empty in browse mode.
 module Bench.Report.Json
   ( encodeReportJson,
   )
 where
 
+import Bench.Changes
+  ( AffectedReady (..),
+    ChangesPick (..),
+    ChangesReady (..),
+    DeclCandidate (..),
+    Pending (..),
+    RenamesSkipped (..),
+    inferredCount,
+    movedCount,
+    renamedCount,
+  )
+import Bench.ChangesRun (AffectedCold (..), ChangesRun (..), DeclTime (..))
 import Bench.DiffAnswer (DiffKind (..))
 import Bench.DiffFiles
   ( Candidate (..),
@@ -56,16 +70,17 @@ import Bench.Report
     SlowPage (..),
     TextSummary (..),
     ToolInfo (..),
+    budgetPeaks,
     diffAfter,
     diffByFile,
     diffFilesAfter,
     firstTimes,
     gcSummary,
     hwms,
-    latencyUs,
-    maxOf,
+    idleSlowPages,
     navPatternText,
     onDemandTimes,
+    peakChanges,
     peakStartup,
     peakSteady,
     projectSideTimes,
@@ -77,24 +92,43 @@ import Bench.Report
     runPhases,
     searchAfterTimes,
     slowPages,
-    summaryUs,
     textAfter,
     textByQuery,
     textFirsts,
     textPagesOf,
+    uiUsableGroups,
   )
+import Bench.Report.Changes
+  ( DeclSummary (..),
+    affectedCachedAfter,
+    changesAfter,
+    changesRunGc,
+    changesRunPhases,
+    declAfter,
+    declByEntry,
+  )
+import Bench.Report.Format (latencyUs, maxOf, summaryUs)
 import Bench.RtsStats (RtsStats (..))
 import Bench.SearchDuring (QueryTime (..), SearchDuringRun (..))
 import Bench.Startup
-  ( FileList (..),
+  ( ChangesSpans (..),
+    FileList (..),
     FileSource (..),
     OnDemand (..),
+    StartupChanges (..),
     StartupRun (..),
     UiParts (..),
   )
 import Bench.Stats (Latency (..), Summary (..))
 import Bench.Steady (DiffTime (..), PageTime (..), SteadyRun (..), TextTime (..))
-import Bench.Targets (Target (..), Verdict (..), memoryBudgetBytes, statText)
+import Bench.Targets
+  ( Target (..),
+    Unit (..),
+    Verdict (..),
+    memoryBudget,
+    statText,
+    verdictOf,
+  )
 import Data.Aeson ((.=))
 import Data.Aeson.Encoding qualified as Aeson.Encoding
 import Data.Aeson.Key qualified as Aeson.Key
@@ -120,7 +154,7 @@ nullable = maybe Aeson.Encoding.null_
 reportEncoding :: Report -> Encoding
 reportEncoding report =
   Aeson.Encoding.pairs $
-    ("schema" .= (5 :: Int))
+    ("schema" .= (6 :: Int))
       <> ("started" .= iso8601Show report.started)
       <> ("label" .= report.label)
       <> Aeson.Encoding.pair "settings" (settingsEncoding report.settings)
@@ -141,6 +175,7 @@ settingsEncoding s =
       <> ("steady_runs" .= s.steadyRuns)
       <> ("search_runs" .= s.searchRuns)
       <> ("refs_runs" .= s.refsRuns)
+      <> ("changes_runs" .= s.changesRuns)
       <> ("nav_idle" .= s.navIdle)
       <> ("rts_opts" .= s.rtsOpts)
       <> ("census_only" .= s.censusOnly)
@@ -198,15 +233,29 @@ projectEncoding pr =
         "startup_runs"
         (Aeson.Encoding.list startupEncoding pr.startup)
       <> Aeson.Encoding.pair "summary" (startupSummaryEncoding pr.startup)
+      <> Aeson.Encoding.pair
+        "ui_usable_by_side"
+        (Aeson.Encoding.list uiSideEncoding (uiUsableGroups pr))
       <> Aeson.Encoding.pair "on_demand" (maybeLatency (latencyUs (onDemandTimes pr)))
       <> Aeson.Encoding.pair "steady" (steadyEncoding pr)
       <> Aeson.Encoding.pair "diff_files" (nullable (diffFilesEncoding pr) pr.diffPick)
       <> Aeson.Encoding.pair "diff_pages" (nullable (diffPagesEncoding pr) pr.diffPick)
+      <> Aeson.Encoding.pair "changes" (nullable (changesEncoding pr) pr.changesPick)
+      <> Aeson.Encoding.pair
+        "changes_pages"
+        (nullable (changesPagesEncoding pr) pr.changesPick)
+      <> Aeson.Encoding.pair
+        "affected"
+        (nullable affectedEncoding (NE.nonEmpty pr.changesRuns))
+      <> Aeson.Encoding.pair
+        "changes_runs"
+        (Aeson.Encoding.list changesRunEncoding pr.changesRuns)
       <> Aeson.Encoding.pair "search_during" (searchDuringEncoding pr.searchDuring)
       <> Aeson.Encoding.pair "refs_during" (refsDuringEncoding pr.refsDuring)
       <> Aeson.Encoding.pair "fallbacks" (nullable fallbacksEncoding pr.fallbacks)
       <> Aeson.Encoding.pair "memory" (memoryEncoding pr)
       <> Aeson.Encoding.pair "targets" targetsEncoding
+      <> Aeson.Encoding.pair "watch" (watchEncoding pr)
       <> ("warnings" .= pr.warnings)
   where
     targetsEncoding = Aeson.Encoding.list verdictEncoding (projectVerdicts pr)
@@ -311,6 +360,17 @@ startupFields =
     ("diff_files_us", (.parts.diffFilesUs)),
     ("diff_files_request_us", (.parts.diffFilesRequestUs)),
     ("pairing_span_us", (.pairingSpanUs)),
+    ("changes_line_us", fmap (.lineUs) . (.changes)),
+    ("changes_us", fmap (.readyUs) . (.changes)),
+    ("changes_request_us", fmap (.requestUs) . (.changes)),
+    ("changes_wire_bytes", fmap (toInteger . (.wireBytes)) . (.changes)),
+    ("changes_wait_span_us", changesSpan (.waited)),
+    ("changes_span_us", changesSpan (.total)),
+    ("changes_lines_span_us", changesSpan (.lines)),
+    ("changes_match_span_us", changesSpan (.match)),
+    ("changes_renames_span_us", changesSpan (.renames)),
+    ("changes_other_span_us", changesSpan (.other)),
+    ("changes_encode_span_us", changesSpan (.encode)),
     ("ui_wire_bytes", Just . toInteger . (.uiWireBytes)),
     ("done_us", Just . (.doneUs)),
     ("indexing_ms", Just . (.done.ms)),
@@ -326,11 +386,14 @@ startupFields =
     ("idle_rss_bytes", (.idleRssBytes)),
     ("hwm_bytes", (.hwmBytes))
   ]
+  where
+    changesSpan f r = r.changes >>= f . (.spans)
 
 startupEncoding :: StartupRun -> Encoding
 startupEncoding r =
   Aeson.Encoding.pairs $
     foldMap (\(k, f) -> k .= f r) startupFields
+      <> ("ui_module_side" .= fmap sideText r.parts.moduleSide)
       <> ("search_partial" .= r.searchPartial)
       <> ("worktree_hashed" .= fmap (.hashed) r.diffLog.workTree)
       <> Aeson.Encoding.pair "on_demand" (nullable onDemandEncoding r.onDemand)
@@ -608,25 +671,175 @@ memoryEncoding pr =
     ("peak_mem_bytes" .= peak)
       <> ("peak_mem_startup_bytes" .= peakStartup pr)
       <> ("peak_mem_steady_bytes" .= peakSteady pr)
+      <> ("peak_mem_changes_bytes" .= peakChanges pr)
       <> ("max_live_bytes" .= maxOf (mapMaybe (.maxLiveBytes) rtss))
       <> ("idle_rss_bytes" .= maxOf (mapMaybe (.idleRssBytes) pr.startup))
       <> ("idle_rss_after_bytes" .= maxOf (mapMaybe (.idleRssBytes) pr.steady))
       <> ("hwm_at_done_bytes" .= maxOf (mapMaybe (.hwmAtDoneBytes) pr.steady))
       <> ("hwm_bytes" .= maxOf (hwms pr))
-      <> ("budget_bytes" .= budget)
-      <> ("budget_met" .= ((<) <$> peak <*> budget))
+      <> ("budget_bytes" .= fmap (.limit) budget)
+      -- As the target: over the changes runs too (D-395).
+      <> ("budget_met" .= fmap (.met) (budget >>= (`verdictOf` budgetPeaks pr)))
   where
     rtss = map (.rts) pr.startup <> map (.rts) pr.steady
     peak = maxOf (map (.peakMemBytes) rtss)
-    budget = memoryBudgetBytes pr.project.role
+    budget = memoryBudget pr.project.role
 
+-- | Time targets keep schema 5's @*_us@ keys; a bytes target has
+-- @*_bytes@ keys (D-395).
 verdictEncoding :: Verdict -> Encoding
 verdictEncoding v =
   Aeson.Encoding.pairs $
     ("name" .= v.target.key)
       <> ("side" .= fmap sideText v.side)
       <> ("stat" .= statText v.target.stat)
-      <> ("limit_us" .= v.target.limitUs)
-      <> ("value_us" .= v.valueUs)
-      <> ("max_us" .= v.maxUs)
+      <> ("unit" .= unitText)
+      <> (key "limit_" .= v.target.limit)
+      <> (key "value_" .= v.value)
+      <> (key "max_" .= v.worst)
       <> ("met" .= v.met)
+  where
+    unitText :: Text
+    unitText = case v.target.unit of
+      Micros -> "us"
+      Bytes -> "bytes"
+    key k = Aeson.Key.fromText (k <> unitText)
+
+-- | UI usable per side of the first page (D-395).
+uiSideEncoding :: (Maybe Side, [Integer]) -> Encoding
+uiSideEncoding (side, xs) =
+  Aeson.Encoding.pairs $
+    ("side" .= fmap sideText side)
+      <> ("runs" .= length xs)
+      <> Aeson.Encoding.pair "summary" (nullable summaryEncoding (summaryUs xs))
+
+-- | Report only (D-395): URL + accepting and the idle-gap pages over
+-- the navigation limit.
+watchEncoding :: ProjectReport -> Encoding
+watchEncoding pr =
+  Aeson.Encoding.pairs $
+    ("url_and_accepting_us" .= fmap (.median) (summaryUs (map (.serveUs) pr.startup)))
+      <> Aeson.Encoding.pair
+        "idle_slow_pages"
+        (Aeson.Encoding.list one (idleSlowPages pr))
+  where
+    one p =
+      Aeson.Encoding.pairs $
+        ("side" .= sideText p.side)
+          <> ("route" .= routeText p.route)
+          <> ("ref" .= p.ref)
+          <> ("us" .= p.us)
+
+-- | The list session's answer (D-395).
+changesEncoding :: ProjectReport -> ChangesPick -> Encoding
+changesEncoding pr pk =
+  Aeson.Encoding.pairs $
+    ("entries" .= length a.entries)
+      <> ("notices" .= a.notices)
+      <> ("others" .= a.others)
+      <> ("renamed" .= renamedCount a)
+      <> ("moved" .= movedCount a)
+      <> ("inferred" .= inferredCount a)
+      <> ("move_entries" .= length a.moveEntries)
+      <> Aeson.Encoding.pair
+        "renames_skipped"
+        (Aeson.Encoding.list skipped a.renamesSkipped)
+      <> ("body_bytes" .= pk.bodyBytes)
+      <> ("wire_bytes" .= pk.wireBytes)
+      <> Aeson.Encoding.pair "pending_at_ui" (nullable pending atUi)
+  where
+    a = pk.answer
+    -- The first start-up run's.
+    atUi = case pr.startup of
+      r : _ -> r.changes >>= (.atUi)
+      [] -> Nothing
+    pending p = Aeson.Encoding.pairs (("ready" .= p.ready) <> ("total" .= p.total))
+    skipped r =
+      Aeson.Encoding.pairs $
+        ("unit_kind" .= r.unitKind) <> ("base" .= r.base) <> ("head" .= r.head)
+
+-- | The picked entries and the changes runs' requests (D-395).
+changesPagesEncoding :: ProjectReport -> ChangesPick -> Encoding
+changesPagesEncoding pr pk =
+  Aeson.Encoding.pairs $
+    ("candidates" .= pk.candidates)
+      <> ("asked" .= pk.asked)
+      <> Aeson.Encoding.pair "entries" (Aeson.Encoding.list entry pk.picked)
+      <> Aeson.Encoding.pair
+        "changes_latency"
+        (maybeLatency (latencyUs (changesAfter pr.changesRuns)))
+      <> Aeson.Encoding.pair "decl_latency" (maybeLatency (latencyUs (map (.us) ds)))
+      <> ("decl_too_slow" .= length [() | d <- ds, d.kind == DiffTooSlow])
+      <> Aeson.Encoding.pair
+        "by_entry"
+        (Aeson.Encoding.list byEntry (declByEntry (Just pk) pr.changesRuns))
+  where
+    ds = declAfter pr.changesRuns
+    entry c =
+      Aeson.Encoding.pairs $
+        ("module" .= c.moduleRef)
+          <> ("id" .= c.declId)
+          <> ("line" .= c.line)
+          <> ("base_lines" .= c.baseLines)
+          <> ("head_lines" .= c.headLines)
+          <> ("change" .= c.change)
+    byEntry d =
+      Aeson.Encoding.pairs $
+        ("module" .= d.candidate.moduleRef)
+          <> ("id" .= d.candidate.declId)
+          <> ("count" .= fmap (.count) d.latency)
+          <> ("median_us" .= fmap (.median) d.latency)
+          <> ("p95_us" .= fmap (.p95) d.latency)
+          <> ("max_us" .= fmap (.max) d.latency)
+          <> ("wire_bytes" .= d.wireBytes)
+
+-- | Affected over the changes runs (D-395): the cold ask of each run,
+-- its spans, the cached asks.
+affectedEncoding :: NE.NonEmpty ChangesRun -> Encoding
+affectedEncoding runs =
+  Aeson.Encoding.pairs $
+    Aeson.Encoding.pair "cold" (summ (map (.us) colds))
+      <> Aeson.Encoding.pair
+        "cold_span"
+        ( Aeson.Encoding.pairs $
+            Aeson.Encoding.pair "total" (summ (mapMaybe (.spanUs) colds))
+              <> Aeson.Encoding.pair "head" (summ (mapMaybe (.headSpanUs) colds))
+              <> Aeson.Encoding.pair "base" (summ (mapMaybe (.baseSpanUs) colds))
+        )
+      <> Aeson.Encoding.pair
+        "cached"
+        (maybeLatency (latencyUs (affectedCachedAfter (NE.toList runs))))
+      <> ("total" .= first.answer.total)
+      <> ("shown" .= first.answer.shown)
+      <> ("partial_after_done" .= length (filter (.answer.partial) colds))
+  where
+    colds = map (.affectedCold) (NE.toList runs)
+    first = (NE.head runs).affectedCold
+    summ xs = nullable summaryEncoding (summaryUs xs)
+
+-- | One changes run: memory and GC per phase, report only (D-395).
+changesRunEncoding :: ChangesRun -> Encoding
+changesRunEncoding r =
+  Aeson.Encoding.pairs $
+    ("done_us" .= r.doneUs)
+      <> ("changes_line_us" .= r.changesLineUs)
+      <> ("changes_wire_bytes" .= r.changesWireBytes)
+      <> ("affected_cold_us" .= r.affectedCold.us)
+      <> ("affected_wire_bytes" .= r.affectedCold.wireBytes)
+      <> ("peak_mem_bytes" .= r.rts.peakMemBytes)
+      <> ("max_live_bytes" .= r.rts.maxLiveBytes)
+      <> ("idle_rss_bytes" .= r.idleRssBytes)
+      <> ("hwm_bytes" .= r.hwmBytes)
+      <> Aeson.Encoding.pair "gc" (nullable gcEncoding (changesRunGc [r]))
+      <> Aeson.Encoding.pair
+        "gc_phases"
+        (Aeson.Encoding.list phaseEncoding (changesRunPhases r))
+      <> ("gc_log_error" .= gcLogError)
+      <> Aeson.Encoding.pair "loadavg" (loadEncoding r.loadAvg)
+  where
+    gcLogError = case r.gc of
+      Just (Left e) -> Just (renderGcLogError e)
+      _ -> Nothing
+    phaseEncoding p =
+      Aeson.Encoding.pairs
+        (("name" .= p.name) <> ("majors" .= p.majors) <> ("max_major_us" .= p.maxMajorUs))

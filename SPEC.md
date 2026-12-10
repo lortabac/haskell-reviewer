@@ -1802,8 +1802,9 @@ appears at once and fills in progressively.
   "Loading changes… n of m modules" (D-386, D-388).
 - Memory budget: 2 GiB for the large reference project in diff mode,
   with both sides indexed (D-361). The bench checks the RTS's peak heap
-  (`max_mem_in_use`). The budget is for the reference projects (D-82). Hostile
-  generated input can go over it (known limits, D-216).
+  (`max_mem_in_use`) over its start-up, steady and changes runs, as a
+  target (D-395). The budget is for the reference projects (D-82).
+  Hostile generated input can go over it (known limits, D-216).
 
 ### 10.3 Benchmarks may change the spec
 
@@ -2630,10 +2631,12 @@ a framework would cost more than it saves.
 - **Benchmarks** (`make bench`) run on three pinned reference projects: a
   small one, a typical one and a 2,000-module one, in browse mode and in
   diff mode against a pinned base commit (D-357). They measure the §10
-  targets and memory. They are run by hand and before each release, not in
-  CI, because shared runners are too noisy. CI only does a smoke run on the
-  small project: it checks that the harness works, with no timing checks
-  (D-76). Results feed the D-36 decisions.
+  targets and memory. In diff mode they also report the Changes view,
+  rename detection and Affected, with no targets (D-395). They are run
+  by hand and before each release, not in CI, because shared runners are
+  too noisy. CI only does a smoke run on the small project: it checks
+  that the harness works, with no timing checks (D-76). Results feed the
+  D-36 decisions.
 - **Diagnostics**: `--verbose` and `--debug` raise the stderr log level.
   `--trace-file PATH` writes timing spans (indexing phases, request
   latency) as JSON lines. Project code is never logged at the default level.

@@ -2,6 +2,7 @@ module Bench.IndexLogTest (tests) where
 
 import Bench.IndexLog
   ( ChangedLine (..),
+    ChangesLine (..),
     DiffLog (..),
     IndexDone (..),
     PairingLine (..),
@@ -9,6 +10,8 @@ import Bench.IndexLog
     addDiffLine,
     noDiffLog,
     parseChangedLine,
+    parseChangesCrash,
+    parseChangesLine,
     parseDoneLine,
     parsePairingLine,
     parseWorkTreeLine,
@@ -21,11 +24,19 @@ tests =
   testGroup
     "Bench.IndexLog"
     [ testCase "the done line" $
-        parseDoneLine (doneLine "1972 modules (1970 ready, 2 failed, 11 text only) in 1056 ms")
+        parseDoneLine
+          (doneLine "1972 modules (1970 ready, 2 failed, 11 text only) in 1056 ms")
           @?= Just
-            IndexDone {modules = 1972, ready = 1970, failed = 2, textOnly = 11, ms = 1056},
+            IndexDone
+              { modules = 1972,
+                ready = 1970,
+                failed = 2,
+                textOnly = 11,
+                ms = 1056
+              },
       testCase "with a prefix" $
-        fmap (.ms) (parseDoneLine ("[v] " <> doneLine (oneModule <> " in 0 ms"))) @?= Just 0,
+        fmap (.ms) (parseDoneLine ("[v] " <> doneLine (oneModule <> " in 0 ms")))
+          @?= Just 0,
       testCase "progress lines are not it" $ do
         parseDoneLine "indexing: 1972 modules, 8 workers" @?= Nothing
         parseDoneLine "indexing: 198/1972" @?= Nothing,
@@ -71,7 +82,21 @@ tests =
                 ]
         d.changed @?= Just ChangedLine {head = 1, base = 2}
         (.changed) <$> d.pairing @?= Just 3
-        d.workTree @?= Nothing
+        d.workTree @?= Nothing,
+      testCase "the changes line, with a prefix" $
+        parseChangesLine
+          "[v] changes: 812 entries, 3 notices, 40 other in 833 ms (lines 410, \
+          \match 20, renames 300, other 90, encode 13 ms); waited 1462 ms"
+          @?= Just ChangesLine {entries = 812, notices = 3, others = 40},
+      testCase "the crash line is not the changes line" $ do
+        let crash = "haskell-reviewer: cannot compute changes: x"
+        parseChangesLine crash @?= Nothing
+        parseChangesCrash crash @?= Just "x"
+        parseChangesCrash "changes: 1 entries, 0 notices, 0 other in 1 ms" @?= Nothing,
+      testCase "changes line near misses" $ do
+        parseChangesLine "changes: 1 entries, 0 notices in 1 ms" @?= Nothing
+        parseChangesLine "changes: x entries, 0 notices, 0 other in 1 ms" @?= Nothing
+        parseChangesLine "changes: 1 entry, 0 notices, 0 other in 1 ms" @?= Nothing
     ]
   where
     doneLine rest = "indexing: done, " <> rest

@@ -103,8 +103,10 @@ deterministic c = c /= TooSlow
 -- | Counted as "text only" in the done line (D-164): a slot that ended
 -- Ready, but with no parse. Failed slots count as failed there.
 isTextOnly :: Category -> Bool
-isTextOnly c =
-  c `elem` [ParseError, PragmaError, ParserCrashed, TooSlow, Preprocessed, NotText, TooLarge]
+isTextOnly c = c `elem` cats
+  where
+    cats =
+      [ParseError, PragmaError, ParserCrashed, TooSlow, Preprocessed, NotText, TooLarge]
 
 -- * Census
 

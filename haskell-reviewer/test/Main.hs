@@ -1,6 +1,7 @@
 module Main (main) where
 
 import ApiSupport (forceFixtures)
+import Bench.ChangesTest qualified
 import Bench.DiffAnswerTest qualified
 import Bench.DiffFilesTest qualified
 import Bench.FallbacksTest qualified
@@ -196,7 +197,8 @@ main = do
   defaultMain $
     testGroup
       "haskell-reviewer"
-      [ Bench.DiffAnswerTest.tests,
+      [ Bench.ChangesTest.tests,
+        Bench.DiffAnswerTest.tests,
         Bench.DiffFilesTest.tests,
         Bench.FallbacksTest.tests,
         Bench.GcLogTest.tests,

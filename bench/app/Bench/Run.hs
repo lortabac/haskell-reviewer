@@ -8,6 +8,7 @@ module Bench.Run
     StatsFile (..),
     Session (..),
     DoneAt (..),
+    ChangesAt (..),
     Ended (..),
     RunError (..),
     renderRunError,
@@ -22,17 +23,28 @@ module Bench.Run
     failWith,
     elapsedUs,
     awaitDone,
+    awaitChanges,
     readDiffLog,
     getApi,
     getPath,
     procMemory,
     traceSpans,
+    traceSpansNow,
   )
 where
 
 import Bench.GcLog (GcLog, GcLogError, parseGcLog)
 import Bench.Http (Gzip, HttpResponse (..), rawHttp, requestBytes)
-import Bench.IndexLog (DiffLog, IndexDone, addDiffLine, noDiffLog, parseDoneLine)
+import Bench.IndexLog
+  ( ChangesLine,
+    DiffLog,
+    IndexDone,
+    addDiffLine,
+    noDiffLog,
+    parseChangesCrash,
+    parseChangesLine,
+    parseDoneLine,
+  )
 import Bench.RtsStats (RtsStats, parseRtsStats, parseRtsSummary, renderRtsStatsError)
 import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.MVar
@@ -133,6 +145,9 @@ data Session = Session
     urlUs :: Integer,
     -- | The done line and when it came; 'Left' if stderr ended first.
     done :: MVar (Either String DoneAt),
+    -- | The changes line (diff mode, D-395) and when it came; 'Left'
+    -- for the crash line or if stderr ended first.
+    changes :: MVar (Either String ChangesAt),
     -- | The last stderr lines, for error messages.
     seen :: IORef [String],
     -- | The diff-mode log lines so far (D-358).
@@ -177,6 +192,13 @@ data DoneAt = DoneAt
     line :: IndexDone
   }
 
+-- | The changes line, and when it came.
+data ChangesAt = ChangesAt
+  { -- | Since start.
+    atUs :: Integer,
+    line :: ChangesLine
+  }
+
 -- | Why a run didn't produce a result. Unlike missing a §10 target,
 -- this always fails the harness (SPEC §10.3: timings never do).
 newtype RunError = RunError String
@@ -218,7 +240,11 @@ withSession cfg action =
 -- | 'withSession' with fresh XDG dirs: the user's config.toml must not
 -- change the numbers, and a run must not touch their ui.json.
 runIn ::
-  SessionConfig -> (Session -> IO a) -> Handle -> FilePath -> IO (Either RunError (a, Ended))
+  SessionConfig ->
+  (Session -> IO a) ->
+  Handle ->
+  FilePath ->
+  IO (Either RunError (a, Ended))
 runIn cfg action devNull xdg = do
   -- A stale file from an earlier session with the same tag must not
   -- look like this one's: if the product dies before writing a fresh
@@ -355,7 +381,20 @@ awaitDone s = do
   case r of
     Just (Right d) -> pure d
     Just (Left why) -> lastLines s >>= failWith . ((why <> "; stderr: ") <>)
-    Nothing -> lastLines s >>= failWith . ("no 'indexing: done' within 300 s; stderr: " <>)
+    Nothing ->
+      lastLines s >>= failWith . ("no 'indexing: done' within 300 s; stderr: " <>)
+
+-- | Wait for the changes line (diff mode), up to 120 s: when it came
+-- (since start) and what it says. The answer of @api\/changes@ is
+-- there by then. Fails the run on the crash line.
+awaitChanges :: Session -> IO ChangesAt
+awaitChanges s = do
+  r <- timeout 120_000_000 (readMVar s.changes)
+  case r of
+    Just (Right c) -> pure c
+    Just (Left why) -> lastLines s >>= failWith . ((why <> "; stderr: ") <>)
+    Nothing ->
+      lastLines s >>= failWith . ("no 'changes:' line within 120 s; stderr: " <>)
 
 -- | The diff-mode log lines read so far. Read them late: the pairing
 -- line can come after the done line.
@@ -393,21 +432,26 @@ procMemory s = do
       ((_ : kb : "kB" : _) : _) -> (* 1024) <$> readMaybe kb
       _ -> Nothing
 
--- | The durations of these trace spans, by name. Polls the trace file
--- every 10 ms, up to 5 s, until all are there: a span is written when
--- it ends, which can be a bit after the log line.
+-- | The durations of these trace spans, by name (the first of each
+-- name). Polls the trace file every 10 ms, up to 5 s, until all are
+-- there: a span is written when it ends, which can be a bit after the
+-- log line.
 traceSpans :: Session -> [Text] -> IO [Maybe Integer]
 traceSpans s names = go (500 :: Int)
   where
     go n = do
-      ls <- tryReadLines
-      let found = map (\nm -> firstJust (map (spanDuration nm) ls)) names
+      found <- traceSpansNow s names
       if n <= 0 || all (/= Nothing) found
         then pure found
         else threadDelay 10000 >> go (n - 1)
-    tryReadLines = do
-      result <- try @IOException (lines <$> readFile' s.traceFile)
-      pure (either (const []) id result)
+
+-- | 'traceSpans' without the wait: for spans that may never come.
+traceSpansNow :: Session -> [Text] -> IO [Maybe Integer]
+traceSpansNow s names = do
+  result <- try @IOException (lines <$> readFile' s.traceFile)
+  let ls = either (const []) id result
+  pure (map (\nm -> firstJust (map (spanDuration nm) ls)) names)
+  where
     firstJust = foldr (\x acc -> maybe acc Just x) Nothing
 
 -- * Internal
@@ -436,6 +480,7 @@ steps t0 cfg action out err ph = do
   diffLog <- newIORef noDiffLog
   urlVar <- newEmptyMVar
   doneVar <- newEmptyMVar
+  changesVar <- newEmptyMVar
   stdoutVar <- newEmptyMVar
   -- Both pipes are drained for the whole run, not just up to the URL
   -- line: a chatty product could otherwise fill the OS pipe buffer and
@@ -448,7 +493,7 @@ steps t0 cfg action out err ph = do
   -- block *us* waiting for a reader that's stuck on a pipe whose
   -- writer is still alive, which is exactly the deadlock this is
   -- avoiding.
-  _ <- forkIO (drainStderr t0 err seen diffLog urlVar doneVar)
+  _ <- forkIO (drainStderr t0 err seen diffLog urlVar doneVar changesVar)
   _ <- forkIO (drainStdout out stdoutVar)
 
   urlLine <- readUrlLine seen urlVar
@@ -464,6 +509,7 @@ steps t0 cfg action out err ph = do
             token = token,
             urlUs = microsSince t0 urlLine.at,
             done = doneVar,
+            changes = changesVar,
             seen = seen,
             diffLog = diffLog,
             traceFile = traceFileOf cfg
@@ -525,8 +571,9 @@ steps t0 cfg action out err ph = do
 -- The last lines go into @seen@, for error messages. The first line
 -- that starts with 'urlPrefix' also goes into @urlVar@, and the done
 -- line into @doneVar@ with the time it came (once each: a
--- 'tryPutMVar' that a later EOF can't overwrite). At EOF both get
--- their "no such line" value. The diff-mode lines go into @diffLog@.
+-- 'tryPutMVar' that a later EOF can't overwrite), and the changes line
+-- (or its crash line) into @changesVar@. At EOF they all get their "no
+-- such line" value. The diff-mode lines go into @diffLog@.
 drainStderr ::
   Word64 ->
   Handle ->
@@ -534,11 +581,13 @@ drainStderr ::
   IORef DiffLog ->
   MVar (Maybe UrlLine) ->
   MVar (Either String DoneAt) ->
+  MVar (Either String ChangesAt) ->
   IO ()
-drainStderr t0 h seen diffLog urlVar doneVar = do
+drainStderr t0 h seen diffLog urlVar doneVar changesVar = do
   _ <- try @IOException go
   void (tryPutMVar urlVar Nothing)
   void (tryPutMVar doneVar (Left "stderr ended before 'indexing: done'"))
+  void (tryPutMVar changesVar (Left "stderr ended before the 'changes:' line"))
   where
     go = do
       eof <- hIsEOF h
@@ -553,6 +602,14 @@ drainStderr t0 h seen diffLog urlVar doneVar = do
           Just d ->
             void (tryPutMVar doneVar (Right DoneAt {atUs = microsSince t0 now, line = d}))
           Nothing -> pure ()
+        -- The crash line first: it has "changes: " in it too.
+        case (parseChangesCrash l, parseChangesLine l) of
+          (Just msg, _) ->
+            void (tryPutMVar changesVar (Left ("cannot compute changes: " <> msg)))
+          (_, Just c) -> do
+            let at = ChangesAt {atUs = microsSince t0 now, line = c}
+            void (tryPutMVar changesVar (Right at))
+          _ -> pure ()
         go
 
 -- | Reads all of stdout in the background (it's supposed to stay

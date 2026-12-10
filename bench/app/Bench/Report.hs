@@ -15,6 +15,8 @@ module Bench.Report
 
     -- * Targets
     projectVerdicts,
+    uiUsableGroups,
+    budgetPeaks,
 
     -- * Rendering
     renderTable,
@@ -36,19 +38,20 @@ module Bench.Report
     firstTimes,
     peakStartup,
     peakSteady,
+    peakChanges,
     hwms,
     slowPages,
+    idleSlowPages,
     navPatternText,
     routeText,
     gcSummary,
     runPhases,
-    summaryUs,
-    latencyUs,
-    maxOf,
     roleText,
   )
 where
 
+import Bench.Changes (ChangesPick)
+import Bench.ChangesRun (ChangesRun (..))
 import Bench.DiffAnswer (DiffKind (..))
 import Bench.DiffFiles
   ( Candidate (..),
@@ -98,6 +101,21 @@ import Bench.Refs
     startedBefore,
   )
 import Bench.RefsDuring (RefsDuringRun (..))
+import Bench.Report.Changes (changesRunLines, startupChangesLines)
+import Bench.Report.Format
+  ( fmt1,
+    fmtDouble,
+    fmtKiB,
+    fmtMiB,
+    fmtMs,
+    latencyText,
+    latencyUs,
+    maxOf,
+    plural,
+    shortLatency,
+    showT,
+    summaryUs,
+  )
 import Bench.RtsStats (RtsStats (..))
 import Bench.SearchDuring (QueryTime (..), SearchDuringRun (..))
 import Bench.Startup
@@ -117,7 +135,7 @@ import Bench.Targets
   ( Target (..),
     Verdict (..),
     diffAfterP95,
-    memoryBudgetBytes,
+    memoryBudget,
     navigation,
     navigationIdle,
     navigationSource,
@@ -131,6 +149,7 @@ import Bench.Targets
     textSearchAfterMedian,
     textSearchAfterP95,
     uiUsable,
+    uiUsableBySide,
     urlAndAccepting,
     verdictOf,
   )
@@ -172,6 +191,8 @@ data Settings = Settings
     steadyRuns :: Int,
     searchRuns :: Int,
     refsRuns :: Int,
+    -- | Diff mode only (D-395).
+    changesRuns :: Int,
     navIdle :: Int,
     -- | @--rts@, split on spaces.
     rtsOpts :: [String],
@@ -207,12 +228,17 @@ data ProjectReport = ProjectReport
     samples :: [Sample],
     -- | Diff mode only: the files the @diff@ phase asks for (D-358).
     diffPick :: Maybe DiffPick,
+    -- | Diff mode only: the Changes answer and the entries the changes
+    -- runs ask for (D-395).
+    changesPick :: Maybe ChangesPick,
     startup :: [StartupRun],
     steady :: [SteadyRun],
     searchDuring :: [SearchDuringRun],
     -- | What the refs runs asked (none for an extra project).
     refsQueries :: [RefsQuery],
     refsDuring :: [RefsDuringRun],
+    -- | Diff mode only (D-395).
+    changesRuns :: [ChangesRun],
     -- | Browse mode only (D-357).
     fallbacks :: Maybe FallbackCheck,
     -- | Things the human should look at, e.g. a text-only count that
@@ -281,14 +307,13 @@ projectSideTimes pr = map one (NE.toList (NE.map (.side) pr.sides))
 -- * Targets
 
 -- | The targets this project's runs can say something about. The
--- start-up ones have no side; the others one verdict per side (D-357).
+-- start-up ones have no side (but UI usable in diff mode: head's runs,
+-- D-395); the others one verdict per side (D-357).
 projectVerdicts :: ProjectReport -> [Verdict]
 projectVerdicts pr =
-  catMaybes
-    [ verdictOf urlAndAccepting (map (.serveUs) pr.startup),
-      verdictOf (uiUsable pr.project.role) (map (.uiUsableUs) pr.startup),
-      verdictOf onDemandModule (onDemandTimes pr)
-    ]
+  catMaybes [verdictOf urlAndAccepting (map (.serveUs) pr.startup)]
+    <> uiVerdict
+    <> catMaybes [verdictOf onDemandModule (onDemandTimes pr)]
     <> bySide navigation (.pages)
     <> bySide navigationIdle (.idlePages)
     <> bySide navigationSource (.sources)
@@ -300,8 +325,27 @@ projectVerdicts pr =
     <> bySide textSearchAfterP95 (map (.us) . (.text))
     -- A diff has both sides in it: no side.
     <> catMaybes [verdictOf diffAfterP95 (map (.us) (diffAfter pr))]
+    <> catMaybes [memoryBudget pr.project.role >>= (`verdictOf` budgetPeaks pr)]
   where
+    uiVerdict = case uiUsableGroups pr of
+      g : _ -> sideVerdicts (uiUsable pr.project.role) [g]
+      [] -> []
     bySide t f = sideVerdicts t [(diffSide st.side, f st) | st <- projectSideTimes pr]
+
+-- | UI usable per side of the first page, head first (D-395). Browse
+-- mode: one group, no side.
+uiUsableGroups :: ProjectReport -> [(Maybe Side, [Integer])]
+uiUsableGroups pr =
+  uiUsableBySide
+    (NE.map (.side) pr.sides)
+    [(r.parts.moduleSide, r.uiUsableUs) | r <- pr.startup]
+
+-- | max_mem_in_use of every run: the §10.2 budget's samples (D-395).
+budgetPeaks :: ProjectReport -> [Integer]
+budgetPeaks pr =
+  map (.rts.peakMemBytes) pr.startup
+    <> map (.rts.peakMemBytes) pr.steady
+    <> map (.rts.peakMemBytes) pr.changesRuns
 
 onDemandTimes :: ProjectReport -> [Integer]
 onDemandTimes pr = [o.us | r <- pr.startup, Just o <- [r.onDemand], o.status == Counted]
@@ -397,6 +441,7 @@ renderTable report =
       <> map ("note: " <>) report.notes
       <> concatMap (projectSection st.fallbacksFile) report.projects
       <> targetLines
+      <> watchLines
       <> smallRunsNote
   where
     st = report.settings
@@ -417,8 +462,13 @@ renderTable report =
             <> showT st.searchRuns
             <> " search-during, "
             <> showT st.refsRuns
-            <> " refs-during; RTS: "
-            <> (if null st.rtsOpts then "product defaults" else Text.pack (unwords st.rtsOpts))
+            <> " refs-during, "
+            <> showT st.changesRuns
+            <> " changes; RTS: "
+            <> rtsText
+    rtsText
+      | null st.rtsOpts = "product defaults"
+      | otherwise = Text.pack (unwords st.rtsOpts)
     -- A high RLIMIT_NOFILE makes every process spawn slower (D-85).
     nofileLine =
       "RLIMIT_NOFILE: soft="
@@ -429,12 +479,38 @@ renderTable report =
       [] -> []
       ls ->
         [ "",
-          "Targets (SPEC §10.1, D-208, D-303, D-308, D-357, D-358; a MISS never \
-          \fails the bench, §10.3):"
+          "Targets (SPEC §10.1, §10.2, D-208, D-303, D-308, D-357, D-358, D-395; \
+          \a MISS never fails the bench, §10.3):"
         ]
           <> ls
     verdictLines pr =
       ["  " <> renderVerdict (verdictName pr v) v | v <- projectVerdicts pr]
+    watchLines = case concatMap watchLine report.projects of
+      [] -> []
+      ls -> ["", "Watch (report only, D-395):"] <> ls
+    watchLine pr = case summaryUs (map (.serveUs) pr.startup) of
+      Nothing -> []
+      Just s ->
+        [ "  "
+            <> runName pr
+            <> ": URL + accepting median "
+            <> fmtMs s.median
+            <> " ms; idle-gap pages ≥ 100 ms: "
+            <> showT (length idle)
+            <> worstText
+        ]
+        where
+          idle = idleSlowPages pr
+          worstText = case take 3 idle of
+            [] -> ""
+            ws -> " (" <> Text.intercalate ", " (map slowText ws) <> ")"
+          slowText p =
+            routeText p.route
+              <> " "
+              <> sidePrefix p.side
+              <> p.ref
+              <> " "
+              <> fmtMs (fromInteger p.us)
     smallRunsNote
       | not st.censusOnly && st.runs < 3 = ["", "with --runs < 3, medians mean little"]
       | otherwise = []
@@ -451,10 +527,11 @@ sidePrefix = maybe "" ((<> ":") . sideText) . diffSide
 -- | "pandoc", "pandoc range", "pandoc range base": the project, its mode
 -- if not browse, the side if any.
 verdictName :: ProjectReport -> Verdict -> Text
-verdictName pr v = Text.unwords ([pr.project.name] <> modeWord <> sideWord)
-  where
-    modeWord = [modeText pr.mode | pr.mode /= Browse]
-    sideWord = maybe [] (pure . sideText) v.side
+verdictName pr v = Text.unwords ([runName pr] <> maybe [] (pure . sideText) v.side)
+
+-- | "pandoc", "pandoc range": the project, its mode if not browse.
+runName :: ProjectReport -> Text
+runName pr = Text.unwords ([pr.project.name] <> [modeText pr.mode | pr.mode /= Browse])
 
 projectSection :: FilePath -> ProjectReport -> [Text]
 projectSection fallbacksFile pr =
@@ -476,6 +553,7 @@ projectSection fallbacksFile pr =
   ]
     <> startupLines pr
     <> steadyLines pr
+    <> changesRunLines pr.changesPick pr.changesRuns
     <> searchDuringLines pr
     <> refsDuringLines pr
     <> maybe [] (fallbackLines fallbacksFile) pr.fallbacks
@@ -500,53 +578,67 @@ startupLines pr = case NE.nonEmpty pr.startup of
       "  URL " <> ms1 (.urlUs) runs <> " | accepting " <> ms1 (.serveUs) runs,
       "  UI usable "
         <> ms1 (.uiUsableUs) runs
+        -- The target is over head's runs (D-395): this line is not it.
+        <> (if pr.mode == Browse then "" else " (all runs)")
         <> " ("
         <> fmtKiB (NE.head runs).uiWireBytes
-        <> " KiB on the wire, first run)",
-      "    shell "
-        <> msMedian (.serveUs) runs
-        <> ", assets "
-        <> msMedian (.parts.assetsUs) runs
-        <> ", prefs "
-        <> msMedian (.parts.prefsUs) runs
-        <> maybeMedian ", session " (.parts.sessionUs)
-        <> ", modules "
-        <> msMedian (.parts.modulesUs) runs
-        <> ", search "
-        <> msMedian (.parts.searchUs) runs
-        <> maybe
-          ""
-          (\s -> ", module " <> fmtMs s.median)
-          (summaryUs (mapMaybe (.parts.moduleUs) (NE.toList runs)))
-        <> ", files "
-        <> msMedian (.filesUs) runs
-        <> maybeMedian ", diff-files (not in UI usable) " (.parts.diffFilesUs)
-        <> " (first search partial in "
-        <> showT (length (NE.filter (.searchPartial) runs))
-        <> ")",
-      "  on-demand module: " <> onDemandText,
-      "  indexing done (harness) "
-        <> ms1 (.doneUs) runs
-        <> " | product "
-        <> fmt1 (summarize (NE.map (fromInteger . (.done.ms)) runs))
-        <> maybe
-          ""
-          (\s -> " | span " <> fmtMs s.median)
-          (summaryUs (mapMaybe (.indexingSpanUs) (NE.toList runs))),
-      "  done line: "
-        <> showT d.modules
-        <> " modules, "
-        <> showT d.ready
-        <> " ready, "
-        <> showT d.failed
-        <> " failed, "
-        <> showT d.textOnly
-        <> " text only (first run)",
-      "  stop " <> ms1 (.stopUs) runs
+        <> " KiB on the wire, first run)"
     ]
+      <> baseUiLine
+      <> [ "    shell "
+             <> msMedian (.serveUs) runs
+             <> ", assets "
+             <> msMedian (.parts.assetsUs) runs
+             <> ", prefs "
+             <> msMedian (.parts.prefsUs) runs
+             <> maybeMedian ", session " (.parts.sessionUs)
+             <> ", modules "
+             <> msMedian (.parts.modulesUs) runs
+             <> ", search "
+             <> msMedian (.parts.searchUs) runs
+             <> maybe
+               ""
+               (\s -> ", module " <> fmtMs s.median)
+               (summaryUs (mapMaybe (.parts.moduleUs) (NE.toList runs)))
+             <> ", files "
+             <> msMedian (.filesUs) runs
+             <> maybeMedian ", diff-files (not in UI usable) " (.parts.diffFilesUs)
+             <> " (first search partial in "
+             <> showT (length (NE.filter (.searchPartial) runs))
+             <> ")",
+           "  on-demand module: " <> onDemandText,
+           "  indexing done (harness) "
+             <> ms1 (.doneUs) runs
+             <> " | product "
+             <> fmt1 (summarize (NE.map (fromInteger . (.done.ms)) runs))
+             <> maybe
+               ""
+               (\s -> " | span " <> fmtMs s.median)
+               (summaryUs (mapMaybe (.indexingSpanUs) (NE.toList runs))),
+           "  done line: "
+             <> showT d.modules
+             <> " modules, "
+             <> showT d.ready
+             <> " ready, "
+             <> showT d.failed
+             <> " failed, "
+             <> showT d.textOnly
+             <> " text only (first run)",
+           "  stop " <> ms1 (.stopUs) runs
+         ]
       <> diffLogLines
+      <> startupChangesLines runs
     where
       d = (NE.head runs).done
+      -- Diff mode: UI usable's target is over head's runs (D-395).
+      baseUiLine =
+        [ "    base's page ("
+            <> plural (length xs) "run"
+            <> ", not a target): "
+            <> fmt1 (summarize (NE.map ((/ 1000) . fromInteger) ne))
+        | (Just Base, xs) <- uiUsableGroups pr,
+          Just ne <- [NE.nonEmpty xs]
+        ]
       -- The counts of the first run; the pairing time over all runs.
       -- No line if none came (the warnings say so).
       firstLog = (NE.head runs).diffLog
@@ -893,6 +985,7 @@ memoryLines pr =
           <> orDash (peakStartup pr)
           <> " / steady "
           <> orDash (peakSteady pr)
+          <> changesText
           <> ", max_live "
           <> orDash (maxOf (mapMaybe (.maxLiveBytes) (NE.toList rs)))
           <> ", idle RSS after indexing "
@@ -905,26 +998,20 @@ memoryLines pr =
           <> orDash (maxOf (mapMaybe (.hwmAtDoneBytes) pr.steady))
           <> ")"
       ]
-        <> budgetLine
       where
-        peak = maximum (NE.map (.peakMemBytes) rs)
         orDash = maybe "-" fmtMiB
-        budgetLine = case memoryBudgetBytes pr.project.role of
-          Nothing -> []
-          Just b ->
-            [ "  §10.2 budget "
-                <> fmtMiB b
-                <> " (max_mem_in_use): "
-                <> (if peak < b then "ok" else "MISS → §10.3: record, decide, log")
-            ]
+        changesText = case pr.changesRuns of
+          [] -> ""
+          _ -> " / changes " <> orDash (peakChanges pr)
 
 -- | max_mem_in_use of the start-up runs (@-t@, bytes) and of the
--- steady ones (@-S@, MiB steps).
-peakStartup, peakSteady :: ProjectReport -> Maybe Integer
+-- steady and changes ones (@-S@, MiB steps).
+peakStartup, peakSteady, peakChanges :: ProjectReport -> Maybe Integer
 peakStartup pr = maxOf (map (.rts.peakMemBytes) pr.startup)
 peakSteady pr = maxOf (map (.rts.peakMemBytes) pr.steady)
+peakChanges pr = maxOf (map (.rts.peakMemBytes) pr.changesRuns)
 
--- | Peak RSS of every run that has one.
+-- | Peak RSS of the start-up and steady runs that have one.
 hwms :: ProjectReport -> [Integer]
 hwms pr = mapMaybe (.hwmBytes) pr.startup <> mapMaybe (.hwmBytes) pr.steady
 
@@ -952,7 +1039,11 @@ slowPages pr =
            ]
     )
   where
-    slow p = p.us >= navigation.limitUs
+    slow p = p.us >= navigation.limit
+
+-- | The idle-gap pages over the limit, worst first: a watch item (D-395).
+idleSlowPages :: ProjectReport -> [SlowPage]
+idleSlowPages pr = [p | p <- slowPages pr, p.pattern == IdleGaps]
 
 navPatternText :: NavPattern -> Text
 navPatternText BackToBack = "back-to-back"
@@ -992,12 +1083,6 @@ phaseSummary runs = case filter (not . null) (map runPhases runs) of
 
 -- * Rendering: helpers
 
-summaryUs :: [Integer] -> Maybe Summary
-summaryUs xs = summarize . NE.map fromInteger <$> NE.nonEmpty xs
-
-latencyUs :: [Integer] -> Maybe Latency
-latencyUs xs = latency . NE.map fromInteger <$> NE.nonEmpty xs
-
 -- | Median [min-max] of a microseconds field, in ms.
 ms1 :: (StartupRun -> Integer) -> NonEmpty StartupRun -> Text
 ms1 field runs = fmt1 (summarize (NE.map ((/ 1000) . fromInteger . field) runs))
@@ -1005,54 +1090,9 @@ ms1 field runs = fmt1 (summarize (NE.map ((/ 1000) . fromInteger . field) runs))
 msMedian :: (StartupRun -> Integer) -> NonEmpty StartupRun -> Text
 msMedian field runs = fmtMs (summarize (NE.map (fromInteger . field) runs)).median
 
--- | Median, p95 and max, no count.
-shortLatency :: Latency -> Text
-shortLatency l =
-  "median " <> fmtMs l.median <> ", p95 " <> fmtMs l.p95 <> ", max " <> fmtMs l.max
-
-latencyText :: Latency -> Text
-latencyText l =
-  "median "
-    <> fmtMs l.median
-    <> ", p95 "
-    <> fmtMs l.p95
-    <> ", max "
-    <> fmtMs l.max
-    <> " ("
-    <> showT l.count
-    <> ")"
-
--- | @median [min-max]@, one decimal place.
-fmt1 :: Summary -> Text
-fmt1 s = fmtDouble s.median <> " [" <> fmtDouble s.min <> "-" <> fmtDouble s.max <> "]"
-
--- | Microseconds as ms, one decimal.
-fmtMs :: Double -> Text
-fmtMs us = fmtDouble (us / 1000)
-
-fmtKiB :: Int -> Text
-fmtKiB b = fmtDouble (fromIntegral b / 1024)
-
-fmtMiB :: Integer -> Text
-fmtMiB b = fmtDouble (fromInteger b / (1024 * 1024))
-
-fmtDouble :: Double -> Text
-fmtDouble x = Text.pack (printf "%.1f" x)
-
 loadText :: Maybe LoadAvg -> Text
 loadText Nothing = "unknown"
 loadText (Just l) = Text.pack (printf "%.2f %.2f %.2f" l.one l.five l.fifteen)
-
-maxOf :: (Ord a) => [a] -> Maybe a
-maxOf [] = Nothing
-maxOf xs = Just (maximum xs)
-
--- | "1 run", "3 runs".
-plural :: Int -> Text -> Text
-plural n word = showT n <> " " <> word <> (if n == 1 then "" else "s")
-
-showT :: (Show a) => a -> Text
-showT = Text.pack . show
 
 roleText :: Role -> Text
 roleText Small = "small"
