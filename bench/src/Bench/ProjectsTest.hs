@@ -55,7 +55,11 @@ tests =
       testCase "base: a sha, -, or none" $ do
         ps <- parseSample
         map (.base) ps
-          @?= [Nothing, Just "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", Nothing, Nothing],
+          @?= [ Nothing,
+                Just "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                Nothing,
+                Nothing
+              ],
       testCase "bad base sha is rejected" $
         parseProjectsFile
           "p small https://example.com aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa main\n"

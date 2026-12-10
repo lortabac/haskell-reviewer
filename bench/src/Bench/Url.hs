@@ -12,6 +12,9 @@ module Bench.Url
     sessionPath,
     diffFilesPath,
     diffPath,
+    changesPath,
+    changesDeclPath,
+    affectedPath,
 
     -- * Encoding
     encodePath,
@@ -86,6 +89,28 @@ diffFilesPath = "api/diff-files"
 -- Plain: no @ws=ignore@.
 diffPath :: Text -> String
 diffPath p = "api/diff/" <> encodePath p
+
+-- | The Changes view's list (D-386).
+changesPath :: String
+changesPath = "api/changes"
+
+-- | One entry's diff (D-387), asked as the client asks
+-- (@web\/src\/api\/changes.ts@): side, the first module, the id, the
+-- first line. Plain: no @ws=ignore@.
+changesDeclPath :: Side -> Text -> Text -> Int -> String
+changesDeclPath side moduleRef decl line =
+  "api/changes/decl?side="
+    <> seg side
+    <> "&module="
+    <> encodeQueryValue moduleRef
+    <> "&decl="
+    <> encodeQueryValue decl
+    <> "&line="
+    <> show line
+
+-- | The users of the changed declarations (D-393).
+affectedPath :: String
+affectedPath = "api/changes/affected"
 
 -- | A side as a path segment.
 seg :: Side -> String

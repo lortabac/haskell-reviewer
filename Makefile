@@ -16,8 +16,10 @@ BENCH_LABEL ?=
 BENCH_RTS ?=
 # Any other bench flags, e.g. BENCH_ARGS="--steady-runs 1 --nav-idle 10".
 BENCH_ARGS ?=
+ORMOLU ?= ormolu
 
-.PHONY: build exe test install freeze web e2e bench bench-smoke cpp-check resolve-check linediff-check cbor-json
+.PHONY: build exe test install freeze web e2e bench bench-smoke cpp-check resolve-check linediff-check cbor-json \
+	fmt fmt-check
 
 build:
 	$(CABAL) build all
@@ -31,11 +33,12 @@ test:
 	$(CABAL) test all --test-show-details=direct
 
 # Runs the three reference projects (SPEC §10, §11.9; D-76, D-82, D-215,
-# D-303, D-308, D-357, D-358): the §10.1 targets (module and source pages,
-# search, find references, text search, diffs), memory, GC pauses and the
-# fallback census.
+# D-303, D-308, D-357, D-358, D-395): the §10.1 targets (module and source
+# pages, search, find references, text search, diffs), the §10.2 memory
+# budget, GC pauses and the fallback census; in diff mode also the Changes
+# view and Affected (report only).
 # In browse mode, then in diff mode against each project's base commit
-# (range, then the working tree). About 45-60 minutes; BENCH_MODES=browse
+# (range, then the working tree). About 50-65 minutes; BENCH_MODES=browse
 # for 10-20. By hand, before a release: shared CI runners are too noisy for
 # timings. Needs network the first time, to fetch the projects into
 # bench/projects/ (git-ignored). Exit 1 for a broken run or wrong fallback
@@ -61,8 +64,28 @@ bench-smoke: build
 	"$$($(CABAL) list-bin bench:haskell-reviewer-bench)" \
 	    --exe "$$($(CABAL) list-bin exe:haskell-reviewer)" \
 	    --runs 1 --warmup 0 --steady-runs 1 --search-runs 1 --refs-runs 1 \
-	    --nav-idle 2 \
+	    --changes-runs 1 --nav-idle 2 \
 	    optparse-applicative
+
+# Format the Haskell code with ormolu (STYLE.md). Not fixtures/ (test
+# input) and not spikes/parser-count/ (its probes are broken on purpose).
+# bench/ has no .cabal above it, so ormolu can't see the package's
+# language and extensions: pass them. Keep this list in sync with
+# `common shared` in haskell-reviewer.cabal.
+BENCH_ORMOLU = -o -XGHC2024 -o -XDuplicateRecordFields -o -XNoFieldSelectors \
+	-o -XOverloadedRecordDot -o -XOverloadedStrings
+HS_FILES = git ls-files --cached --others --exclude-standard '*.hs' \
+	':!fixtures/' ':!bench/' ':!spikes/parser-count/'
+BENCH_HS_FILES = git ls-files --cached --others --exclude-standard 'bench/*.hs'
+
+fmt:
+	$(ORMOLU) -i $$($(HS_FILES))
+	$(ORMOLU) -i $(BENCH_ORMOLU) $$($(BENCH_HS_FILES))
+
+# The same, but only checks: exit 1 if a file would change.
+fmt-check:
+	$(ORMOLU) -m check $$($(HS_FILES))
+	$(ORMOLU) -m check $(BENCH_ORMOLU) $$($(BENCH_HS_FILES))
 
 # Dev only, not in CI: compare our CPP with gcc -traditional, run as GHC
 # runs it, line by line, on fixtures/cpp and the bench projects (and any

@@ -139,6 +139,19 @@ jobs:
           "$RUNNER_TEMP/bin/haskell-reviewer" --version
           test -f "$RUNNER_TEMP/conf/highlight/scheme.toml"
 
+      # ormolu, pinned (D-395): another version can format differently.
+      # One GHC is enough: formatting doesn't depend on it.
+      - name: Format check
+        if: matrix.ghc == '9.14' && runner.os == 'Linux'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/ormolu.zip" \
+            https://github.com/tweag/ormolu/releases/download/0.8.0.2/ormolu-x86_64-linux.zip
+          echo "f737b11835537d020d83a497903a392f19d4943aea03b75f76f1c5719d70f9f8  $RUNNER_TEMP/ormolu.zip" \
+            | sha256sum -c -
+          unzip -q -d "$RUNNER_TEMP/ormolu" "$RUNNER_TEMP/ormolu.zip"
+          chmod +x "$RUNNER_TEMP/ormolu/ormolu"
+          make fmt-check ORMOLU="$RUNNER_TEMP/ormolu/ormolu"
+
       # Smoke test only (D-76): checks the benchmark harness itself
       # works, on the small reference project, with no timing checks.
       # One GHC is enough; the harness doesn't depend on which.

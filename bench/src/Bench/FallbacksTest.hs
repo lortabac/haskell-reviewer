@@ -58,12 +58,15 @@ tests =
                 ("not-text", HasSlot, Just NotText),
                 ("too-large", HasSlot, Just TooLarge)
               ]
-        mapM_ (\(n, slot, want) -> (n,) <$> classifyFixture n slot >>= (@?= (n, want))) cases,
+        mapM_
+          (\(n, slot, want) -> (n,) <$> classifyFixture n slot >>= (@?= (n, want)))
+          cases,
       testCase "the detail is the message" $ do
         body <- BS.readFile "../fixtures/api/module-parse-error.cbor.json"
         v <- either assertFailure pure (Aeson.eitherDecodeStrict body)
         classifyPage "M" HasSlot v
-          @?= Right (Just (ParseError, Hit {ref = "M", detail = "parse error on input `='"})),
+          @?= Right
+            (Just (ParseError, Hit {ref = "M", detail = "parse error on input `='"})),
       testCase "file: rows, comments, zero counts dropped" $
         parseFallbacksFile
           ( "# comment\n\nwire-server "
@@ -75,7 +78,8 @@ tests =
                 { name = "wire-server",
                   sha = shaA,
                   counts =
-                    Map.fromList [(Preprocessed, 11), (Generated, 1), (NoSourceAutogen, 85)]
+                    Map.fromList
+                      [(Preprocessed, 11), (Generated, 1), (NoSourceAutogen, 85)]
                 }
             ],
       testCase "file: bad lines" $ do
@@ -133,7 +137,10 @@ tests =
       testCase "verdict: too-slow only vs any other category" $ do
         fallbackVerdict (Just Map.empty) found [] @?= AsExpected
         fallbackVerdict (Just Map.empty) found [Diff TooSlow 0 1 []] @?= TooSlowDiffers
-        fallbackVerdict (Just Map.empty) found [Diff TooSlow 0 1 [], Diff Generated 1 0 []]
+        fallbackVerdict
+          (Just Map.empty)
+          found
+          [Diff TooSlow 0 1 [], Diff Generated 1 0 []]
           @?= Mismatch,
       testCase "exit 1: mismatch always, a missing or stale row only if required" $ do
         failsBench RowOptional Mismatch @?= True

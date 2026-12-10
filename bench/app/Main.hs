@@ -1,8 +1,9 @@
--- | The benchmark harness (SPEC §10, §11.9; D-76, D-215, D-303, D-357).
+-- | The benchmark harness (SPEC §10, §11.9; D-76, D-215, D-303, D-357,
+-- D-395).
 -- Runs the product binary against the pinned reference projects (D-82),
 -- in browse mode and in diff mode against each project's base commit,
--- and reports the SPEC §10.1 targets, memory, GC pauses and the
--- fallback census.
+-- and reports the SPEC §10.1 targets, memory, GC pauses, the fallback
+-- census, and in diff mode the Changes view and Affected.
 --
 -- Exit codes: 0 when every run worked, even if a target was missed
 -- (§10.3: being slow never fails this); 1 for a broken run (a refs
@@ -10,6 +11,23 @@
 -- is wrong for a reason other than time; 2 for a usage error.
 module Main (main) where
 
+import Bench.Changes
+  ( AffectedReady (..),
+    ChangesPick (..),
+    ChangesReady (..),
+    DeclCandidate (..),
+    RenamesSkipped (..),
+    declCandidates,
+  )
+import Bench.ChangesRun
+  ( AffectedCold (..),
+    ChangesPlan (..),
+    ChangesRun (..),
+    DeclTime (..),
+    getChangesReady,
+    runChanges,
+    timeDecl,
+  )
 import Bench.DiffAnswer (DiffKind (..), worthTiming)
 import Bench.DiffFiles
   ( BlobSizes (..),
@@ -85,6 +103,7 @@ import Bench.Report
     ToolInfo (..),
     renderTable,
   )
+import Bench.Report.Format (showT)
 import Bench.Report.Json (encodeReportJson)
 import Bench.RtsStats (checkUserRtsOpts)
 import Bench.Run
@@ -92,6 +111,7 @@ import Bench.Run
     SessionConfig (..),
     StatsFile (..),
     Timed (..),
+    awaitChanges,
     awaitDone,
     failWith,
     getApi,
@@ -181,6 +201,7 @@ data Options = Options
     steadyRuns :: Int,
     searchRuns :: Int,
     refsRuns :: Int,
+    changesRuns :: Int,
     navIdle :: Int,
     rts :: [String],
     censusOnly :: Bool,
@@ -236,13 +257,18 @@ optionsParser =
     <*> count "steady-runs" 3 "Runs after indexing: pages, search, refs, GC (+ census)"
     <*> count "search-runs" 3 "Runs searching while indexing"
     <*> count "refs-runs" 3 "Runs finding references while indexing"
+    <*> count
+      "changes-runs"
+      3
+      "Diff mode: runs on the Changes view and Affected (worktree: 1)"
     <*> count "nav-idle" 50 "Pages with 0.2-1 s gaps, per steady run"
     <*> ( maybe [] words
             <$> Opt.optional
               ( Opt.strOption $
                   Opt.long "rts"
                     <> Opt.metavar "OPTS"
-                    <> Opt.help "Extra +RTS options for the product, e.g. \"--nonmoving-gc\""
+                    <> Opt.help
+                      "Extra +RTS options for the product, e.g. \"--nonmoving-gc\""
               )
         )
     <*> Opt.switch
@@ -280,7 +306,12 @@ optionsParser =
     count name def help =
       Opt.option
         (Opt.eitherReader (readCount ("--" <> name)))
-        (Opt.long name <> Opt.metavar "N" <> Opt.value def <> Opt.showDefault <> Opt.help help)
+        ( Opt.long name
+            <> Opt.metavar "N"
+            <> Opt.value def
+            <> Opt.showDefault
+            <> Opt.help help
+        )
 
 readCount :: String -> String -> Either String Int
 readCount flag s = case reads s of
@@ -322,6 +353,7 @@ runBench opts rows projects = do
                     steadyRuns = opts.steadyRuns,
                     searchRuns = opts.searchRuns,
                     refsRuns = opts.refsRuns,
+                    changesRuns = opts.changesRuns,
                     navIdle = opts.navIdle,
                     rtsOpts = opts.rts,
                     censusOnly = opts.censusOnly,
@@ -346,7 +378,8 @@ runBench opts rows projects = do
           <> opts.fallbacksFile
           <> ": "
           <> show (map Text.unpack badFallbacks)
-    exitWith (if null failedNames && null badFallbacks then ExitSuccess else ExitFailure 1)
+    exitWith $
+      if null failedNames && null badFallbacks then ExitSuccess else ExitFailure 1
   where
     -- The census is a browse thing (D-357).
     asked = if opts.censusOnly then [Browse] else opts.modes
@@ -408,7 +441,10 @@ runProject opts rows tmp project mode = do
           pure (Just BlobSizes {base = bs, head = hs})
         _ -> pure Nothing
       progress "reading the module list"
-      (trees, pick) <- listModules (cfg "list" TStats) mode project sizes >>= orFail
+      listed <- listModules (cfg "list" TStats) mode project sizes >>= orFail
+      let trees = listed.trees
+          pick = listed.diffPick
+          changesPick = listed.changesPick
       let queue = modeQueueOrder trees
           headQueue = [q | q <- queue, q.side == firstSide]
       fileSizes <- forM headQueue $ \q -> do
@@ -424,6 +460,14 @@ runProject opts rows tmp project mode = do
           expected = lookupExpected project.name project.sha rows
           refs = refsQueries project.name
           steadyRuns = maybe id min rules.maxSteadyRuns opts.steadyRuns
+          changesRuns = maybe id min rules.maxChangesRuns opts.changesRuns
+          changesPlan cp =
+            ChangesPlan
+              { changesRounds = 5,
+                decls = cp.picked,
+                declRounds = 5,
+                affectedRounds = 5
+              }
           diffPlan pk = DiffPlan {filesRounds = 5, files = pk.picked, rounds = 5}
           duringRuns n = if rules.duringRuns then n else 0
           startup tag i =
@@ -433,7 +477,7 @@ runProject opts rows tmp project mode = do
             forM [1 .. n] $ \i -> do
               progress (what <> " " <> show i <> "/" <> show n)
               f i
-      (startups, steadies, during, refsDuring) <-
+      (startups, steadies, during, refsDuring, changesDone) <-
         if opts.censusOnly
           then do
             -- One round of refs: a stale list shows up at once.
@@ -451,7 +495,7 @@ runProject opts rows tmp project mode = do
                     }
             s <- loop "census run" 1 $ \_ ->
               runSteady (cfg "census" TStats) trees plan >>= orFail
-            pure ([], s, [], [])
+            pure ([], s, [], [], [])
           else do
             _ <- loop "warm-up run" opts.warmup $ \i ->
               startup ("warmup-" <> show i) i
@@ -472,6 +516,12 @@ runProject opts rows tmp project mode = do
                         diff = diffPlan <$> pick
                       }
                in runSteady (cfg ("steady-" <> show i) GcStats) trees plan >>= orFail
+            -- Apart from the steady runs, so those stay as in M3 (D-395).
+            cr <- case changesPick of
+              Nothing -> pure []
+              Just cp -> loop "changes run" changesRuns $ \i ->
+                runChanges (cfg ("changes-" <> show i) GcStats) (changesPlan cp)
+                  >>= orFail
             -- While indexing: the first side only (head in diff mode).
             sr <- loop "search-during run" (duringRuns opts.searchRuns) $ \i ->
               runSearchDuring (cfg ("search-" <> show i) TStats) firstSide >>= orFail
@@ -479,7 +529,7 @@ runProject opts rows tmp project mode = do
               Nothing -> pure []
               Just qs -> loop "refs-during run" (duringRuns opts.refsRuns) $ \i ->
                 runRefsDuring (cfg ("refs-" <> show i) TStats) firstSide qs >>= orFail
-            pure (st, sd, sr, rd)
+            pure (st, sd, sr, rd, cr)
       let census = case steadies of
             s : _ -> s.census
             [] -> Nothing
@@ -514,11 +564,13 @@ runProject opts rows tmp project mode = do
             modulesParsed = parsed,
             samples = samples,
             diffPick = pick,
+            changesPick = changesPick,
             startup = startups,
             steady = if opts.censusOnly then [] else steadies,
             searchDuring = during,
             refsQueries = refs,
             refsDuring = refsDuring,
+            changesRuns = changesDone,
             fallbacks =
               if rules.census
                 then
@@ -542,6 +594,7 @@ runProject opts rows tmp project mode = do
                 <> refsWarnings (concatMap (.refsTimes) steadies)
                 <> textWarnings steadies
                 <> diffWarnings mode pick startups steadies
+                <> changesWarnings changesPick changesDone
           }
 
 -- | Text searches that hit the deadline (stopped): once per query.
@@ -595,9 +648,46 @@ diffWarnings mode pick startups steadies =
        | p <- nub [d.path | r <- steadies, d <- r.diffTimes, d.kind == DiffTooSlow]
        ]
 
--- | For messages.
-showT :: (Show a) => a -> Text
-showT = Text.pack . show
+-- | Diff mode (D-395): renames skipped (the renames time is then not
+-- the pass's cost), no entry to diff, too-slow entry diffs, Affected
+-- partial after indexing.
+changesWarnings :: Maybe ChangesPick -> [ChangesRun] -> [Text]
+changesWarnings Nothing _ = []
+changesWarnings (Just pk) runs =
+  [ "changes: renames skipped for "
+      <> r.unitKind
+      <> " ("
+      <> showT r.base
+      <> " x "
+      <> showT r.head
+      <> "): the renames time is not the pass's cost"
+  | r <- pk.answer.renamesSkipped
+  ]
+    <> [ "no changed entry with a line diff: no changes/decl numbers"
+       | null pk.picked
+       ]
+    <> [ "only "
+           <> showT (length pk.picked)
+           <> " entries to diff: the pick stopped after "
+           <> showT askLimit
+           <> " asks"
+       | not (null pk.picked),
+         length pk.picked < pickCount,
+         pk.asked >= askLimit
+       ]
+    <> [ "changes/decl " <> m <> " " <> i <> ": too-slow (over the product's time limit)"
+       | (m, i) <-
+           nub
+             [ (d.candidate.moduleRef, d.candidate.declId)
+             | r <- runs,
+               d <- r.declTimes,
+               d.kind == DiffTooSlow
+             ]
+       ]
+    <> [ "changes run " <> showT i <> ": Affected partial after indexing"
+       | (i, r) <- zip [1 :: Int ..] runs,
+         r.affectedCold.answer.partial
+       ]
 
 -- | Which kind of run a done line came from, for the warnings.
 data RunKind = StartupRunKind | SteadyRunKind | CensusRunKind
@@ -671,13 +761,14 @@ projectWarnings expected parsed doneLines diffs =
 -- macOS a busy one can miss it (Note [Second SIGTERM] in "Bench.Run").
 --
 -- In diff mode it also picks the files for the @diff@ phase (D-358),
--- from @api\/diff-files@ and the blob sizes (base, head).
+-- from @api\/diff-files@ and the blob sizes (base, head), and the
+-- entries for the changes runs (D-395).
 listModules ::
   SessionConfig ->
   Mode ->
   Project ->
   Maybe BlobSizes ->
-  IO (Either RunError (NonEmpty SideModules, Maybe DiffPick))
+  IO (Either RunError Listed)
 listModules cfg mode project sizes = fmap fst <$> withSession cfg steps
   where
     steps s = do
@@ -700,7 +791,10 @@ listModules cfg mode project sizes = fmap fst <$> withSession cfg steps
         pure SideModules {side = side, items = items}
       _ <- awaitDone s
       pick <- traverse (pickDiffs s) sizes
-      pure (trees, pick)
+      changesPick <- case mode of
+        Browse -> pure Nothing
+        _ -> Just <$> pickDecls s
+      pure Listed {trees = trees, diffPick = pick, changesPick = changesPick}
     pickDiffs s blobs = do
       (_, answer) <- getDiffFiles s
       let cands = largestChanged blobs answer.files
@@ -713,6 +807,30 @@ listModules cfg mode project sizes = fmap fst <$> withSession cfg steps
             picked = picked
           }
     worth s c = worthTiming . (.kind) <$> timeDiff s c.file.path
+    -- As D-358's pick, over the entries (D-395).
+    pickDecls s = do
+      _ <- awaitChanges s
+      (t, answer) <- getChangesReady s
+      let cands = declCandidates answer
+      (picked, asked) <- pickFiles (\c -> worthTiming . (.kind) <$> timeDecl s c) cands
+      pure
+        ChangesPick
+          { answer = answer,
+            bodyBytes = BS.length t.response.body,
+            wireBytes = t.response.wireBytes,
+            candidates = length cands,
+            asked = asked,
+            picked = picked
+          }
+
+-- | What the list session learns.
+data Listed = Listed
+  { trees :: NonEmpty SideModules,
+    -- | Diff mode only (D-358).
+    diffPick :: Maybe DiffPick,
+    -- | Diff mode only (D-395).
+    changesPick :: Maybe ChangesPick
+  }
 
 -- | 'Nothing' if we can't read it.
 fileSize :: FilePath -> IO (Maybe Integer)

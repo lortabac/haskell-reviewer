@@ -209,8 +209,9 @@ askLimit = 40
 -- | Ask for each candidate in order; keep the first 'pickCount' that
 -- pass, up to 'askLimit' asks. Also says how many it asked. With
 -- "Bench.DiffAnswer"'s 'worthTiming', a file over the product's text
--- limit drops out by the product's own rule.
-pickFiles :: (Monad m) => (Candidate -> m Bool) -> [Candidate] -> m ([Candidate], Int)
+-- limit drops out by the product's own rule. Also used for the decl
+-- pick (D-395).
+pickFiles :: (Monad m) => (a -> m Bool) -> [a] -> m ([a], Int)
 pickFiles keep = go [] 0
   where
     go kept n cs
