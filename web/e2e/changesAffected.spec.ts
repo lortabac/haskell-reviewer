@@ -152,6 +152,39 @@ test("a use goes to its /changes entry; Source opens at the line", async ({
   await expect(page).toHaveURL(/\/src\/base\/sem\/src\/Callers\.hs#L13$/);
 });
 
+for (const [via, name] of [
+  ["title", "useSig"],
+  ["Source", "Source: useSig"],
+] as const) {
+  test(`Back from a user's ${via} link focuses that user (D-403)`, async ({
+    page,
+    startServer,
+    semanticProject,
+  }) => {
+    const server = await start(startServer, semanticProject.root);
+    await openChanges(page, server);
+    // An entry had focus first: the user wins.
+    await main(page).locator("section.change-entry").first().focus();
+    await expand(page);
+    const key = await user(page, "useSig").getAttribute("data-key");
+    expect(key).not.toBeNull();
+    await user(page, "useSig").getByRole("link", { name, exact: true }).click();
+    await expect(page).not.toHaveURL(/\/changes$/);
+    const answer = page.waitForResponse((r) => isAffected(r.url()));
+    await page.goBack();
+    await answer;
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (document.activeElement as HTMLElement | null)?.dataset.key,
+        ),
+      )
+      .toBe(key);
+    await expect(user(page, "useSig")).toBeFocused();
+    await expect(user(page, "useSig")).toBeInViewport();
+  });
+}
+
 test("no sideways scroll: 1280, 768, 320, open, wide font", async ({
   page,
   startServer,

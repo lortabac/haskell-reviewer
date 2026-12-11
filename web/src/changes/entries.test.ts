@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type ChangeEntry, type DeclRef, decodeChanges } from "../api/changes";
+import {
+  type ChangeEntry,
+  type DeclRef,
+  decodeChanges,
+  entryChanges,
+} from "../api/changes";
 import type { ModuleOrder } from "../modules/order";
 import { changesFixture } from "../../test/changes";
 import {
@@ -9,8 +14,6 @@ import {
   entryHash,
   entryLinks,
   entryKey,
-  isMovement,
-  movementsOnly,
   splitEntries,
   entryOwnHash,
   entryLocation,
@@ -21,10 +24,10 @@ import {
   mainRef,
   markSet,
   moduleRank,
-  openByCount,
+  initiallyOpen,
   parseEntryHash,
 } from "./entries";
-import { filteredText, noMarksNote, pendingText, summaryText } from "./words";
+import { noMarksNote, pendingText, summaryText } from "./words";
 
 function ready() {
   const c = decodeChanges(changesFixture("semantic"));
@@ -162,9 +165,17 @@ describe("groupEntries", () => {
     expect(moved?.modules).toEqual([]);
   });
 
-  it("open up to 500 entries", () => {
-    expect(openByCount(500)).toBe(true);
-    expect(openByCount(501)).toBe(false);
+  it("open at first: all up to 500 but two; over it Signature (D-402)", () => {
+    const open = (total: number) =>
+      entryChanges.filter((c) => initiallyOpen(c, total));
+    expect(open(500)).toEqual([
+      "added",
+      "removed",
+      "signature",
+      "body",
+      "docs",
+    ]);
+    expect(open(501)).toEqual(["signature"]);
   });
 });
 
@@ -288,7 +299,7 @@ describe("entry hash", () => {
   });
 });
 
-describe("movements and split pairs (D-389)", () => {
+describe("split pairs (D-389)", () => {
   const inferred = entry({
     change: "body",
     renamed: true,
@@ -312,16 +323,6 @@ describe("movements and split pairs (D-389)", () => {
     head: ref({ id: "inst:Show:New", kind: "instance", lines: [30, 30] }),
   });
   const plain = entry({ head: ref({ id: "val:g", lines: [5, 6] }) });
-  const moved = entry({ moved: true, head: ref({ id: "val:m" }) });
-
-  it("movements: moved, renamed, following a rename", () => {
-    expect([inferred, follows, plain, moved].map(isMovement)).toEqual([
-      true,
-      true,
-      false,
-      true,
-    ]);
-  });
 
   it("only inferred pairs split", () => {
     expect([inferred, follows, plain].map(canSplit)).toEqual([
@@ -377,27 +378,6 @@ describe("movements and split pairs (D-389)", () => {
       "val:new",
       "val:z",
     ]);
-  });
-
-  it("movements only: halves stay, notices of other entries go", () => {
-    const halves = splitEntries([inferred], new Set([entryKey(inferred)]));
-    const r = movementsOnly(
-      [plain, moved, ...halves],
-      [
-        { kind: "shared-keys", modules: ["A"], id: "val:g", base: 2, head: 2 },
-        { kind: "shared-keys", modules: ["A"], id: "val:m", base: 2, head: 2 },
-        { kind: "renames-skipped", unitKind: "value", base: 9, head: 9 },
-      ],
-    );
-    expect(r.entries.map((e) => mainRef(e)?.id)).toEqual([
-      "val:m",
-      "val:old",
-      "val:new",
-    ]);
-    expect(
-      r.notices.map((n) => (n.kind === "shared-keys" ? n.id : n.kind)),
-    ).toEqual(["val:m", "renames-skipped"]);
-    expect(filteredText(4, 30)).toBe("4 of 30 entries shown (movements only).");
   });
 });
 

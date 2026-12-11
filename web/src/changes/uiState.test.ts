@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   emptyUi,
-  movementsFromSearch,
   readUi,
-  searchWithMovements,
+  searchWithoutOnly,
   uiState,
   writeUi,
 } from "./uiState";
@@ -17,6 +16,7 @@ describe("Changes ui in history state", () => {
       expanded: ["a"],
       split: ["b"],
       focus: "c",
+      user: "u",
       affected: true,
     };
     expect(readUi(uiState(ui))).toEqual(ui);
@@ -28,6 +28,7 @@ describe("Changes ui in history state", () => {
           open: { nope: true, body: "x" },
           expanded: [1, "k"],
           affected: "yes",
+          user: 3,
         },
       }),
     ).toEqual({ ...emptyUi, expanded: ["k"] });
@@ -42,11 +43,10 @@ describe("Changes ui in history state", () => {
     });
   });
 
-  it("?only=movements", () => {
-    expect(movementsFromSearch("?only=movements")).toBe(true);
-    expect(movementsFromSearch("?only=flagged")).toBe(false);
-    expect(searchWithMovements("", true)).toBe("?only=movements");
-    expect(searchWithMovements("?only=movements&x=1", false)).toBe("?x=1");
-    expect(searchWithMovements("?only=movements", false)).toBe("");
+  it("drops the old ?only= (D-402)", () => {
+    expect(searchWithoutOnly("")).toBeUndefined();
+    expect(searchWithoutOnly("?x=1")).toBeUndefined();
+    expect(searchWithoutOnly("?only=movements&x=1")).toBe("?x=1");
+    expect(searchWithoutOnly("?only=movements")).toBe("");
   });
 });

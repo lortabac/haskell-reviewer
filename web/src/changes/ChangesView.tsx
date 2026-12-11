@@ -57,10 +57,10 @@ import { NotFound } from "../NotFound";
 import { PageTitle } from "../PageTitle";
 import { useSession } from "../session";
 import { Reason } from "../ui/Reason";
+import { keepClosedInView, trackHeight } from "../ui/stickyHeight";
 import { DeclDiff, type SourceOf } from "./DeclDiff";
 import {
   canSplit,
-  closedGroups,
   entryFlags,
   entryKey,
   entryCopyText,
@@ -73,13 +73,12 @@ import {
   groupEntries,
   hasNoMarks,
   idName,
+  initiallyOpen,
   type MainSide,
   mainRef,
   markSet,
   moduleRank,
   type ModuleSection,
-  movementsOnly,
-  openByCount,
   parseEntryHash,
   type ShownEntry,
   splitEntries,
@@ -91,16 +90,14 @@ import { useChanges } from "./store";
 import {
   type ChangesUi,
   emptyUi,
-  movementsFromSearch,
   readUi,
-  searchWithMovements,
+  searchWithoutOnly,
   uiState,
   writeUi,
 } from "./uiState";
 import {
   changesTexts,
   copyOf,
-  filteredText,
   groupTitles,
   moduleMovedText,
   noMarksNote,
@@ -194,7 +191,17 @@ function ChangesPage(): JSX.Element {
       { defer: true },
     ),
   );
-  const movements = createMemo(() => movementsFromSearch(location.search));
+  // An old ?only=movements URL (D-402): everything shows, and the URL
+  // drops it, so a permalink made from it doesn't carry it on.
+  onMount(() => {
+    const s = searchWithoutOnly(location.search);
+    if (s === undefined) return;
+    navigate(changesPath + s + location.hash, {
+      replace: true,
+      scroll: false,
+      state: uiState(untrack(ui)),
+    });
+  });
 
   // Wait for both trees: the order would change under the reader.
   const treesKnown = () =>
@@ -227,14 +234,10 @@ function ChangesPage(): JSX.Element {
     const r = ready();
     const es = all();
     if (r === undefined || es === undefined) return undefined;
-    const kept = movements()
-      ? movementsOnly(es, r.notices)
-      : { entries: es, notices: r.notices };
     return {
-      ...groupEntries(kept.entries, kept.notices, rank()),
+      ...groupEntries(es, r.notices, rank()),
       total: es.length,
       others: r.others,
-      // Movements only doesn't hide Affected (Q8).
       affected: hasTargets(r.entries),
     };
   });
@@ -319,12 +322,6 @@ function ChangesPage(): JSX.Element {
     generation: () => generation() ?? 0,
     sourceOf,
   };
-  const setMovements = (on: boolean) =>
-    navigate(
-      changesPath + searchWithMovements(location.search, on) + location.hash,
-      { scroll: false, state: uiState(untrack(ui)) },
-    );
-
   // Keys and header (D-379, D-388).
   const step = (dir: 1 | -1) => () =>
     (root !== undefined && stepSection(root, dir, entrySel)) ||
@@ -441,11 +438,27 @@ function ChangesPage(): JSX.Element {
   // each focus change: browsers limit how often a page may call
   // replaceState. On Back the URL has changed already: that entry is
   // not ours, nothing is written.
+  // A followed Affected user's link (D-403) saves that user instead.
+  // Its click tells us: WebKit doesn't focus a link on click, so focus
+  // may be on the body.
+  let followed: string | undefined;
+  const followedUser = (): string | undefined => {
+    const k = followed;
+    followed = undefined;
+    if (k === undefined) return undefined;
+    const a = document.activeElement;
+    if (a === null || a === document.body) return k;
+    return a.closest<HTMLElement>("li.affected-user")?.dataset.key === k
+      ? k
+      : undefined;
+  };
   const saveFocus = () => {
     if (window.location.pathname !== untrack(pagePath)) return;
-    const key = focus.get()?.dataset.key;
-    if (untrack(ui).focus === key) return;
-    update((u) => ({ ...u, focus: key }));
+    const user = followedUser();
+    const key = user === undefined ? focus.get()?.dataset.key : undefined;
+    const u = untrack(ui);
+    if (u.focus === key && u.user === user) return;
+    update((u) => ({ ...u, focus: key, user }));
   };
   useBeforeLeave(() => saveFocus());
   onMount(() => {
@@ -458,7 +471,10 @@ function ChangesPage(): JSX.Element {
   // (a reload) doesn't focus it again. Only when focus is nowhere or
   // in the page: never taken from the header or the sidebar.
   let restore = first.focus;
-  let handled: string | undefined;
+  // Back to a followed Affected user: that user gets focus, not the
+  // entry of the hash.
+  let handled: string | undefined =
+    first.user === undefined ? undefined : untrack(() => location.hash);
   const mayFocus = () => {
     const a = document.activeElement;
     return (
@@ -466,6 +482,14 @@ function ChangesPage(): JSX.Element {
       a === document.body ||
       (root !== undefined && root.contains(a))
     );
+  };
+  // The followed user is drawn (or a complete answer lacks it): focus
+  // it, once (D-403).
+  const restoreUser = (el: HTMLElement | undefined) => {
+    update((u) => ({ ...u, user: undefined }));
+    if (el === undefined || !mayFocus()) return;
+    el.scrollIntoView({ block: "start" });
+    el.focus({ preventScroll: true });
   };
   // Focus the entry a hash names, or say why not. Gives a cancel.
   const land = (hash: string, shown: HTMLElement[]): (() => void) => {
@@ -477,14 +501,7 @@ function ChangesPage(): JSX.Element {
             (e) => e.dataset.ref === want.ref && e.dataset.id === want.id,
           );
     if (el !== undefined) return focusEntry(el);
-    const hidden =
-      want !== undefined &&
-      movements() &&
-      (all() ?? []).some((e) => {
-        const r = mainRef(e);
-        return r?.modules[0] === want.ref && r.id === want.id;
-      });
-    keys?.say(hidden ? changesTexts.hiddenByFilter : changesTexts.notFound);
+    keys?.say(changesTexts.notFound);
     return () => {};
   };
   // A link to an entry (Affected's uses): a new hash goes through the
@@ -535,7 +552,6 @@ function ChangesPage(): JSX.Element {
     }),
   );
 
-  const filterTip = createUniqueId();
   return (
     <LinksContext.Provider value={noLinks}>
       <PageTitle text={changesTexts.title} />
@@ -551,28 +567,8 @@ function ChangesPage(): JSX.Element {
                 <p class="changes-summary">
                   {g().total === 0
                     ? changesTexts.empty
-                    : !movements()
-                      ? summaryText(g().entries, g().modules)
-                      : g().entries === 0
-                        ? changesTexts.noMovements
-                        : filteredText(g().entries, g().total)}
+                    : summaryText(g().entries, g().modules)}
                 </p>
-                <Show when={g().total > 0}>
-                  <p class="changes-filter">
-                    <label data-tip={changesTexts.movementsTip}>
-                      <input
-                        type="checkbox"
-                        checked={movements()}
-                        aria-describedby={filterTip}
-                        onChange={(ev) =>
-                          setMovements(ev.currentTarget.checked)
-                        }
-                      />{" "}
-                      {changesTexts.movements}
-                    </label>
-                    <Reason id={filterTip} why={changesTexts.movementsTip} />
-                  </p>
-                </Show>
                 <For each={g().notices}>
                   {(n) => <Notice notice={n} moduleName={moduleName} />}
                 </For>
@@ -580,7 +576,7 @@ function ChangesPage(): JSX.Element {
                   {(group) => (
                     <GroupView
                       group={group}
-                      open={openByCount(g().total)}
+                      open={initiallyOpen(group.change, g().total)}
                       moduleName={moduleName}
                       page={page}
                     />
@@ -597,6 +593,14 @@ function ChangesPage(): JSX.Element {
                     moduleName={moduleName}
                     entryHref={(hash) => withBase(base(), page.hrefOf(hash))}
                     goEntry={goEntry}
+                    onFollow={(k) => {
+                      // The leave (if any) runs in this click: then
+                      // forget it, so a click that stays can't leak.
+                      followed = k;
+                      setTimeout(() => (followed = undefined));
+                    }}
+                    restoreUser={first.user}
+                    onRestore={restoreUser}
                   />
                 </Show>
               </>
@@ -651,20 +655,27 @@ function GroupView(props: {
     props.group.modules.reduce((n, m) => n + m.entries.length, 0);
   // Set once: then it's the reader's (kept in the history entry).
   const open = untrack(
-    () =>
-      props.page.ui().open[props.group.change] ??
-      (props.open && !closedGroups.has(props.group.change)),
+    () => props.page.ui().open[props.group.change] ?? props.open,
   );
+  // The summary sticks (D-401): its height places the module headings.
+  let details: HTMLDetailsElement | undefined;
+  let summary: HTMLElement | undefined;
+  onMount(() => {
+    if (details !== undefined && summary !== undefined)
+      onCleanup(trackHeight(summary, details, "--changes-sum-h"));
+  });
   return (
     <details
       class="change-group"
       data-change={props.group.change}
       open={open}
-      on:toggle={(ev) =>
-        props.page.setOpen(props.group.change, ev.currentTarget.open)
-      }
+      ref={(el) => (details = el)}
+      on:toggle={(ev) => {
+        props.page.setOpen(props.group.change, ev.currentTarget.open);
+        keepClosedInView(ev.currentTarget);
+      }}
     >
-      <summary>
+      <summary ref={(el) => (summary = el)}>
         <h2>
           {groupTitles[props.group.change]} ({count()})
         </h2>
@@ -691,9 +702,17 @@ function ModuleView(props: {
   page: PageApi;
 }): JSX.Element {
   const m = () => props.module;
+  // The heading sticks under the group's (D-401): its height places
+  // the entries when j / k scrolls.
+  let section: HTMLElement | undefined;
+  let h3: HTMLElement | undefined;
+  onMount(() => {
+    if (section !== undefined && h3 !== undefined)
+      onCleanup(trackHeight(h3, section, "--changes-h3-h"));
+  });
   return (
-    <section class="change-module">
-      <h3>
+    <section class="change-module" ref={(el) => (section = el)}>
+      <h3 ref={(el) => (h3 = el)}>
         <A href={docsHref(m().side, m().ref)}>
           {props.moduleName(m().ref, m().side)}
         </A>{" "}

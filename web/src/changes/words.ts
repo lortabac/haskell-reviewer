@@ -40,12 +40,6 @@ export const changesTexts = {
   headLine: "Head line",
   change: "Change",
   code: "Code",
-  // Movements only (D-389, the human's words).
-  movements: "Movements only",
-  movementsTip:
-    "Keep only entries that moved or were renamed, even when they also changed in other ways",
-  noMovements: "No movements.",
-  hiddenByFilter: "Not shown: Movements only is on.",
   // Other changes.
   others: "Other changes",
   tooSlow: "Diff too slow: see the file diff",
@@ -63,11 +57,6 @@ function plural(n: number, one: string, many: string): string {
 // "30 entries in 19 modules."
 export function summaryText(entries: number, modules: number): string {
   return `${plural(entries, "entry", "entries")} in ${plural(modules, "module", "modules")}.`;
-}
-
-// "4 of 30 entries shown (movements only)."
-export function filteredText(shown: number, total: number): string {
-  return `${shown} of ${plural(total, "entry", "entries")} shown (movements only).`;
 }
 
 // A half's pill: the declaration it was paired with.

@@ -12,6 +12,7 @@ import {
   createGenerationState,
   type GenerationState,
 } from "../events/generation";
+import { emptyUi, readUi, uiState } from "./uiState";
 import { changesTexts } from "./words";
 
 const entrySel = "section.change-entry";
@@ -319,6 +320,7 @@ function openWith(
   changes: Uint8Array | (() => Uint8Array),
   decl: (url: string) => [number, unknown] = () => [200, bodyDecl],
   generation?: GenerationState,
+  state: unknown = null,
 ) {
   const calls: string[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
@@ -353,7 +355,7 @@ function openWith(
     url,
     undefined,
     undefined,
-    null,
+    state,
     diffSession,
     generation,
   );
@@ -369,6 +371,27 @@ const entryOf = (main: HTMLElement, title: string) => {
   if (e === undefined) throw new Error(`no entry ${title}`);
   return e;
 };
+
+describe("groups open at first (D-402)", () => {
+  it("the reader's choice wins over the default", async () => {
+    const { main } = openWith(
+      "/tok/changes",
+      readyWith(),
+      undefined,
+      undefined,
+      uiState({ ...emptyUi, open: { signature: false, formatting: true } }),
+    );
+    await loaded(main);
+    const open = (c: string) =>
+      main.querySelector<HTMLDetailsElement>(
+        `details.change-group[data-change="${c}"]`,
+      )?.open;
+    expect(open("signature")).toBe(false);
+    expect(open("formatting")).toBe(true);
+    expect(open("added")).toBe(true);
+    expect(open("moved-or-renamed")).toBe(false);
+  });
+});
 
 describe("Changes entries (D-389)", () => {
   it("s shows and hides the focused entry's diff, with marks", async () => {
@@ -458,53 +481,23 @@ describe("Changes entries (D-389)", () => {
     ).toBe("true");
   });
 
-  it("Movements only: the URL, the summary, the hash kept, a hidden hash", async () => {
-    const { main } = openWith("/tok/changes#Body@val%3AbodyF", readyWith());
-    await loaded(main);
-    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
-    const box = main.querySelector<HTMLInputElement>(
-      ".changes-filter input[type=checkbox]",
-    )!;
-    expect(box.checked).toBe(false);
-    box.focus();
-    box.click();
-    await vi.waitFor(() =>
-      expect(window.location.search).toBe("?only=movements"),
-    );
-    expect(window.location.hash).toBe("#Body@val%3AbodyF");
-    await vi.waitFor(() =>
-      expect(main.querySelector(".changes-summary")?.textContent).toBe(
-        "4 of 30 entries shown (movements only).",
-      ),
-    );
-    expect(
-      entries(main).map((e) => e.querySelector(".change-title")?.textContent),
-    ).toEqual(["movedSig", "newBody", "movedF", "newName"]);
-    // The hash was handled: focus stays on the box.
-    expect(document.activeElement).toBe(box);
+  it("an old ?only=movements URL shows everything, and drops it (D-402)", async () => {
+    const plain = openWith("/tok/changes", readyWith());
+    await loaded(plain.main);
+    const all = entries(plain.main).length;
+    const summary = plain.main.querySelector(".changes-summary")?.textContent;
     unmountApp();
-    const again = openWith(
-      "/tok/changes?only=movements#Body@val%3AbodyF",
+    const { main } = openWith(
+      "/tok/changes?only=movements&x=1#Body@val%3AbodyF",
       readyWith(),
     );
-    await loaded(again.main);
-    await vi.waitFor(() => expect(status()).toBe(changesTexts.hiddenByFilter));
-  });
-
-  it("no movements: says so", async () => {
-    const { main } = openWith(
-      "/tok/changes?only=movements",
-      readyWith((a) => {
-        const es = a.entries as { moved: boolean; renamed: boolean }[];
-        a.entries = es.filter((e) => !e.moved && !e.renamed);
-        a.notices = [];
-      }),
-    );
-    await vi.waitFor(() =>
-      expect(main.querySelector(".changes-summary")?.textContent).toBe(
-        changesTexts.noMovements,
-      ),
-    );
+    await loaded(main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
+    expect(window.location.search).toBe("?x=1");
+    expect(window.location.hash).toBe("#Body@val%3AbodyF");
+    expect(entries(main)).toHaveLength(all);
+    expect(main.querySelector(".changes-summary")?.textContent).toBe(summary);
+    expect(main.querySelector("input[type=checkbox]")).toBeNull();
   });
 
   it("Show as removed + added, then Pair again", async () => {
@@ -1127,8 +1120,8 @@ describe("Affected (not modified) (D-393)", () => {
     expect(section(main)).toBeNull();
   });
 
-  it("Movements only doesn't hide it, and it is no j / k stop", async () => {
-    const { main } = openAffected("/tok/changes?only=movements", () => [
+  it("it is no j / k stop", async () => {
+    const { main } = openAffected("/tok/changes", () => [
       200,
       semanticAffected(),
     ]);
@@ -1165,6 +1158,92 @@ describe("Affected (not modified) (D-393)", () => {
     await vi.waitFor(() => expect(users(page)).toHaveLength(5));
     expect(section(page)!.open).toBe(true);
     expect(asked()).toBe(2);
+  });
+
+  const userKey = (main: HTMLElement, title: string) =>
+    (userOf(main, title) as HTMLElement).dataset.key;
+
+  it.each([".affected-title", ".affected-source"])(
+    "Back from a user's %s link focuses that user (D-403)",
+    async (link) => {
+      const { main } = openAffected("/tok/changes", () => [
+        200,
+        semanticAffected(),
+      ]);
+      await loaded(main);
+      // An entry had focus before: the user wins.
+      entryOf(main, "bodyF").focus();
+      toggle(main);
+      await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+      const key = userKey(main, "useSig");
+      expect(key).toBeDefined();
+      // A click focuses the link (or, in WebKit, the row).
+      const a = userOf(main, "useSig").querySelector<HTMLAnchorElement>(link)!;
+      a.focus();
+      a.click();
+      await vi.waitFor(() =>
+        expect(window.location.pathname).not.toBe("/tok/changes"),
+      );
+      window.history.back();
+      await vi.waitFor(() =>
+        expect(window.location.pathname).toBe("/tok/changes"),
+      );
+      await vi.waitFor(() =>
+        expect(
+          (document.activeElement as HTMLElement | null)?.dataset.key,
+        ).toBe(key),
+      );
+      expect(document.activeElement?.matches("li.affected-user")).toBe(true);
+      // Once: the ui forgets it.
+      expect(readUi(window.history.state)?.user).toBeUndefined();
+    },
+  );
+
+  it("Back to a user: waits for its row; not with focus in the header", async () => {
+    const [ix, setIx] = createSignal<Indexing>();
+    const now = vi.spyOn(Date, "now");
+    let t = 100_000;
+    now.mockImplementation(() => t);
+    let answer = semanticAffected();
+    const { main, asked } = openAffected("/tok/changes", () => [200, answer], {
+      indexing: ix,
+    });
+    await loaded(main);
+    toggle(main);
+    await vi.waitFor(() => expect(users(main)).toHaveLength(5));
+    userOf(main, "useSig")
+      .querySelector<HTMLAnchorElement>(".affected-title")!
+      .click();
+    await vi.waitFor(() =>
+      expect(window.location.pathname).not.toBe("/tok/changes"),
+    );
+    // Back: a partial answer without the user.
+    const full = semanticAffected();
+    answer = {
+      ...full,
+      partial: true,
+      users: (full.users as { id: string }[]).filter(
+        (u) => u.id !== "val:useSig",
+      ),
+    };
+    window.history.back();
+    const page = () => document.querySelector("main") as HTMLElement;
+    await vi.waitFor(() => expect(users(page())).toHaveLength(4));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.activeElement?.matches("li.affected-user")).toBe(false);
+    expect(readUi(window.history.state)?.user).toBeDefined();
+    // Focus goes to the header; then the user shows: focus stays.
+    const head = document.querySelector<HTMLElement>("header button")!;
+    head.focus();
+    answer = full;
+    t += 2000;
+    setIx({ generation: 1, side: "base", total: 40, ready: 20, failed: 0 });
+    await vi.waitFor(() => expect(users(page())).toHaveLength(5));
+    await vi.waitFor(() =>
+      expect(readUi(window.history.state)?.user).toBeUndefined(),
+    );
+    expect(document.activeElement).toBe(head);
+    expect(asked()).toBeGreaterThanOrEqual(3);
   });
 
   it("a reload keeps the ui: Affected open, a diff open, a split pair", async () => {
@@ -1210,7 +1289,7 @@ describe("Affected (not modified) (D-393)", () => {
     ).toBe("removed");
   });
 
-  it("Movements only and a split pair: no new fetch, same section", async () => {
+  it("a split pair: no new fetch, same section", async () => {
     const { main, asked } = openAffected("/tok/changes", () => [
       200,
       semanticAffected(),
@@ -1220,16 +1299,6 @@ describe("Affected (not modified) (D-393)", () => {
     await vi.waitFor(() => expect(users(main)).toHaveLength(5));
     const before = section(main);
     const link = users(main)[0]!.querySelector("a")!;
-    main
-      .querySelector<HTMLInputElement>(".changes-filter input[type=checkbox]")!
-      .click();
-    await vi.waitFor(() =>
-      expect(window.location.search).toBe("?only=movements"),
-    );
-    main
-      .querySelector<HTMLInputElement>(".changes-filter input[type=checkbox]")!
-      .click();
-    await vi.waitFor(() => expect(window.location.search).toBe(""));
     entryOf(main, "newBody")
       .querySelector<HTMLButtonElement>(
         "button.change-action:not(.change-diff-toggle)",

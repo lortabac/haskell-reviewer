@@ -35,7 +35,7 @@ export const groupOrder: readonly EntryChange[] = [
 ];
 
 // Always closed at first (SPEC §4.6).
-export const closedGroups: ReadonlySet<EntryChange> = new Set([
+const closedGroups: ReadonlySet<EntryChange> = new Set([
   "moved-or-renamed",
   "formatting",
 ]);
@@ -43,8 +43,11 @@ export const closedGroups: ReadonlySet<EntryChange> = new Set([
 // Groups open at first up to this many entries in all (G18, as D-336).
 export const openAllUpTo = 500;
 
-export function openByCount(entries: number): boolean {
-  return entries <= openAllUpTo;
+// A group open at first: up to openAllUpTo entries in all, all but the
+// closed ones; over it, only Signature (D-402).
+export function initiallyOpen(change: EntryChange, total: number): boolean {
+  if (closedGroups.has(change)) return false;
+  return total <= openAllUpTo || change === "signature";
 }
 
 export type MainSide = "base" | "head";
@@ -199,11 +202,6 @@ function byKindLine(a: ChangeEntry, b: ChangeEntry): number {
   );
 }
 
-// Moved or renamed, following a rename too (D-389).
-export function isMovement(e: ChangeEntry): boolean {
-  return e.moved || e.renamed || e.link?.kind === "follows";
-}
-
 // An entry's key on the page: its main side, module, id and first
 // line. A split pair's added half has the pair's key.
 export function entryKey(e: ChangeEntry): string {
@@ -273,31 +271,6 @@ export function splitEntries(
     });
   }
   return out;
-}
-
-// Movements only (D-389): moved or renamed entries, halves too; notices
-// about moves and renames, and shared keys of an entry still there.
-export function movementsOnly(
-  entries: readonly ShownEntry[],
-  notices: readonly ChangesNotice[],
-): { entries: ShownEntry[]; notices: ChangesNotice[] } {
-  const kept = entries.filter((e) => isMovement(e) || e.half !== undefined);
-  const has = (n: SharedKeys) => {
-    const mod = n.modules[0];
-    return kept.some((e) =>
-      [e.base, e.head].some(
-        (r) =>
-          r !== null &&
-          r.id === n.id &&
-          mod !== undefined &&
-          r.modules.includes(mod),
-      ),
-    );
-  };
-  return {
-    entries: kept,
-    notices: notices.filter((n) => n.kind !== "shared-keys" || has(n)),
-  };
 }
 
 // The first module section with an entry of that key.
