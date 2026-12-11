@@ -1428,7 +1428,9 @@ sendApiQuery method headers reqBody query api path = do
         { current = pure live,
           lineDiff = api.lineDiff,
           declDiff = api.declDiff,
-          affected = api.affected
+          affected = api.affected,
+          clock = systemClock,
+          tracer = noTracer
         }
   clients <- newClients
   let events =

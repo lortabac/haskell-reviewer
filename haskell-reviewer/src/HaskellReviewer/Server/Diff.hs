@@ -69,6 +69,7 @@ import HaskellReviewer.Core.SemanticDiff.DeclDiff (DeclLine)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.Similarity (Score (..))
 import HaskellReviewer.Core.Tokens (Tokens)
+import HaskellReviewer.Effects.Clock (Clock)
 import HaskellReviewer.Effects.DiffLimit
   ( GuardedDeclDiff,
     GuardedDiff (..),
@@ -78,6 +79,7 @@ import HaskellReviewer.Effects.DiffLimit
 import HaskellReviewer.Effects.FileSystem (ReadError (..))
 import HaskellReviewer.Effects.Log (exceptionMessage, logInfo)
 import HaskellReviewer.Effects.Source (sourceBlob)
+import HaskellReviewer.Effects.Trace (Tracer)
 import HaskellReviewer.Server.Api
   ( FilesApi (..),
     cannotList,
@@ -175,7 +177,11 @@ data DiffRoutes = DiffRoutes
     declDiff :: Whitespace -> Pair Tokens -> Pair [DeclLine] -> IO GuardedDeclDiff,
     -- | api\/changes\/affected's scans, over both sides of one
     -- generation. Production: 'HaskellReviewer.Server.Affected.findAffected'.
-    affected :: Pair Snapshot -> AffectedPlan -> IO AffectedList
+    affected :: Pair Snapshot -> AffectedPlan -> IO AffectedList,
+    -- | Times api\/changes\/affected's request and encode spans.
+    clock :: !Clock,
+    -- | Where those spans go.
+    tracer :: !Tracer
   }
 
 -- | See Note [Diff route]. 'Nothing': browse mode.

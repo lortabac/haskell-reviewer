@@ -824,7 +824,9 @@ serveSides deps logger opts root config langs listers tracer shutdown t0 w0 = do
                       { current = diffCurrent live,
                         lineDiff = guardedLineDiff diffTimeLimit,
                         declDiff = guardedDeclDiff diffTimeLimit,
-                        affected = findAffected logger deps.clock tracer
+                        affected = findAffected logger deps.clock tracer,
+                        clock = deps.clock,
+                        tracer = tracer
                       }
               routes =
                 Routes
