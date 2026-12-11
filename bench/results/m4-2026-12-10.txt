@@ -1,0 +1,896 @@
+haskell-reviewer bench
+modes: browse,range,worktree; runs: 10 start-up + 1 warm-up, 3 steady, 3 search-during, 3 refs-during, 3 changes; RTS: product defaults
+RLIMIT_NOFILE: soft=1024 hard=524288
+load average at start: 1.23 1.07 0.87
+
+== optparse-applicative (small, browse, 34 modules listed, 34 parsed)
+start-up, 10 runs, ms, median [min-max]:
+  URL 24.2 [20.7-24.8] | accepting 26.2 [22.7-26.9]
+  UI usable 221.2 [156.7-254.2] (177.9 KiB on the wire, first run)
+    shell 26.2, assets 34.9, prefs 206.3, modules 208.4, search 205.4, module 220.3, files 202.8 (first search partial in 10)
+  on-demand module: median 35.7, p95 73.9, max 73.9 (10); last-queued Setup, largest Main, middle Examples.Alternatives
+  indexing done (harness) 242.5 [185.6-252.0] | product 60.0 [51.0-66.0] | span 60.5
+  done line: 34 modules, 34 ready, 0 failed, 0 text only (first run)
+  stop 41.9 [36.3-45.3]
+steady, 3 runs after indexing, ms:
+  navigation back to back: median 1.2, p95 4.6, max 5.9 (102)
+  navigation with idle gaps: median 3.3, p95 7.4, max 10.3 (150)
+  source back to back: median 1.1, p95 4.8, max 12.1 (102)
+  source with idle gaps: median 3.2, p95 7.4, max 10.5 (150)
+  search: median 0.2, p95 0.8, max 1.9 (300)
+  refs: median 3.1, p95 6.7, max 8.5 (90)
+    Options.Applicative.Types type:Parser: median 5.0, p95 8.5, max 8.5; total 145, sent 145, 3.4 KiB
+    Options.Applicative.Types type:ParserInfo: median 4.4, p95 7.0, max 7.0; total 45, sent 45, 1.7 KiB
+    Options.Applicative.Types field:ParserInfo.infoParser: median 2.0, p95 4.2, max 4.2; total 15, sent 15, 0.8 KiB
+    Options.Applicative.Builder val:long: median 3.2, p95 3.5, max 3.5; total 105, sent 105, 2.7 KiB
+    Options.Applicative.Builder val:strOption: median 2.8, p95 3.4, max 3.4; total 45, sent 45, 1.3 KiB
+    Options.Applicative.Extra val:hsubparser: median 1.1, p95 2.7, max 2.7; total 15, sent 15, 0.6 KiB
+  text search (limit 8, after the load): median 0.2, p95 0.4, max 0.8 (150)
+    first (loads the store): 6.0, 2.7, 2.9; page (limit 1000): median 0.2, p95 2.5, max 2.9
+    "e": median 0.4, p95 0.5, max 0.5; total 5909 lines in 69 files
+    "where": median 0.3, p95 0.5, max 0.5; total 203 lines in 36 files
+    "import qualified": median 0.2, p95 0.3, max 0.3; total 29 lines in 9 files
+    "ByteString": median 0.1, p95 0.7, max 0.7; total 1 line in 1 file
+    "<$>": median 0.2, p95 0.3, max 0.3; total 114 lines in 23 files
+    "zzqqxx": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    "ü": median 0.1, p95 0.3, max 0.3; total 0 lines in 0 files
+    "-- This program is free software: you can redistribute it and/or modify": median 0.1, p95 0.8, max 0.8; total 0 lines in 0 files
+    "a "b": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    "TODO": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    page "e": 2.5, sent 1000, 31.6 KiB
+    page "where": 0.6, sent 203, 3.4 KiB
+    page "import qualified": 0.3, sent 29, 0.7 KiB
+    page "ByteString": 0.2, sent 1, 0.3 KiB
+    page "<$>": 0.4, sent 114, 2.8 KiB
+    page "zzqqxx": 0.1, sent 0, 0.2 KiB
+    page "ü": 0.1, sent 0, 0.2 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 0.1, sent 0, 0.2 KiB
+    page "a "b": 0.1, sent 0, 0.2 KiB
+    page "TODO": 0.1, sent 0, 0.2 KiB
+  GC: 418 pauses, 412 major (412 after indexing); max 5.0, max major 5.0, p99 4.0; max major after indexing 5.0, max live after indexing 4.7 MiB
+      max during indexing 5.0, after 5.0; paused 1370.0 in total
+  major GC by phase: census 0, pages 1 (max 4.0), sources 2 (max 4.0), pages_idle 200 (max 5.0), sources_idle 200 (max 4.0), search 0, refs 0, text 0, end_idle 6 (max 4.0), stop 3 (max 1.0)
+search during indexing, 3 runs, report only, ms: median 0.3, p95 0.8, max 162.5 (217); 240 queries, 217 partial
+refs during indexing, 3 runs, report only, ms: median 5.9, p95 215.1, max 215.1 (10); 10 of them partial
+  first answer median 213.1; rounds 1, 1, 1; indexing +6.7% vs start-up
+fallbacks: as expected; got: none
+memory, MiB, max over runs: max_mem_in_use start-up 619.0 / steady 663.0, max_live 4.7, idle RSS after indexing 582.0 / after the steady work 585.8, peak RSS 603.9 (at done 567.4)
+
+== optparse-applicative (small, range --diff 5377a34d..a6ca1a25, 65 modules listed, 65 parsed; head 34/34, base 31/31)
+start-up, 10 runs, ms, median [min-max]:
+  URL 31.7 [26.6-37.8] | accepting 33.7 [28.6-40.2]
+  UI usable 297.3 [280.3-406.5] (all runs) (177.8 KiB on the wire, first run)
+    base's page (2 runs, not a target): 293.7 [287.3-300.0]
+    shell 33.7, assets 42.8, prefs 278.3, session 277.7, modules 278.3, search 278.2, module 297.3, files 277.1, diff-files (not in UI usable) 278.5 (first search partial in 10)
+  on-demand module: median 24.8, p95 77.8, max 77.8 (10); last-queued head:Setup, largest head:Main, middle head:Examples.ParserGroup.DuplicateCommandGroups, last-queued base:Setup
+  indexing done (harness) 347.0 [323.2-412.7] | product 71.0 [64.0-84.0] | span 71.5
+  done line: 65 modules, 65 ready, 0 failed, 0 text only (first run)
+  stop 40.0 [37.4-47.5]
+  diff (counts of the first run): changed 21 on head, 18 on base; pairing 28 changed, 0 renamed in 0.6 ms (median)
+  changes (report only): answer since start 359.6 [335.6-430.3], from the URL 329.6 [303.8-392.5], after done 12.7 [11.5-17.6]
+    line 358.1, fetch 1.3 (4.5 KiB on the wire); at the UI: pending 0/39 (first run)
+    server: waited 71.5, compute 11.4 (lines 2.9, match 3.5, renames 0.7, other 2.5, encode 1.6), medians
+steady, 3 runs after indexing, ms (per-query lines: head only; the JSON has both):
+  navigation back to back (head): median 1.3, p95 5.7, max 7.0 (102)
+  navigation with idle gaps (head): median 2.7, p95 7.0, max 25.8 (150)
+  source back to back (head): median 1.0, p95 3.5, max 12.0 (102)
+  source with idle gaps (head): median 3.0, p95 7.3, max 10.3 (150)
+  search (head): median 0.2, p95 0.6, max 1.9 (300)
+  refs (head): median 3.0, p95 5.1, max 5.4 (90)
+    Options.Applicative.Types type:Parser: median 4.9, p95 5.4, max 5.4; total 145, sent 145, 3.4 KiB
+    Options.Applicative.Types type:ParserInfo: median 4.4, p95 4.9, max 4.9; total 45, sent 45, 1.7 KiB
+    Options.Applicative.Types field:ParserInfo.infoParser: median 2.0, p95 3.2, max 3.2; total 15, sent 15, 0.8 KiB
+    Options.Applicative.Builder val:long: median 3.1, p95 4.5, max 4.5; total 105, sent 105, 2.7 KiB
+    Options.Applicative.Builder val:strOption: median 2.7, p95 4.8, max 4.8; total 45, sent 45, 1.3 KiB
+    Options.Applicative.Extra val:hsubparser: median 0.9, p95 1.4, max 1.4; total 15, sent 15, 0.6 KiB
+  text search (limit 8, after the load) (head): median 0.1, p95 0.4, max 0.5 (150)
+    first (loads the store): 2.5, 2.2, 2.0; page (limit 1000): median 0.2, p95 2.5, max 3.5
+    "e": median 0.4, p95 0.4, max 0.4; total 5909 lines in 69 files
+    "where": median 0.2, p95 0.3, max 0.3; total 203 lines in 36 files
+    "import qualified": median 0.2, p95 0.3, max 0.3; total 29 lines in 9 files
+    "ByteString": median 0.1, p95 0.2, max 0.2; total 1 line in 1 file
+    "<$>": median 0.2, p95 0.5, max 0.5; total 114 lines in 23 files
+    "zzqqxx": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    "ü": median 0.1, p95 0.1, max 0.1; total 0 lines in 0 files
+    "-- This program is free software: you can redistribute it and/or modify": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    "a "b": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    "TODO": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    page "e": 2.5, sent 1000, 31.6 KiB
+    page "where": 0.6, sent 203, 3.4 KiB
+    page "import qualified": 0.3, sent 29, 0.7 KiB
+    page "ByteString": 0.2, sent 1, 0.3 KiB
+    page "<$>": 0.4, sent 114, 2.8 KiB
+    page "zzqqxx": 0.1, sent 0, 0.2 KiB
+    page "ü": 0.1, sent 0, 0.2 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 0.8, sent 0, 0.2 KiB
+    page "a "b": 0.2, sent 0, 0.2 KiB
+    page "TODO": 0.1, sent 0, 0.2 KiB
+  navigation back to back (base): median 1.2, p95 4.5, max 6.1 (93)
+  navigation with idle gaps (base): median 2.8, p95 6.1, max 8.3 (150)
+  source back to back (base): median 1.0, p95 4.1, max 9.2 (93)
+  source with idle gaps (base): median 3.2, p95 6.7, max 19.8 (150)
+  search (base): median 0.2, p95 0.5, max 0.7 (300)
+  refs (base): median 2.9, p95 4.8, max 8.0 (90)
+  text search (limit 8, after the load) (base): median 0.1, p95 0.4, max 0.8 (150)
+    first (loads the store): 1.2, 1.1, 1.2; page (limit 1000): median 0.2, p95 2.6, max 2.8
+  diff-files: median 0.2, p95 0.7, max 0.7 (15); 28 files (7 added, 0 removed, 21 modified, 0 renamed); outside ROOT 0
+  diff (10 files, the largest modified or renamed with a line diff or too-slow, plain; 10 asked of 21): median 0.5, p95 1.0, max 1.9 (150)
+    tests/test.hs (38.4 + 45.4 KiB): median 0.9, p95 1.7, max 1.7
+    README.md (34.6 + 34.3 KiB): median 0.8, p95 1.9, max 1.9
+    src/Options/Applicative/Builder.hs (18.6 + 19.1 KiB): median 0.5, p95 0.7, max 0.7
+    CHANGELOG.md (16.9 + 17.2 KiB): median 0.5, p95 1.3, max 1.3
+    src/Options/Applicative/Help/Core.hs (15.4 + 15.4 KiB): median 0.5, p95 1.1, max 1.1
+    src/Options/Applicative/Types.hs (13.8 + 14.6 KiB): median 0.4, p95 1.6, max 1.6
+    src/Options/Applicative/Common.hs (11.0 + 11.2 KiB): median 0.4, p95 0.8, max 0.8
+    src/Options/Applicative/Extra.hs (11.0 + 11.0 KiB): median 0.4, p95 0.5, max 0.5
+    src/Options/Applicative/BashCompletion.hs (8.6 + 9.7 KiB): median 0.4, p95 0.5, max 0.5
+    src/Options/Applicative/Internal.hs (7.3 + 7.5 KiB): median 0.3, p95 0.9, max 0.9
+  GC: 828 pauses, 819 major (816 after indexing); max 6.0, max major 6.0, p99 5.0; max major after indexing 5.0, max live after indexing 6.3 MiB
+      max during indexing 6.0, after 5.0; paused 2982.0 in total
+  major GC by phase: census 0, pages 0, sources 0, pages_idle 404 (max 5.0), sources_idle 403 (max 5.0), search 0, refs 0, diff 0, text 0, end_idle 6 (max 4.0), stop 3 (max 2.0)
+changes, 3 runs after indexing (report only), ms:
+  answer: 81 entries (0 notices, 17 other; 0 renamed, 0 moved, 0 inferred; 0 in module moves), 34.0 KiB, 4.5 KiB on the wire
+  api/changes: median 0.6, p95 1.7, max 1.7 (15)
+  changes/decl (10 entries, the largest with both sides of at most 400 lines and a line diff or too-slow; 10 asked of 37): median 0.7, p95 1.2, max 1.6 (150)
+    Options.Applicative.Extra val:parserFailure (177 + 177 lines): median 1.0, p95 1.5, max 1.5
+    Options.Applicative.Help.Core val:optionsDesc (161 + 161 lines): median 1.0, p95 1.4, max 1.4
+    Options.Applicative.BashCompletion val:bashCompletionQuery (94 + 118 lines): median 0.8, p95 1.3, max 1.3
+    Options.Applicative.Common val:optMatches (31 + 34 lines): median 0.6, p95 1.6, max 1.6
+    Options.Applicative.Common val:searchArg (30 + 31 lines): median 0.7, p95 1.1, max 1.1
+    Options.Applicative.BashCompletion val:fishCompletionScript (23 + 23 lines): median 0.6, p95 1.3, max 1.3
+    Options.Applicative.Common val:runParser (22 + 22 lines): median 0.7, p95 1.1, max 1.1
+    Options.Applicative.Builder val:command (16 + 16 lines): median 0.6, p95 1.1, max 1.1
+    Options.Applicative.Help.Core val:cmdDesc (13 + 18 lines): median 0.5, p95 1.0, max 1.0
+    Options.Applicative.Types type:Backtracking (5 + 23 lines): median 0.5, p95 0.7, max 0.7
+  affected: cold 12.7 [11.0-18.2] (scan 11.8, head 7.6, base 4.2); cached median 0.4, p95 0.8, max 0.8 (15); 31 users, 31 shown
+  major GC by phase: wait 0, changes 0, decl 0, affected 0, end_idle 6 (max 6.0), stop 3 (max 2.0); max pause 6.0
+search during indexing, 3 runs, report only, ms: median 0.5, p95 13.9, max 247.2 (89); 140 queries, 89 partial
+refs during indexing, 3 runs, report only, ms: median 139.6, p95 315.9, max 315.9 (6); 3 of them partial
+  first answer median 310.9; rounds 1, 1, 1; indexing -8.5% vs start-up
+memory, MiB, max over runs: max_mem_in_use start-up 556.0 / steady 573.0 / changes 559.0, max_live 12.5, idle RSS after indexing 593.7 / after the steady work 607.8, peak RSS 629.0 (at done 588.5)
+
+== optparse-applicative (small, worktree --diff 5377a34d, 65 modules listed, 65 parsed; head 34/34, base 31/31)
+start-up, 10 runs, ms, median [min-max]:
+  URL 29.2 [24.9-29.8] | accepting 31.4 [26.8-32.0]
+  UI usable 307.3 [224.3-357.5] (all runs) (177.7 KiB on the wire, first run)
+    base's page (2 runs, not a target): 309.0 [302.8-315.2]
+    shell 31.4, assets 40.8, prefs 287.5, session 287.9, modules 287.7, search 287.4, module 307.3, files 287.2, diff-files (not in UI usable) 286.6 (first search partial in 10)
+  on-demand module: median 21.8, p95 71.9, max 71.9 (10); last-queued head:Setup, largest head:Main, middle head:Examples.ParserGroup.DuplicateCommandGroups, last-queued base:Setup
+  indexing done (harness) 354.4 [271.5-362.5] | product 69.0 [64.0-77.0] | span 69.2
+  done line: 65 modules, 65 ready, 0 failed, 0 text only (first run)
+  stop 40.2 [37.4-47.8]
+  diff (counts of the first run): changed 21 on head, 18 on base; pairing 28 changed, 0 renamed in 0.5 ms (median); working tree 69 entries, 0 hashed, 0 read from disk
+  changes (report only): answer since start 369.0 [290.6-379.5], from the URL 339.6 [265.6-350.3], after done 15.1 [9.7-19.0]
+    line 367.6, fetch 1.1 (4.5 KiB on the wire); at the UI: pending 0/39 (first run)
+    server: waited 69.3, compute 14.0 (lines 3.6, match 4.2, renames 0.9, other 3.4, encode 1.9), medians
+steady, 1 run after indexing, ms (per-query lines: head only; the JSON has both):
+  navigation back to back (head): median 1.3, p95 6.5, max 7.6 (34)
+  navigation with idle gaps (head): median 3.0, p95 6.4, max 7.3 (50)
+  source back to back (head): median 1.2, p95 3.9, max 11.0 (34)
+  source with idle gaps (head): median 2.8, p95 7.4, max 10.0 (50)
+  search (head): median 0.3, p95 0.8, max 1.5 (100)
+  refs (head): median 3.8, p95 7.3, max 8.5 (30)
+    Options.Applicative.Types type:Parser: median 5.7, p95 8.5, max 8.5; total 145, sent 145, 3.4 KiB
+    Options.Applicative.Types type:ParserInfo: median 4.8, p95 6.8, max 6.8; total 45, sent 45, 1.7 KiB
+    Options.Applicative.Types field:ParserInfo.infoParser: median 2.3, p95 2.9, max 2.9; total 15, sent 15, 0.8 KiB
+    Options.Applicative.Builder val:long: median 3.8, p95 5.0, max 5.0; total 105, sent 105, 2.7 KiB
+    Options.Applicative.Builder val:strOption: median 3.9, p95 4.0, max 4.0; total 45, sent 45, 1.3 KiB
+    Options.Applicative.Extra val:hsubparser: median 1.1, p95 1.4, max 1.4; total 15, sent 15, 0.6 KiB
+  text search (limit 8, after the load) (head): median 0.2, p95 0.4, max 0.6 (50)
+    first (loads the store): 2.9; page (limit 1000): median 0.2, p95 2.8, max 2.8
+    "e": median 0.4, p95 0.5, max 0.5; total 5909 lines in 69 files
+    "where": median 0.3, p95 0.3, max 0.3; total 203 lines in 36 files
+    "import qualified": median 0.3, p95 0.3, max 0.3; total 29 lines in 9 files
+    "ByteString": median 0.2, p95 0.2, max 0.2; total 1 line in 1 file
+    "<$>": median 0.3, p95 0.6, max 0.6; total 114 lines in 23 files
+    "zzqqxx": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    "ü": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    "-- This program is free software: you can redistribute it and/or modify": median 0.2, p95 0.2, max 0.2; total 0 lines in 0 files
+    "a "b": median 0.2, p95 0.2, max 0.2; total 0 lines in 0 files
+    "TODO": median 0.1, p95 0.2, max 0.2; total 0 lines in 0 files
+    page "e": 2.8, sent 1000, 31.6 KiB
+    page "where": 0.7, sent 203, 3.4 KiB
+    page "import qualified": 0.4, sent 29, 0.7 KiB
+    page "ByteString": 0.1, sent 1, 0.3 KiB
+    page "<$>": 0.4, sent 114, 2.8 KiB
+    page "zzqqxx": 0.1, sent 0, 0.2 KiB
+    page "ü": 0.1, sent 0, 0.2 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 0.2, sent 0, 0.2 KiB
+    page "a "b": 0.2, sent 0, 0.2 KiB
+    page "TODO": 0.2, sent 0, 0.2 KiB
+  navigation back to back (base): median 1.2, p95 4.7, max 7.2 (31)
+  navigation with idle gaps (base): median 3.1, p95 7.4, max 33.4 (50)
+  source back to back (base): median 1.1, p95 4.3, max 6.4 (31)
+  source with idle gaps (base): median 3.4, p95 6.4, max 8.5 (50)
+  search (base): median 0.2, p95 0.6, max 0.7 (100)
+  refs (base): median 3.4, p95 4.9, max 7.3 (30)
+  text search (limit 8, after the load) (base): median 0.2, p95 0.5, max 1.1 (50)
+    first (loads the store): 1.9; page (limit 1000): median 0.2, p95 3.4, max 3.4
+  diff-files: median 0.4, p95 0.5, max 0.5 (5); 28 files (7 added, 0 removed, 21 modified, 0 renamed); outside ROOT 0
+  diff (10 files, the largest modified or renamed with a line diff or too-slow, plain; 10 asked of 21): median 0.5, p95 1.2, max 2.0 (50)
+    tests/test.hs (38.4 + 45.4 KiB): median 1.2, p95 2.0, max 2.0
+    README.md (34.6 + 34.3 KiB): median 1.1, p95 1.2, max 1.2
+    src/Options/Applicative/Builder.hs (18.6 + 19.1 KiB): median 0.7, p95 1.5, max 1.5
+    CHANGELOG.md (16.9 + 17.2 KiB): median 0.6, p95 0.9, max 0.9
+    src/Options/Applicative/Help/Core.hs (15.4 + 15.4 KiB): median 0.5, p95 0.7, max 0.7
+    src/Options/Applicative/Types.hs (13.8 + 14.6 KiB): median 0.5, p95 0.7, max 0.7
+    src/Options/Applicative/Common.hs (11.0 + 11.2 KiB): median 0.5, p95 0.6, max 0.6
+    src/Options/Applicative/Extra.hs (11.0 + 11.0 KiB): median 0.4, p95 0.5, max 0.5
+    src/Options/Applicative/BashCompletion.hs (8.6 + 9.7 KiB): median 0.4, p95 0.5, max 0.5
+    src/Options/Applicative/Internal.hs (7.3 + 7.5 KiB): median 0.4, p95 0.5, max 0.5
+  GC: 242 pauses, 239 major (238 after indexing); max 6.4, max major 6.0, p99 5.0; max major after indexing 5.0, max live after indexing 6.4 MiB
+      max during indexing 6.0, after 5.0; paused 847.0 in total
+  major GC by phase: census 0, pages 0, sources 0, pages_idle 118 (max 5.0), sources_idle 117 (max 5.0), search 0, refs 0, diff 0, text 0, end_idle 2 (max 5.0), stop 1 (max 1.0)
+changes, 1 run after indexing (report only), ms:
+  answer: 81 entries (0 notices, 17 other; 0 renamed, 0 moved, 0 inferred; 0 in module moves), 34.0 KiB, 4.5 KiB on the wire
+  api/changes: median 0.6, p95 1.1, max 1.1 (5)
+  changes/decl (10 entries, the largest with both sides of at most 400 lines and a line diff or too-slow; 10 asked of 37): median 0.6, p95 1.0, max 1.4 (50)
+    Options.Applicative.Extra val:parserFailure (177 + 177 lines): median 0.9, p95 1.4, max 1.4
+    Options.Applicative.Help.Core val:optionsDesc (161 + 161 lines): median 1.0, p95 1.0, max 1.0
+    Options.Applicative.BashCompletion val:bashCompletionQuery (94 + 118 lines): median 0.8, p95 0.9, max 0.9
+    Options.Applicative.Common val:optMatches (31 + 34 lines): median 0.6, p95 0.7, max 0.7
+    Options.Applicative.Common val:searchArg (30 + 31 lines): median 0.6, p95 0.7, max 0.7
+    Options.Applicative.BashCompletion val:fishCompletionScript (23 + 23 lines): median 0.6, p95 0.8, max 0.8
+    Options.Applicative.Common val:runParser (22 + 22 lines): median 0.7, p95 0.8, max 0.8
+    Options.Applicative.Builder val:command (16 + 16 lines): median 0.6, p95 0.7, max 0.7
+    Options.Applicative.Help.Core val:cmdDesc (13 + 18 lines): median 0.5, p95 0.6, max 0.6
+    Options.Applicative.Types type:Backtracking (5 + 23 lines): median 0.6, p95 0.7, max 0.7
+  affected: cold 17.6 [17.6-17.6] (scan 16.8, head 10.4, base 6.4); cached median 0.4, p95 0.5, max 0.5 (5); 31 users, 31 shown
+  major GC by phase: wait 0, changes 0, decl 0, affected 0, end_idle 2 (max 5.0), stop 1 (max 1.0); max pause 5.4
+memory, MiB, max over runs: max_mem_in_use start-up 556.0 / steady 573.0 / changes 557.0, max_live 12.6, idle RSS after indexing 592.1 / after the steady work 607.3, peak RSS 627.8 (at done 583.8)
+
+== pandoc (typical, browse, 367 modules listed, 366 parsed)
+start-up, 10 runs, ms, median [min-max]:
+  URL 24.4 [22.9-25.0] | accepting 26.6 [25.4-27.1]
+  UI usable 392.2 [204.2-434.9] (185.0 KiB on the wire, first run)
+    shell 26.6, assets 35.1, prefs 302.5, modules 302.9, search 305.2, module 392.2, files 287.1 (first search partial in 10)
+  on-demand module: median 150.5, p95 197.8, max 197.8 (10); last-queued test/command/6466-whole.hs, largest Text.Pandoc.Writers.Powerpoint.Output, middle Text.Pandoc.Readers.RST
+  indexing done (harness) 745.7 [674.9-814.3] | product 482.5 [475.0-548.0] | span 482.9
+  done line: 366 modules, 366 ready, 0 failed, 0 text only (first run)
+  stop 46.3 [42.9-55.8]
+steady, 3 runs after indexing, ms:
+  navigation back to back: median 1.6, p95 6.0, max 18.2 (1098)
+  navigation with idle gaps: median 3.6, p95 8.0, max 45.0 (150)
+  source back to back: median 1.6, p95 6.9, max 17.8 (1098)
+  source with idle gaps: median 4.2, p95 10.6, max 18.3 (150)
+  search: median 1.8, p95 3.9, max 6.5 (300)
+  refs: median 23.0, p95 66.0, max 81.4 (90)
+    Text.Pandoc.Class.PandocMonad class:PandocMonad: median 64.6, p95 81.4, max 81.4; total 2851, sent 1000, 22.9 KiB
+    Text.Pandoc.Options type:ReaderOptions: median 31.9, p95 47.6, max 47.6; total 135, sent 135, 4.1 KiB
+    Text.Pandoc.Options field:ReaderOptions.readerExtensions: median 16.2, p95 28.1, max 28.1; total 89, sent 89, 3.0 KiB
+    Text.Pandoc.Class.PandocMonad val:report: median 39.6, p95 70.0, max 70.0; total 288, sent 288, 8.3 KiB
+    Text.Pandoc.Shared val:stringify: median 16.5, p95 21.4, max 21.4; total 58, sent 58, 2.4 KiB
+    Text.Pandoc.Shared val:trimr: median 7.2, p95 13.2, max 13.2; total 32, sent 32, 1.4 KiB
+  text search (limit 8, after the load): median 1.6, p95 5.1, max 6.1 (150)
+    first (loads the store): 132.3, 38.6, 39.0; page (limit 1000): median 2.5, p95 6.9, max 7.4
+    "e": median 5.1, p95 6.1, max 6.1; total 256403 lines in 2491 files
+    "where": median 1.8, p95 4.4, max 4.4; total 2326 lines in 479 files
+    "import qualified": median 1.0, p95 1.9, max 1.9; total 1008 lines in 293 files
+    "ByteString": median 1.1, p95 2.8, max 2.8; total 426 lines in 97 files
+    "<$>": median 1.7, p95 3.6, max 3.6; total 2663 lines in 191 files
+    "zzqqxx": median 0.8, p95 1.4, max 1.4; total 0 lines in 0 files
+    "ü": median 0.8, p95 2.2, max 2.2; total 92 lines in 32 files
+    "-- This program is free software: you can redistribute it and/or modify": median 1.5, p95 3.8, max 3.8; total 0 lines in 0 files
+    "a "b": median 2.6, p95 5.6, max 5.6; total 73 lines in 25 files
+    "TODO": median 1.6, p95 4.0, max 4.0; total 163 lines in 63 files
+    page "e": 6.9, sent 1000, 24.7 KiB
+    page "where": 3.4, sent 1000, 19.5 KiB
+    page "import qualified": 2.4, sent 1000, 11.7 KiB
+    page "ByteString": 2.1, sent 426, 9.7 KiB
+    page "<$>": 3.6, sent 1000, 26.9 KiB
+    page "zzqqxx": 1.1, sent 0, 0.2 KiB
+    page "ü": 1.1, sent 92, 3.5 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 1.6, sent 0, 0.2 KiB
+    page "a "b": 2.8, sent 73, 2.2 KiB
+    page "TODO": 1.9, sent 163, 5.9 KiB
+  GC: 670 pauses, 422 major (413 after indexing); max 9.0, max major 9.0, p99 8.0; max major after indexing 9.0, max live after indexing 53.6 MiB
+      max during indexing 8.0, after 9.0; paused 3180.0 in total
+  major GC by phase: census 0, pages 2 (max 7.0), sources 0, pages_idle 200 (max 9.0), sources_idle 202 (max 9.0), search 0, refs 0, text 0, end_idle 6 (max 8.0), stop 3 (max 4.0)
+search during indexing, 3 runs, report only, ms: median 6.4, p95 42.0, max 243.9 (123); 160 queries, 123 partial
+refs during indexing, 3 runs, report only, ms: median 70.9, p95 226.1, max 231.2 (24); 24 of them partial
+  first answer median 223.6; rounds 2, 2, 2; indexing +2.4% vs start-up
+fallbacks: as expected; got: no-source/autogen 1
+memory, MiB, max over runs: max_mem_in_use start-up 661.0 / steady 727.0, max_live 53.6, idle RSS after indexing 663.6 / after the steady work 680.5, peak RSS 688.3 (at done 660.8)
+
+== pandoc (typical, range --diff 381230ee..e51c9c60, 733 modules listed, 731 parsed; head 367/366, base 366/365)
+start-up, 10 runs, ms, median [min-max]:
+  URL 32.0 [25.7-33.2] | accepting 34.1 [27.6-35.3]
+  UI usable 438.1 [376.4-636.6] (all runs) (185.5 KiB on the wire, first run)
+    base's page (2 runs, not a target): 408.7 [386.0-431.3]
+    shell 34.1, assets 42.7, prefs 419.7, session 419.3, modules 420.0, search 419.8, module 438.1, files 419.9, diff-files (not in UI usable) 419.3 (first search partial in 10)
+  on-demand module: median 77.5, p95 210.3, max 210.3 (10); last-queued head:test/command/6466-whole.hs, largest head:Text.Pandoc.Writers.Powerpoint.Output, middle head:Text.Pandoc.Readers.LaTeX.Macro, last-queued base:test/command/6466-whole.hs
+  indexing done (harness) 1047.8 [943.0-1111.7] | product 630.0 [612.0-695.0] | span 630.5
+  done line: 731 modules, 731 ready, 0 failed, 0 text only (first run)
+  stop 47.0 [44.6-55.2]
+  diff (counts of the first run): changed 56 on head, 55 on base; pairing 154 changed, 0 renamed in 12.9 ms (median)
+  changes (report only): answer since start 814.8 [714.3-910.7], from the URL 782.7 [682.4-877.5], after done -225.5 [-267.1--192.4]
+    line 812.9, fetch 2.7 (16.6 KiB on the wire); at the UI: pending 7/111 (first run)
+    server: waited 284.5, compute 94.2 (lines 25.3, match 32.5, renames 6.3, other 18.0, encode 11.5), medians
+steady, 3 runs after indexing, ms (per-query lines: head only; the JSON has both):
+  navigation back to back (head): median 1.3, p95 5.3, max 17.8 (1098)
+  navigation with idle gaps (head): median 3.5, p95 7.8, max 12.3 (150)
+  source back to back (head): median 1.7, p95 7.8, max 29.5 (1098)
+  source with idle gaps (head): median 4.0, p95 10.6, max 18.7 (150)
+  search (head): median 1.7, p95 3.1, max 6.4 (300)
+  refs (head): median 24.1, p95 52.1, max 69.0 (90)
+    Text.Pandoc.Class.PandocMonad class:PandocMonad: median 50.5, p95 69.0, max 69.0; total 2851, sent 1000, 22.9 KiB
+    Text.Pandoc.Options type:ReaderOptions: median 26.4, p95 32.3, max 32.3; total 135, sent 135, 4.1 KiB
+    Text.Pandoc.Options field:ReaderOptions.readerExtensions: median 15.5, p95 26.1, max 26.1; total 89, sent 89, 3.0 KiB
+    Text.Pandoc.Class.PandocMonad val:report: median 34.8, p95 53.0, max 53.0; total 288, sent 288, 8.3 KiB
+    Text.Pandoc.Shared val:stringify: median 16.4, p95 18.0, max 18.0; total 58, sent 58, 2.4 KiB
+    Text.Pandoc.Shared val:trimr: median 6.9, p95 8.2, max 8.2; total 32, sent 32, 1.4 KiB
+  text search (limit 8, after the load) (head): median 1.7, p95 5.3, max 11.5 (150)
+    first (loads the store): 114.2, 71.4, 69.3; page (limit 1000): median 2.6, p95 7.0, max 7.0
+    "e": median 5.3, p95 11.5, max 11.5; total 256403 lines in 2491 files
+    "where": median 1.8, p95 2.7, max 2.7; total 2326 lines in 479 files
+    "import qualified": median 1.1, p95 2.8, max 2.8; total 1008 lines in 293 files
+    "ByteString": median 1.2, p95 2.4, max 2.4; total 426 lines in 97 files
+    "<$>": median 1.7, p95 4.6, max 4.6; total 2663 lines in 191 files
+    "zzqqxx": median 0.9, p95 2.7, max 2.7; total 0 lines in 0 files
+    "ü": median 0.8, p95 1.4, max 1.4; total 92 lines in 32 files
+    "-- This program is free software: you can redistribute it and/or modify": median 1.5, p95 3.9, max 3.9; total 0 lines in 0 files
+    "a "b": median 2.6, p95 3.1, max 3.1; total 73 lines in 25 files
+    "TODO": median 1.6, p95 2.4, max 2.4; total 163 lines in 63 files
+    page "e": 7.0, sent 1000, 24.7 KiB
+    page "where": 3.5, sent 1000, 19.5 KiB
+    page "import qualified": 2.6, sent 1000, 11.7 KiB
+    page "ByteString": 2.2, sent 426, 9.7 KiB
+    page "<$>": 3.6, sent 1000, 26.9 KiB
+    page "zzqqxx": 1.3, sent 0, 0.2 KiB
+    page "ü": 1.3, sent 92, 3.5 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 1.7, sent 0, 0.2 KiB
+    page "a "b": 2.7, sent 73, 2.2 KiB
+    page "TODO": 2.3, sent 163, 5.9 KiB
+  navigation back to back (base): median 1.3, p95 5.3, max 18.0 (1095)
+  navigation with idle gaps (base): median 3.3, p95 9.7, max 95.9 (150)
+  source back to back (base): median 1.7, p95 7.7, max 26.4 (1095)
+  source with idle gaps (base): median 3.8, p95 13.2, max 81.5 (150)
+  search (base): median 1.5, p95 2.4, max 3.2 (300)
+  refs (base): median 21.1, p95 51.3, max 66.5 (90)
+  text search (limit 8, after the load) (base): median 1.6, p95 5.2, max 6.0 (150)
+    first (loads the store): 39.2, 25.5, 26.6; page (limit 1000): median 2.7, p95 6.9, max 7.5
+  diff-files: median 0.3, p95 0.6, max 0.6 (15); 154 files (26 added, 0 removed, 128 modified, 0 renamed); outside ROOT 0
+  diff (10 files, the largest modified or renamed with a line diff or too-slow, plain; 11 asked of 128): median 1.4, p95 5.9, max 7.6 (150)
+    MANUAL.txt (300.4 + 301.4 KiB): median 4.9, p95 7.6, max 7.6
+    pandoc-cli/man/pandoc.1 (293.0 + 294.0 KiB): median 5.5, p95 6.6, max 6.6
+    test/typst-reader.native (190.7 + 194.2 KiB): median 2.6, p95 3.2, max 3.2
+    src/Text/Pandoc/Readers/Markdown.hs (88.7 + 88.9 KiB): median 1.5, p95 3.5, max 3.5
+    src/Text/Pandoc/Writers/HTML.hs (82.7 + 82.7 KiB): median 1.3, p95 2.7, max 2.7
+    src/Text/Pandoc/Readers/RST.hs (75.9 + 75.9 KiB): median 1.2, p95 2.3, max 2.3
+    test/writer.opendocument (64.3 + 63.8 KiB): median 0.7, p95 1.8, max 1.8
+    src/Text/Pandoc/Readers/Docx/Parse.hs (62.7 + 63.2 KiB): median 1.0, p95 2.4, max 2.4
+    src/Text/Pandoc/Writers/LaTeX.hs (62.5 + 62.6 KiB): median 0.9, p95 2.1, max 2.1
+    src/Text/Pandoc/Readers/RTF.hs (53.2 + 55.3 KiB): median 1.0, p95 1.2, max 1.2
+  GC: 968 pauses, 818 major (809 after indexing); max 10.5, max major 10.5, p99 10.0; max major after indexing 10.0, max live after indexing 68.1 MiB
+      max during indexing 7.0, after 10.0; paused 7242.0 in total
+  major GC by phase: census 0, pages 1 (max 6.0), sources 0, pages_idle 399 (max 10.0), sources_idle 400 (max 10.0), search 0, refs 0, diff 0, text 0, end_idle 6 (max 9.0), stop 3 (max 6.0)
+changes, 3 runs after indexing (report only), ms:
+  answer: 240 entries (0 notices, 123 other; 0 renamed, 0 moved, 0 inferred; 0 in module moves), 125.0 KiB, 16.6 KiB on the wire
+  api/changes: median 0.9, p95 2.0, max 2.0 (15)
+  changes/decl (10 entries, the largest with both sides of at most 400 lines and a line diff or too-slow; 10 asked of 128): median 1.2, p95 2.5, max 3.4 (150)
+    Text.Pandoc.Writers.Markdown.Inline val:inlineToMarkdown (394 + 394 lines): median 1.6, p95 3.4, max 3.4
+    Text.Pandoc.Writers.Docx.OpenXML val:inlineToOpenXML' (347 + 354 lines): median 1.4, p95 2.5, max 2.5
+    Text.Pandoc.Writers.LaTeX val:inlineToLaTeX (342 + 343 lines): median 1.5, p95 3.0, max 3.0
+    Tests.Writers.Docx val:tests (322 + 327 lines): median 1.1, p95 2.3, max 2.3
+    Tests.Readers.DokuWiki val:tests (302 + 343 lines): median 1.2, p95 2.4, max 2.4
+    Text.Pandoc.Readers.RTF val:processTok (243 + 241 lines): median 1.4, p95 2.5, max 2.5
+    Text.Pandoc.Writers.Typst val:blockToTypst (225 + 236 lines): median 1.0, p95 2.3, max 2.3
+    Text.Pandoc.App.OutputSettings val:optToOutputSettings (219 + 222 lines): median 0.8, p95 1.7, max 1.7
+    Text.Pandoc.Writers.Docx.OpenXML val:blockToOpenXML' (213 + 223 lines): median 1.0, p95 1.7, max 1.7
+    Tests.Writers.LaTeX val:tests (215 + 215 lines): median 0.7, p95 1.8, max 1.8
+  affected: cold 57.8 [51.0-67.3] (scan 56.9, head 28.1, base 28.7); cached median 0.4, p95 1.2, max 1.2 (15); 29 users, 29 shown
+  major GC by phase: wait 0, changes 0, decl 0, affected 0, end_idle 6 (max 10.0), stop 3 (max 5.0); max pause 10.0
+search during indexing, 3 runs, report only, ms: median 3.8, p95 25.6, max 388.0 (282); 320 queries, 282 partial
+refs during indexing, 3 runs, report only, ms: median 51.3, p95 340.6, max 345.6 (38); 38 of them partial
+  first answer median 340.6; rounds 3, 3, 3; indexing -1.9% vs start-up
+memory, MiB, max over runs: max_mem_in_use start-up 619.0 / steady 684.0 / changes 619.0, max_live 68.1, idle RSS after indexing 665.6 / after the steady work 729.5, peak RSS 736.2 (at done 648.3)
+
+== pandoc (typical, worktree --diff 381230ee, 733 modules listed, 731 parsed; head 367/366, base 366/365)
+start-up, 10 runs, ms, median [min-max]:
+  URL 29.5 [28.6-34.5] | accepting 31.6 [30.8-37.0]
+  UI usable 520.6 [410.9-671.0] (all runs) (185.0 KiB on the wire, first run)
+    base's page (2 runs, not a target): 476.1 [470.0-482.2]
+    shell 31.6, assets 42.6, prefs 456.3, session 455.7, modules 456.8, search 456.7, module 520.6, files 456.6, diff-files (not in UI usable) 455.1 (first search partial in 10)
+  on-demand module: median 75.1, p95 212.0, max 212.0 (10); last-queued head:test/command/6466-whole.hs, largest head:Text.Pandoc.Writers.Powerpoint.Output, middle head:Text.Pandoc.Readers.LaTeX.Macro, last-queued base:test/command/6466-whole.hs
+  indexing done (harness) 1085.0 [1012.8-1155.4] | product 631.5 [614.0-696.0] | span 632.0
+  done line: 731 modules, 731 ready, 0 failed, 0 text only (first run)
+  stop 47.0 [43.7-56.2]
+  diff (counts of the first run): changed 56 on head, 55 on base; pairing 154 changed, 0 renamed in 13.2 ms (median); working tree 2888 entries, 0 hashed, 0 read from disk
+  changes (report only): answer since start 862.1 [784.5-971.5], from the URL 832.7 [749.9-941.3], after done -219.7 [-261.6--183.9]
+    line 843.2, fetch 8.3 (16.6 KiB on the wire); at the UI: pending 0/111 (first run)
+    server: waited 302.0, compute 109.7 (lines 33.4, match 37.9, renames 6.7, other 17.5, encode 13.6), medians
+steady, 1 run after indexing, ms (per-query lines: head only; the JSON has both):
+  navigation back to back (head): median 1.3, p95 4.6, max 17.7 (366)
+  navigation with idle gaps (head): median 3.4, p95 6.6, max 9.8 (50)
+  source back to back (head): median 1.5, p95 5.8, max 14.3 (366)
+  source with idle gaps (head): median 3.9, p95 8.1, max 12.9 (50)
+  search (head): median 1.4, p95 2.7, max 4.6 (100)
+  refs (head): median 20.7, p95 51.4, max 53.4 (30)
+    Text.Pandoc.Class.PandocMonad class:PandocMonad: median 51.3, p95 53.4, max 53.4; total 2851, sent 1000, 22.9 KiB
+    Text.Pandoc.Options type:ReaderOptions: median 25.4, p95 28.2, max 28.2; total 135, sent 135, 4.1 KiB
+    Text.Pandoc.Options field:ReaderOptions.readerExtensions: median 14.9, p95 16.3, max 16.3; total 89, sent 89, 3.0 KiB
+    Text.Pandoc.Class.PandocMonad val:report: median 35.1, p95 37.4, max 37.4; total 288, sent 288, 8.3 KiB
+    Text.Pandoc.Shared val:stringify: median 15.4, p95 17.4, max 17.4; total 58, sent 58, 2.4 KiB
+    Text.Pandoc.Shared val:trimr: median 6.9, p95 7.6, max 7.6; total 32, sent 32, 1.4 KiB
+  text search (limit 8, after the load) (head): median 1.7, p95 5.3, max 5.6 (50)
+    first (loads the store): 69.6; page (limit 1000): median 2.6, p95 7.0, max 7.0
+    "e": median 5.3, p95 5.6, max 5.6; total 256403 lines in 2491 files
+    "where": median 2.2, p95 2.7, max 2.7; total 2326 lines in 479 files
+    "import qualified": median 1.2, p95 1.3, max 1.3; total 1008 lines in 293 files
+    "ByteString": median 1.2, p95 2.3, max 2.3; total 426 lines in 97 files
+    "<$>": median 1.8, p95 2.7, max 2.7; total 2663 lines in 191 files
+    "zzqqxx": median 0.8, p95 0.9, max 0.9; total 0 lines in 0 files
+    "ü": median 1.2, p95 1.5, max 1.5; total 92 lines in 32 files
+    "-- This program is free software: you can redistribute it and/or modify": median 1.5, p95 1.6, max 1.6; total 0 lines in 0 files
+    "a "b": median 2.7, p95 3.3, max 3.3; total 73 lines in 25 files
+    "TODO": median 1.7, p95 1.8, max 1.8; total 163 lines in 63 files
+    page "e": 7.0, sent 1000, 24.7 KiB
+    page "where": 3.4, sent 1000, 19.5 KiB
+    page "import qualified": 3.2, sent 1000, 11.7 KiB
+    page "ByteString": 2.3, sent 426, 9.7 KiB
+    page "<$>": 4.1, sent 1000, 26.9 KiB
+    page "zzqqxx": 1.2, sent 0, 0.2 KiB
+    page "ü": 1.2, sent 92, 3.5 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 2.3, sent 0, 0.2 KiB
+    page "a "b": 2.8, sent 73, 2.2 KiB
+    page "TODO": 1.9, sent 163, 5.9 KiB
+  navigation back to back (base): median 1.0, p95 3.8, max 16.9 (365)
+  navigation with idle gaps (base): median 3.2, p95 8.3, max 11.9 (50)
+  source back to back (base): median 1.4, p95 5.8, max 13.8 (365)
+  source with idle gaps (base): median 3.6, p95 14.3, max 19.3 (50)
+  search (base): median 1.0, p95 1.6, max 2.0 (100)
+  refs (base): median 21.0, p95 49.8, max 50.8 (30)
+  text search (limit 8, after the load) (base): median 1.5, p95 5.0, max 6.3 (50)
+    first (loads the store): 25.4; page (limit 1000): median 2.4, p95 6.7, max 6.7
+  diff-files: median 0.2, p95 0.5, max 0.5 (5); 154 files (26 added, 0 removed, 128 modified, 0 renamed); outside ROOT 0
+  diff (10 files, the largest modified or renamed with a line diff or too-slow, plain; 11 asked of 128): median 1.2, p95 5.8, max 6.8 (50)
+    MANUAL.txt (300.4 + 301.4 KiB): median 4.9, p95 6.8, max 6.8
+    pandoc-cli/man/pandoc.1 (293.0 + 294.0 KiB): median 5.5, p95 5.9, max 5.9
+    test/typst-reader.native (190.7 + 194.2 KiB): median 2.5, p95 2.6, max 2.6
+    src/Text/Pandoc/Readers/Markdown.hs (88.7 + 88.9 KiB): median 1.5, p95 1.9, max 1.9
+    src/Text/Pandoc/Writers/HTML.hs (82.7 + 82.7 KiB): median 1.2, p95 2.0, max 2.0
+    src/Text/Pandoc/Readers/RST.hs (75.9 + 75.9 KiB): median 1.1, p95 1.2, max 1.2
+    test/writer.opendocument (64.3 + 63.8 KiB): median 0.7, p95 0.8, max 0.8
+    src/Text/Pandoc/Readers/Docx/Parse.hs (62.7 + 63.2 KiB): median 0.9, p95 0.9, max 0.9
+    src/Text/Pandoc/Writers/LaTeX.hs (62.5 + 62.6 KiB): median 0.9, p95 1.0, max 1.0
+    src/Text/Pandoc/Readers/RTF.hs (53.2 + 55.3 KiB): median 1.0, p95 1.4, max 1.4
+  GC: 293 pauses, 242 major (239 after indexing); max 10.0, max major 10.0, p99 10.0; max major after indexing 10.0, max live after indexing 69.3 MiB
+      max during indexing 7.0, after 10.0; paused 2091.0 in total
+  major GC by phase: census 0, pages 0, sources 0, pages_idle 118 (max 10.0), sources_idle 118 (max 10.0), search 0, refs 0, diff 0, text 0, end_idle 2 (max 10.0), stop 1 (max 5.0)
+changes, 1 run after indexing (report only), ms:
+  answer: 240 entries (0 notices, 123 other; 0 renamed, 0 moved, 0 inferred; 0 in module moves), 125.0 KiB, 16.6 KiB on the wire
+  api/changes: median 1.1, p95 1.8, max 1.8 (5)
+  changes/decl (10 entries, the largest with both sides of at most 400 lines and a line diff or too-slow; 10 asked of 128): median 1.3, p95 2.3, max 2.5 (50)
+    Text.Pandoc.Writers.Markdown.Inline val:inlineToMarkdown (394 + 394 lines): median 1.7, p95 2.4, max 2.4
+    Text.Pandoc.Writers.Docx.OpenXML val:inlineToOpenXML' (347 + 354 lines): median 1.2, p95 1.7, max 1.7
+    Text.Pandoc.Writers.LaTeX val:inlineToLaTeX (342 + 343 lines): median 1.0, p95 1.6, max 1.6
+    Tests.Writers.Docx val:tests (322 + 327 lines): median 1.7, p95 2.1, max 2.1
+    Tests.Readers.DokuWiki val:tests (302 + 343 lines): median 1.3, p95 2.3, max 2.3
+    Text.Pandoc.Readers.RTF val:processTok (243 + 241 lines): median 1.4, p95 2.5, max 2.5
+    Text.Pandoc.Writers.Typst val:blockToTypst (225 + 236 lines): median 1.3, p95 1.8, max 1.8
+    Text.Pandoc.App.OutputSettings val:optToOutputSettings (219 + 222 lines): median 1.1, p95 2.2, max 2.2
+    Text.Pandoc.Writers.Docx.OpenXML val:blockToOpenXML' (213 + 223 lines): median 1.2, p95 2.1, max 2.1
+    Tests.Writers.LaTeX val:tests (215 + 215 lines): median 0.7, p95 2.2, max 2.2
+  affected: cold 97.8 [97.8-97.8] (scan 96.8, head 37.9, base 58.8); cached median 0.6, p95 0.6, max 0.6 (5); 29 users, 29 shown
+  major GC by phase: wait 0, changes 0, decl 0, affected 0, end_idle 2 (max 10.0), stop 1 (max 4.0); max pause 10.0
+memory, MiB, max over runs: max_mem_in_use start-up 623.0 / steady 684.0 / changes 617.0, max_live 69.3, idle RSS after indexing 668.5 / after the steady work 720.5, peak RSS 725.3 (at done 653.8)
+
+== wire-server (large, browse, 2061 modules listed, 1972 parsed)
+start-up, 10 runs, ms, median [min-max]:
+  URL 24.2 [20.6-25.2] | accepting 26.5 [22.3-27.4]
+  UI usable 765.3 [599.3-1009.8] (225.7 KiB on the wire, first run)
+    shell 26.5, assets 35.2, prefs 729.4, modules 730.2, search 737.3, module 765.3, files 724.0 (first search partial in 10)
+  on-demand module: median 160.9, p95 307.4, max 307.4 (10); last-queued services/proxy/test/unit/Main.hs, largest Test.Wire.API.Golden.Generated, middle Wire.ConversationStore.Cassandra
+  indexing done (harness) 1725.3 [1602.9-1819.2] | product 1231.5 [1200.0-1288.0] | span 1232.0
+  done line: 1972 modules, 1972 ready, 0 failed, 11 text only (first run)
+  stop 61.0 [60.7-66.4]
+steady, 3 runs after indexing, ms:
+  navigation back to back: median 1.6, p95 5.4, max 20.0 (5916)
+  navigation with idle gaps: median 4.8, p95 11.4, max 21.6 (150)
+  source back to back: median 1.6, p95 6.4, max 34.1 (5916)
+  source with idle gaps: median 4.9, p95 11.6, max 19.2 (150)
+  search: median 4.9, p95 11.7, max 22.2 (300)
+  refs: median 74.5, p95 148.4, max 178.5 (90)
+    Data.Id type:UserId: median 133.6, p95 178.5, max 178.5; total 4145, sent 1000, 24.1 KiB
+    Data.Qualified type:Qualified: median 78.2, p95 142.7, max 142.7; total 773, sent 773, 19.6 KiB
+    Data.Qualified con:Qualified: median 80.8, p95 94.2, max 94.2; total 801, sent 801, 21.5 KiB
+    Data.Qualified val:tUnqualified: median 44.9, p95 50.6, max 50.6; total 626, sent 626, 20.5 KiB
+    Data.Qualified field:Qualified.qUnqualified: median 54.7, p95 76.0, max 76.0; total 647, sent 647, 19.2 KiB
+    Data.Qualified val:tSplit: median 4.0, p95 4.3, max 4.3; total 5, sent 5, 0.4 KiB
+  text search (limit 8, after the load): median 4.3, p95 11.9, max 21.7 (150)
+    first (loads the store): 173.3, 104.0, 97.5; page (limit 1000): median 6.2, p95 16.4, max 16.5
+    "e": median 11.8, p95 21.7, max 21.7; total 502557 lines in 6260 files
+    "where": median 5.8, p95 6.5, max 6.5; total 8631 lines in 2051 files
+    "import qualified": median 3.5, p95 6.0, max 6.0; total 1110 lines in 250 files
+    "ByteString": median 3.5, p95 6.2, max 6.2; total 3632 lines in 588 files
+    "<$>": median 3.7, p95 6.1, max 6.1; total 4226 lines in 726 files
+    "zzqqxx": median 2.9, p95 5.1, max 5.1; total 0 lines in 0 files
+    "ü": median 2.5, p95 4.2, max 4.2; total 95 lines in 67 files
+    "-- This program is free software: you can redistribute it and/or modify": median 4.6, p95 7.9, max 7.9; total 1992 lines in 1950 files
+    "a "b": median 7.0, p95 14.1, max 14.1; total 4 lines in 3 files
+    "TODO": median 4.5, p95 5.7, max 5.7; total 221 lines in 130 files
+    page "e": 16.4, sent 1000, 51.3 KiB
+    page "where": 7.5, sent 1000, 22.8 KiB
+    page "import qualified": 5.5, sent 1000, 13.9 KiB
+    page "ByteString": 5.4, sent 1000, 24.4 KiB
+    page "<$>": 5.7, sent 1000, 32.0 KiB
+    page "zzqqxx": 3.7, sent 0, 0.2 KiB
+    page "ü": 3.6, sent 95, 4.8 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 6.2, sent 1000, 9.6 KiB
+    page "a "b": 7.5, sent 4, 0.8 KiB
+    page "TODO": 6.4, sent 221, 9.4 KiB
+  GC: 1193 pauses, 426 major (411 after indexing); max 20.0, max major 20.0, p99 18.0; max major after indexing 20.0, max live after indexing 163.0 MiB
+      max during indexing 15.0, after 20.0; paused 7088.0 in total
+  major GC by phase: census 0, pages 0, sources 0, pages_idle 201 (max 20.0), sources_idle 201 (max 17.0), search 0, refs 0, text 0, end_idle 6 (max 18.0), stop 3 (max 12.0)
+search during indexing, 3 runs, report only, ms: median 12.4, p95 45.7, max 687.7 (239); 280 queries, 239 partial
+refs during indexing, 3 runs, report only, ms: median 30.4, p95 215.5, max 422.4 (88); 87 of them partial
+  first answer median 415.7; rounds 5, 5, 6; indexing +8.0% vs start-up
+fallbacks: as expected; got: preprocessed 11, generated 1, no-source/autogen 85, no-source/missing 3
+memory, MiB, max over runs: max_mem_in_use start-up 845.0 / steady 885.0, max_live 163.0, idle RSS after indexing 827.2 / after the steady work 883.3, peak RSS 894.3 (at done 808.7)
+
+== wire-server (large, range --diff 3f7f6219..7568f595, 4091 modules listed, 3913 parsed; head 2061/1972, base 2030/1941)
+start-up, 10 runs, ms, median [min-max]:
+  URL 32.2 [23.6-32.9] | accepting 34.4 [25.4-35.1]
+  UI usable 866.7 [632.1-1090.1] (all runs) (227.1 KiB on the wire, first run)
+    base's page (2 runs, not a target): 866.7 [862.0-871.4]
+    shell 34.4, assets 43.2, prefs 817.1, session 816.0, modules 818.5, search 819.5, module 866.7, files 819.3, diff-files (not in UI usable) 818.2 (first search partial in 10)
+  on-demand module: median 41.7, p95 265.9, max 265.9 (10); last-queued head:services/proxy/test/unit/Main.hs, largest head:Test.Wire.API.Golden.Generated, middle head:Test.Wire.API.Golden.Generated.OtrMessage_user, last-queued base:services/proxy/test/unit/Main.hs
+  indexing done (harness) 2851.2 [2647.5-2972.6] | product 2042.0 [2024.0-2134.0] | span 2042.6
+  done line: 3913 modules, 3913 ready, 0 failed, 22 text only (first run)
+  stop 68.6 [55.3-76.0]
+  diff (counts of the first run): changed 711 on head, 680 on base; pairing 469 changed, 13 renamed in 52.0 ms (median)
+  changes (report only): answer since start 3010.1 [2741.4-3080.7], from the URL 2977.8 [2709.4-3048.6], after done 93.3 [60.0-229.5]
+    line 3004.5, fetch 5.4 (131.8 KiB on the wire); at the UI: pending 1/1391 (first run)
+    server: waited 1390.4, compute 771.6 (lines 91.8, match 499.5, renames 39.6, other 63.1, encode 65.7), medians
+steady, 3 runs after indexing, ms (per-query lines: head only; the JSON has both):
+  navigation back to back (head): median 1.6, p95 5.4, max 19.8 (5916)
+  navigation with idle gaps (head): median 4.8, p95 15.6, max 31.4 (150)
+  source back to back (head): median 1.6, p95 6.4, max 32.9 (5916)
+  source with idle gaps (head): median 5.0, p95 16.0, max 25.7 (150)
+  search (head): median 3.9, p95 10.2, max 18.7 (300)
+  refs (head): median 74.2, p95 139.9, max 147.0 (90)
+    Data.Id type:UserId: median 135.2, p95 147.0, max 147.0; total 4145, sent 1000, 24.1 KiB
+    Data.Qualified type:Qualified: median 81.6, p95 87.0, max 87.0; total 773, sent 773, 19.6 KiB
+    Data.Qualified con:Qualified: median 80.1, p95 91.9, max 91.9; total 801, sent 801, 21.5 KiB
+    Data.Qualified val:tUnqualified: median 49.3, p95 55.8, max 55.8; total 626, sent 626, 20.5 KiB
+    Data.Qualified field:Qualified.qUnqualified: median 59.7, p95 71.1, max 71.1; total 647, sent 647, 19.2 KiB
+    Data.Qualified val:tSplit: median 3.8, p95 6.5, max 6.5; total 5, sent 5, 0.4 KiB
+  text search (limit 8, after the load) (head): median 4.3, p95 12.0, max 12.9 (150)
+    first (loads the store): 205.3, 132.3, 229.4; page (limit 1000): median 6.0, p95 15.3, max 15.5
+    "e": median 12.0, p95 12.9, max 12.9; total 502557 lines in 6260 files
+    "where": median 5.9, p95 9.3, max 9.3; total 8631 lines in 2051 files
+    "import qualified": median 3.9, p95 5.6, max 5.6; total 1110 lines in 250 files
+    "ByteString": median 3.5, p95 6.3, max 6.3; total 3632 lines in 588 files
+    "<$>": median 4.0, p95 6.4, max 6.4; total 4226 lines in 726 files
+    "zzqqxx": median 2.8, p95 5.6, max 5.6; total 0 lines in 0 files
+    "ü": median 2.5, p95 4.1, max 4.1; total 95 lines in 67 files
+    "-- This program is free software: you can redistribute it and/or modify": median 4.4, p95 5.8, max 5.8; total 1992 lines in 1950 files
+    "a "b": median 7.0, p95 9.7, max 9.7; total 4 lines in 3 files
+    "TODO": median 4.3, p95 5.2, max 5.2; total 221 lines in 130 files
+    page "e": 15.3, sent 1000, 51.3 KiB
+    page "where": 7.0, sent 1000, 22.8 KiB
+    page "import qualified": 5.0, sent 1000, 13.9 KiB
+    page "ByteString": 5.9, sent 1000, 24.4 KiB
+    page "<$>": 6.1, sent 1000, 32.0 KiB
+    page "zzqqxx": 3.1, sent 0, 0.2 KiB
+    page "ü": 3.8, sent 95, 4.8 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 6.0, sent 1000, 9.6 KiB
+    page "a "b": 7.6, sent 4, 0.8 KiB
+    page "TODO": 5.6, sent 221, 9.4 KiB
+  navigation back to back (base): median 1.5, p95 5.0, max 19.3 (5823)
+  navigation with idle gaps (base): median 4.4, p95 9.8, max 23.6 (150)
+  source back to back (base): median 1.6, p95 6.3, max 32.6 (5823)
+  source with idle gaps (base): median 4.5, p95 15.1, max 23.2 (150)
+  search (base): median 3.4, p95 6.1, max 8.4 (300)
+  refs (base): median 69.9, p95 138.9, max 153.9 (90)
+  text search (limit 8, after the load) (base): median 4.3, p95 11.3, max 12.7 (150)
+    first (loads the store): 33.0, 32.3, 31.5; page (limit 1000): median 6.7, p95 15.3, max 15.4
+  diff-files: median 0.5, p95 1.2, max 1.2 (15); 469 files (60 added, 52 removed, 344 modified, 13 renamed); outside ROOT 0
+  diff (10 files, the largest modified or renamed with a line diff or too-slow, plain; 10 asked of 357): median 1.9, p95 5.4, max 6.7 (150)
+    libs/wire-api/test/golden/Test/Wire/API/Golden/Generated.hs (393.7 + 394.1 KiB): median 2.6, p95 4.4, max 4.4
+    CHANGELOG.md (303.5 + 338.6 KiB): median 5.4, p95 6.7, max 6.7
+    services/spar/test-integration/Test/Spar/Scim/UserSpec.hs (111.3 + 114.3 KiB): median 2.3, p95 3.8, max 3.8
+    libs/wire-api/src/Wire/API/Team/Feature.hs (103.6 + 104.5 KiB): median 2.1, p95 4.1, max 4.1
+    services/galley/test/integration/API/Util.hs (99.1 + 98.1 KiB): median 2.2, p95 3.8, max 3.8
+    cassandra-schema.cql (96.5 + 97.4 KiB): median 1.4, p95 1.7, max 1.7
+    services/spar/test-integration/Test/Spar/APISpec.hs (91.9 + 92.4 KiB): median 1.5, p95 2.9, max 2.9
+    docs/src/developer/reference/config-options.md (88.3 + 95.6 KiB): median 1.8, p95 3.6, max 3.6
+    services/brig/test/integration/API/Provider.hs (88.7 + 91.8 KiB): median 1.6, p95 3.5, max 3.5
+    integration/test/Test/Spar.hs (71.6 + 91.2 KiB): median 1.3, p95 2.2, max 2.2
+  GC: 1367 pauses, 869 major (854 after indexing); max 25.1, max major 25.1, p99 24.0; max major after indexing 25.0, max live after indexing 233.8 MiB
+      max during indexing 23.0, after 25.0; paused 19546.0 in total
+  major GC by phase: census 0, pages 0, sources 0, pages_idle 422 (max 25.0), sources_idle 423 (max 25.0), search 0, refs 0, diff 0, text 0, end_idle 6 (max 24.0), stop 3 (max 10.0)
+changes, 3 runs after indexing (report only), ms:
+  answer: 1139 entries (19 notices, 342 other; 6 renamed, 90 moved, 7 inferred; 18 in module moves), 1205.3 KiB, 131.8 KiB on the wire
+  api/changes: median 4.5, p95 6.3, max 6.3 (15)
+  changes/decl (10 entries, the largest with both sides of at most 400 lines and a line diff or too-slow; 10 asked of 511): median 1.2, p95 2.0, max 2.6 (150)
+    Test.Class.UserSpec val:spec (357 + 384 lines): median 1.3, p95 2.6, max 2.6
+    Wire.ConversationSubsystem.InterpreterSpec val:spec (349 + 391 lines): median 1.5, p95 2.6, max 2.6
+    Test.SAML2.WebSSO.APISpec val:spec (317 + 306 lines): median 1.3, p95 2.4, max 2.4
+    Test.Wire.API.Roundtrip.Aeson val:tests (308 + 312 lines): median 1.3, p95 2.0, max 2.0
+    Brig.API.Public val:servantSitemap (276 + 276 lines): median 1.4, p95 2.2, max 2.2
+    Wire.ConversationSubsystem.Interpreter val:interpretConversationSubsystem (263 + 280 lines): median 1.2, p95 1.9, max 1.9
+    Wire.API.Routes.Public.Galley.Meetings type:MeetingsAPI (189 + 258 lines): median 1.2, p95 1.7, max 1.7
+    migrate-features:exe:migrate-features:Work val:writeFeatures (223 + 224 lines): median 0.8, p95 1.6, max 1.6
+    Test.Schema.UserSpec val:spec (109 + 336 lines): median 1.2, p95 1.8, max 1.8
+    Brig.CanonicalInterpreter val:runBrigToIO (208 + 234 lines): median 0.8, p95 1.4, max 1.4
+  affected: cold 695.9 [687.8-937.5] (scan 351.8, head 238.3, base 117.1); cached median 1.1, p95 2.4, max 2.4 (15); 541 users, 541 shown
+  major GC by phase: wait 0, changes 3 (max 20.0), decl 0, affected 2 (max 18.0), end_idle 6 (max 22.0), stop 3 (max 15.0); max pause 23.0
+search during indexing, 3 runs, report only, ms: median 9.3, p95 24.9, max 944.2 (633); 660 queries, 633 partial
+refs during indexing, 3 runs, report only, ms: median 14.3, p95 630.1, max 974.1 (107); 107 of them partial
+  first answer median 634.0; rounds 7, 6, 6; indexing +19.5% vs start-up
+memory, MiB, max over runs: max_mem_in_use start-up 870.0 / steady 948.0 / changes 876.0, max_live 233.8, idle RSS after indexing 921.9 / after the steady work 997.7, peak RSS 1000.2 (at done 905.0)
+
+== wire-server (large, worktree --diff 3f7f6219, 4091 modules listed, 3913 parsed; head 2061/1972, base 2030/1941)
+start-up, 10 runs, ms, median [min-max]:
+  URL 30.1 [28.5-31.4] | accepting 32.4 [30.9-33.6]
+  UI usable 986.4 [905.0-1227.2] (all runs) (227.1 KiB on the wire, first run)
+    base's page (2 runs, not a target): 922.4 [905.0-939.8]
+    shell 32.4, assets 42.7, prefs 918.0, session 916.1, modules 920.0, search 920.1, module 986.4, files 918.8, diff-files (not in UI usable) 916.0 (first search partial in 10)
+  on-demand module: median 54.6, p95 274.4, max 274.4 (10); last-queued head:services/proxy/test/unit/Main.hs, largest head:Test.Wire.API.Golden.Generated, middle head:Test.Wire.API.Golden.Generated.OtrMessage_user, last-queued base:services/proxy/test/unit/Main.hs
+  indexing done (harness) 3010.7 [2821.3-3099.0] | product 2079.5 [2028.0-2139.0] | span 2080.1
+  done line: 3913 modules, 3913 ready, 0 failed, 22 text only (first run)
+  stop 68.3 [65.6-76.2]
+  diff (counts of the first run): changed 711 on head, 680 on base; pairing 469 changed, 13 renamed in 93.2 ms (median); working tree 6876 entries, 0 hashed, 0 read from disk
+  changes (report only): answer since start 3087.5 [3027.8-3200.8], from the URL 3057.3 [2999.3-3171.2], after done 100.8 [46.2-206.5]
+    line 3082.3, fetch 5.8 (131.8 KiB on the wire); at the UI: pending 3/1391 (first run)
+    server: waited 1427.1, compute 761.6 (lines 95.6, match 489.7, renames 47.3, other 58.5, encode 62.9), medians
+steady, 1 run after indexing, ms (per-query lines: head only; the JSON has both):
+  navigation back to back (head): median 1.7, p95 5.7, max 30.4 (1972)
+  navigation with idle gaps (head): median 4.3, p95 8.7, max 22.1 (50)
+  source back to back (head): median 1.6, p95 6.3, max 31.6 (1972)
+  source with idle gaps (head): median 4.6, p95 9.5, max 19.6 (50)
+  search (head): median 3.7, p95 9.0, max 17.3 (100)
+  refs (head): median 74.4, p95 140.4, max 148.4 (30)
+    Data.Id type:UserId: median 136.5, p95 148.4, max 148.4; total 4145, sent 1000, 24.1 KiB
+    Data.Qualified type:Qualified: median 81.4, p95 83.0, max 83.0; total 773, sent 773, 19.6 KiB
+    Data.Qualified con:Qualified: median 81.1, p95 99.4, max 99.4; total 801, sent 801, 21.5 KiB
+    Data.Qualified val:tUnqualified: median 46.7, p95 51.5, max 51.5; total 626, sent 626, 20.5 KiB
+    Data.Qualified field:Qualified.qUnqualified: median 59.0, p95 71.1, max 71.1; total 647, sent 647, 19.2 KiB
+    Data.Qualified val:tSplit: median 4.1, p95 6.7, max 6.7; total 5, sent 5, 0.4 KiB
+  text search (limit 8, after the load) (head): median 4.1, p95 11.4, max 12.1 (50)
+    first (loads the store): 128.4; page (limit 1000): median 5.6, p95 14.9, max 14.9
+    "e": median 11.4, p95 12.1, max 12.1; total 502557 lines in 6260 files
+    "where": median 5.0, p95 5.9, max 5.9; total 8631 lines in 2051 files
+    "import qualified": median 3.2, p95 4.1, max 4.1; total 1110 lines in 250 files
+    "ByteString": median 3.3, p95 3.6, max 3.6; total 3632 lines in 588 files
+    "<$>": median 3.4, p95 4.4, max 4.4; total 4226 lines in 726 files
+    "zzqqxx": median 2.7, p95 3.6, max 3.6; total 0 lines in 0 files
+    "ü": median 2.4, p95 3.0, max 3.0; total 95 lines in 67 files
+    "-- This program is free software: you can redistribute it and/or modify": median 4.4, p95 4.5, max 4.5; total 1992 lines in 1950 files
+    "a "b": median 6.9, p95 8.0, max 8.0; total 4 lines in 3 files
+    "TODO": median 4.3, p95 4.5, max 4.5; total 221 lines in 130 files
+    page "e": 14.9, sent 1000, 51.3 KiB
+    page "where": 7.1, sent 1000, 22.8 KiB
+    page "import qualified": 5.0, sent 1000, 13.9 KiB
+    page "ByteString": 6.2, sent 1000, 24.4 KiB
+    page "<$>": 5.6, sent 1000, 32.0 KiB
+    page "zzqqxx": 3.1, sent 0, 0.2 KiB
+    page "ü": 3.6, sent 95, 4.8 KiB
+    page "-- This program is free software: you can redistribute it and/or modify": 5.7, sent 1000, 9.6 KiB
+    page "a "b": 7.9, sent 4, 0.8 KiB
+    page "TODO": 5.4, sent 221, 9.4 KiB
+  navigation back to back (base): median 1.5, p95 5.4, max 20.4 (1941)
+  navigation with idle gaps (base): median 3.4, p95 9.4, max 16.9 (50)
+  source back to back (base): median 1.5, p95 6.3, max 31.7 (1941)
+  source with idle gaps (base): median 4.1, p95 11.5, max 23.2 (50)
+  search (base): median 3.5, p95 6.1, max 8.7 (100)
+  refs (base): median 73.6, p95 145.0, max 151.5 (30)
+  text search (limit 8, after the load) (base): median 4.0, p95 11.0, max 12.1 (50)
+    first (loads the store): 31.7; page (limit 1000): median 5.7, p95 14.4, max 14.4
+  diff-files: median 0.3, p95 0.7, max 0.7 (5); 469 files (60 added, 52 removed, 344 modified, 13 renamed); outside ROOT 0
+  diff (10 files, the largest modified or renamed with a line diff or too-slow, plain; 10 asked of 357): median 1.6, p95 4.8, max 5.8 (50)
+    libs/wire-api/test/golden/Test/Wire/API/Golden/Generated.hs (393.7 + 394.1 KiB): median 2.2, p95 3.3, max 3.3
+    CHANGELOG.md (303.5 + 338.6 KiB): median 4.8, p95 5.8, max 5.8
+    services/spar/test-integration/Test/Spar/Scim/UserSpec.hs (111.3 + 114.3 KiB): median 2.0, p95 2.9, max 2.9
+    libs/wire-api/src/Wire/API/Team/Feature.hs (103.6 + 104.5 KiB): median 1.6, p95 2.2, max 2.2
+    services/galley/test/integration/API/Util.hs (99.1 + 98.1 KiB): median 1.6, p95 2.4, max 2.4
+    cassandra-schema.cql (96.5 + 97.4 KiB): median 1.2, p95 2.5, max 2.5
+    services/spar/test-integration/Test/Spar/APISpec.hs (91.9 + 92.4 KiB): median 1.2, p95 1.2, max 1.2
+    docs/src/developer/reference/config-options.md (88.3 + 95.6 KiB): median 1.5, p95 3.4, max 3.4
+    services/brig/test/integration/API/Provider.hs (88.7 + 91.8 KiB): median 1.4, p95 2.4, max 2.4
+    integration/test/Test/Spar.hs (71.6 + 91.2 KiB): median 1.2, p95 1.4, max 1.4
+  GC: 413 pauses, 247 major (243 after indexing); max 24.0, max major 24.0, p99 23.0; max major after indexing 24.0, max live after indexing 236.8 MiB
+      max during indexing 14.0, after 24.0; paused 5351.0 in total
+  major GC by phase: census 0, pages 1 (max 21.0), sources 0, pages_idle 121 (max 24.0), sources_idle 118 (max 24.0), search 0, refs 0, diff 0, text 0, end_idle 2 (max 24.0), stop 1 (max 9.0)
+changes, 1 run after indexing (report only), ms:
+  answer: 1139 entries (19 notices, 342 other; 6 renamed, 90 moved, 7 inferred; 18 in module moves), 1205.3 KiB, 131.8 KiB on the wire
+  api/changes: median 4.4, p95 5.6, max 5.6 (5)
+  changes/decl (10 entries, the largest with both sides of at most 400 lines and a line diff or too-slow; 10 asked of 511): median 0.7, p95 1.0, max 1.9 (50)
+    Test.Class.UserSpec val:spec (357 + 384 lines): median 0.8, p95 1.9, max 1.9
+    Wire.ConversationSubsystem.InterpreterSpec val:spec (349 + 391 lines): median 0.9, p95 1.7, max 1.7
+    Test.SAML2.WebSSO.APISpec val:spec (317 + 306 lines): median 0.8, p95 1.0, max 1.0
+    Test.Wire.API.Roundtrip.Aeson val:tests (308 + 312 lines): median 0.7, p95 1.0, max 1.0
+    Brig.API.Public val:servantSitemap (276 + 276 lines): median 0.9, p95 1.0, max 1.0
+    Wire.ConversationSubsystem.Interpreter val:interpretConversationSubsystem (263 + 280 lines): median 0.8, p95 0.8, max 0.8
+    Wire.API.Routes.Public.Galley.Meetings type:MeetingsAPI (189 + 258 lines): median 0.6, p95 0.7, max 0.7
+    migrate-features:exe:migrate-features:Work val:writeFeatures (223 + 224 lines): median 0.6, p95 0.6, max 0.6
+    Test.Schema.UserSpec val:spec (109 + 336 lines): median 0.7, p95 0.7, max 0.7
+    Brig.CanonicalInterpreter val:runBrigToIO (208 + 234 lines): median 0.7, p95 0.7, max 0.7
+  affected: cold 733.1 [733.1-733.1] (scan 351.1, head 233.6, base 116.5); cached median 1.4, p95 2.2, max 2.2 (5); 541 users, 541 shown
+  major GC by phase: wait 0, changes 1 (max 18.0), decl 0, affected 1 (max 19.0), end_idle 2 (max 20.0), stop 1 (max 9.0); max pause 24.0
+memory, MiB, max over runs: max_mem_in_use start-up 888.0 / steady 952.0 / changes 874.0, max_live 236.8, idle RSS after indexing 939.6 / after the steady work 1000.6, peak RSS 1012.1 (at done 826.3)
+
+Targets (SPEC §10.1, §10.2, D-208, D-303, D-308, D-357, D-358, D-395; a MISS never fails the bench, §10.3):
+  §10.1 URL + accepting < 300 ms (median): optparse-applicative: ok (26.2 ms; max 26.9)
+  §10.1 UI usable < 1 s (median): optparse-applicative: ok (221.2 ms; max 254.2)
+  §10.1 on-demand module < 300 ms (p95): optparse-applicative: ok (73.9 ms; max 73.9)
+  §10.1 navigation < 100 ms (back to back) (p95): optparse-applicative: ok (4.6 ms; max 5.9)
+  §10.1 navigation < 100 ms (idle gaps) (p95): optparse-applicative: ok (7.4 ms; max 10.3)
+  §10.1 navigation < 100 ms (source, back to back) (p95): optparse-applicative: ok (4.8 ms; max 12.1)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): optparse-applicative: ok (7.4 ms; max 10.5)
+  D-208 search after indexing ≤ 30 ms (median): optparse-applicative: ok (0.2 ms; max 1.9)
+  D-208 search after indexing ≤ 100 ms (p95): optparse-applicative: ok (0.8 ms; max 1.9)
+  D-303 find references after indexing < 300 ms (p95): optparse-applicative: ok (6.7 ms; max 8.5)
+  D-308 text search after load ≤ 50 ms (median): optparse-applicative: ok (0.2 ms; max 0.8)
+  D-308 text search after load ≤ 150 ms (p95): optparse-applicative: ok (0.4 ms; max 0.8)
+  §10.1 URL + accepting < 300 ms (median): optparse-applicative range: ok (33.7 ms; max 40.2)
+  §10.1 UI usable < 1 s (median): optparse-applicative range head: ok (298.2 ms; max 406.5)
+  §10.1 on-demand module < 300 ms (p95): optparse-applicative range: ok (77.8 ms; max 77.8)
+  §10.1 navigation < 100 ms (back to back) (p95): optparse-applicative range head: ok (5.7 ms; max 7.0)
+  §10.1 navigation < 100 ms (back to back) (p95): optparse-applicative range base: ok (4.5 ms; max 6.1)
+  §10.1 navigation < 100 ms (idle gaps) (p95): optparse-applicative range head: ok (7.0 ms; max 25.8)
+  §10.1 navigation < 100 ms (idle gaps) (p95): optparse-applicative range base: ok (6.1 ms; max 8.3)
+  §10.1 navigation < 100 ms (source, back to back) (p95): optparse-applicative range head: ok (3.5 ms; max 12.0)
+  §10.1 navigation < 100 ms (source, back to back) (p95): optparse-applicative range base: ok (4.1 ms; max 9.2)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): optparse-applicative range head: ok (7.3 ms; max 10.3)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): optparse-applicative range base: ok (6.7 ms; max 19.8)
+  D-208 search after indexing ≤ 30 ms (median): optparse-applicative range head: ok (0.2 ms; max 1.9)
+  D-208 search after indexing ≤ 30 ms (median): optparse-applicative range base: ok (0.2 ms; max 0.7)
+  D-208 search after indexing ≤ 100 ms (p95): optparse-applicative range head: ok (0.6 ms; max 1.9)
+  D-208 search after indexing ≤ 100 ms (p95): optparse-applicative range base: ok (0.5 ms; max 0.7)
+  D-303 find references after indexing < 300 ms (p95): optparse-applicative range head: ok (5.1 ms; max 5.4)
+  D-303 find references after indexing < 300 ms (p95): optparse-applicative range base: ok (4.8 ms; max 8.0)
+  D-308 text search after load ≤ 50 ms (median): optparse-applicative range head: ok (0.1 ms; max 0.5)
+  D-308 text search after load ≤ 50 ms (median): optparse-applicative range base: ok (0.1 ms; max 0.8)
+  D-308 text search after load ≤ 150 ms (p95): optparse-applicative range head: ok (0.4 ms; max 0.5)
+  D-308 text search after load ≤ 150 ms (p95): optparse-applicative range base: ok (0.4 ms; max 0.8)
+  §10.1 diff after indexing < 100 ms (p95): optparse-applicative range: ok (1.0 ms; max 1.9)
+  §10.1 URL + accepting < 300 ms (median): optparse-applicative worktree: ok (31.4 ms; max 32.0)
+  §10.1 UI usable < 1 s (median): optparse-applicative worktree head: ok (307.0 ms; max 357.5)
+  §10.1 on-demand module < 300 ms (p95): optparse-applicative worktree: ok (71.9 ms; max 71.9)
+  §10.1 navigation < 100 ms (back to back) (p95): optparse-applicative worktree head: ok (6.5 ms; max 7.6)
+  §10.1 navigation < 100 ms (back to back) (p95): optparse-applicative worktree base: ok (4.7 ms; max 7.2)
+  §10.1 navigation < 100 ms (idle gaps) (p95): optparse-applicative worktree head: ok (6.4 ms; max 7.3)
+  §10.1 navigation < 100 ms (idle gaps) (p95): optparse-applicative worktree base: ok (7.4 ms; max 33.4)
+  §10.1 navigation < 100 ms (source, back to back) (p95): optparse-applicative worktree head: ok (3.9 ms; max 11.0)
+  §10.1 navigation < 100 ms (source, back to back) (p95): optparse-applicative worktree base: ok (4.3 ms; max 6.4)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): optparse-applicative worktree head: ok (7.4 ms; max 10.0)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): optparse-applicative worktree base: ok (6.4 ms; max 8.5)
+  D-208 search after indexing ≤ 30 ms (median): optparse-applicative worktree head: ok (0.3 ms; max 1.5)
+  D-208 search after indexing ≤ 30 ms (median): optparse-applicative worktree base: ok (0.2 ms; max 0.7)
+  D-208 search after indexing ≤ 100 ms (p95): optparse-applicative worktree head: ok (0.8 ms; max 1.5)
+  D-208 search after indexing ≤ 100 ms (p95): optparse-applicative worktree base: ok (0.6 ms; max 0.7)
+  D-303 find references after indexing < 300 ms (p95): optparse-applicative worktree head: ok (7.3 ms; max 8.5)
+  D-303 find references after indexing < 300 ms (p95): optparse-applicative worktree base: ok (4.9 ms; max 7.3)
+  D-308 text search after load ≤ 50 ms (median): optparse-applicative worktree head: ok (0.2 ms; max 0.6)
+  D-308 text search after load ≤ 50 ms (median): optparse-applicative worktree base: ok (0.2 ms; max 1.1)
+  D-308 text search after load ≤ 150 ms (p95): optparse-applicative worktree head: ok (0.4 ms; max 0.6)
+  D-308 text search after load ≤ 150 ms (p95): optparse-applicative worktree base: ok (0.5 ms; max 1.1)
+  §10.1 diff after indexing < 100 ms (p95): optparse-applicative worktree: ok (1.2 ms; max 2.0)
+  §10.1 URL + accepting < 300 ms (median): pandoc: ok (26.6 ms; max 27.1)
+  §10.1 UI usable < 1 s (median): pandoc: ok (392.2 ms; max 434.9)
+  §10.1 on-demand module < 300 ms (p95): pandoc: ok (197.8 ms; max 197.8)
+  §10.1 navigation < 100 ms (back to back) (p95): pandoc: ok (6.0 ms; max 18.2)
+  §10.1 navigation < 100 ms (idle gaps) (p95): pandoc: ok (8.0 ms; max 45.0)
+  §10.1 navigation < 100 ms (source, back to back) (p95): pandoc: ok (6.9 ms; max 17.8)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): pandoc: ok (10.6 ms; max 18.3)
+  D-208 search after indexing ≤ 30 ms (median): pandoc: ok (1.8 ms; max 6.5)
+  D-208 search after indexing ≤ 100 ms (p95): pandoc: ok (3.9 ms; max 6.5)
+  D-303 find references after indexing < 300 ms (p95): pandoc: ok (66.0 ms; max 81.4)
+  D-308 text search after load ≤ 50 ms (median): pandoc: ok (1.6 ms; max 6.1)
+  D-308 text search after load ≤ 150 ms (p95): pandoc: ok (5.1 ms; max 6.1)
+  §10.1 URL + accepting < 300 ms (median): pandoc range: ok (34.1 ms; max 35.3)
+  §10.1 UI usable < 1 s (median): pandoc range head: ok (484.4 ms; max 636.6)
+  §10.1 on-demand module < 300 ms (p95): pandoc range: ok (210.3 ms; max 210.3)
+  §10.1 navigation < 100 ms (back to back) (p95): pandoc range head: ok (5.3 ms; max 17.8)
+  §10.1 navigation < 100 ms (back to back) (p95): pandoc range base: ok (5.3 ms; max 18.0)
+  §10.1 navigation < 100 ms (idle gaps) (p95): pandoc range head: ok (7.8 ms; max 12.3)
+  §10.1 navigation < 100 ms (idle gaps) (p95): pandoc range base: ok (9.7 ms; max 95.9)
+  §10.1 navigation < 100 ms (source, back to back) (p95): pandoc range head: ok (7.8 ms; max 29.5)
+  §10.1 navigation < 100 ms (source, back to back) (p95): pandoc range base: ok (7.7 ms; max 26.4)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): pandoc range head: ok (10.6 ms; max 18.7)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): pandoc range base: ok (13.2 ms; max 81.5)
+  D-208 search after indexing ≤ 30 ms (median): pandoc range head: ok (1.7 ms; max 6.4)
+  D-208 search after indexing ≤ 30 ms (median): pandoc range base: ok (1.5 ms; max 3.2)
+  D-208 search after indexing ≤ 100 ms (p95): pandoc range head: ok (3.1 ms; max 6.4)
+  D-208 search after indexing ≤ 100 ms (p95): pandoc range base: ok (2.4 ms; max 3.2)
+  D-303 find references after indexing < 300 ms (p95): pandoc range head: ok (52.1 ms; max 69.0)
+  D-303 find references after indexing < 300 ms (p95): pandoc range base: ok (51.3 ms; max 66.5)
+  D-308 text search after load ≤ 50 ms (median): pandoc range head: ok (1.7 ms; max 11.5)
+  D-308 text search after load ≤ 50 ms (median): pandoc range base: ok (1.6 ms; max 6.0)
+  D-308 text search after load ≤ 150 ms (p95): pandoc range head: ok (5.3 ms; max 11.5)
+  D-308 text search after load ≤ 150 ms (p95): pandoc range base: ok (5.2 ms; max 6.0)
+  §10.1 diff after indexing < 100 ms (p95): pandoc range: ok (5.9 ms; max 7.6)
+  §10.1 URL + accepting < 300 ms (median): pandoc worktree: ok (31.6 ms; max 37.0)
+  §10.1 UI usable < 1 s (median): pandoc worktree head: ok (564.1 ms; max 671.0)
+  §10.1 on-demand module < 300 ms (p95): pandoc worktree: ok (212.0 ms; max 212.0)
+  §10.1 navigation < 100 ms (back to back) (p95): pandoc worktree head: ok (4.6 ms; max 17.7)
+  §10.1 navigation < 100 ms (back to back) (p95): pandoc worktree base: ok (3.8 ms; max 16.9)
+  §10.1 navigation < 100 ms (idle gaps) (p95): pandoc worktree head: ok (6.6 ms; max 9.8)
+  §10.1 navigation < 100 ms (idle gaps) (p95): pandoc worktree base: ok (8.3 ms; max 11.9)
+  §10.1 navigation < 100 ms (source, back to back) (p95): pandoc worktree head: ok (5.8 ms; max 14.3)
+  §10.1 navigation < 100 ms (source, back to back) (p95): pandoc worktree base: ok (5.8 ms; max 13.8)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): pandoc worktree head: ok (8.1 ms; max 12.9)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): pandoc worktree base: ok (14.3 ms; max 19.3)
+  D-208 search after indexing ≤ 30 ms (median): pandoc worktree head: ok (1.4 ms; max 4.6)
+  D-208 search after indexing ≤ 30 ms (median): pandoc worktree base: ok (1.0 ms; max 2.0)
+  D-208 search after indexing ≤ 100 ms (p95): pandoc worktree head: ok (2.7 ms; max 4.6)
+  D-208 search after indexing ≤ 100 ms (p95): pandoc worktree base: ok (1.6 ms; max 2.0)
+  D-303 find references after indexing < 300 ms (p95): pandoc worktree head: ok (51.4 ms; max 53.4)
+  D-303 find references after indexing < 300 ms (p95): pandoc worktree base: ok (49.8 ms; max 50.8)
+  D-308 text search after load ≤ 50 ms (median): pandoc worktree head: ok (1.7 ms; max 5.6)
+  D-308 text search after load ≤ 50 ms (median): pandoc worktree base: ok (1.5 ms; max 6.3)
+  D-308 text search after load ≤ 150 ms (p95): pandoc worktree head: ok (5.3 ms; max 5.6)
+  D-308 text search after load ≤ 150 ms (p95): pandoc worktree base: ok (5.0 ms; max 6.3)
+  §10.1 diff after indexing < 100 ms (p95): pandoc worktree: ok (5.8 ms; max 6.8)
+  §10.1 URL + accepting < 300 ms (median): wire-server: ok (26.5 ms; max 27.4)
+  §10.1 UI usable < 10 s (median): wire-server: ok (765.3 ms; max 1009.8)
+  §10.1 on-demand module < 300 ms (p95): wire-server: MISS (307.4 ms; max 307.4) → §10.3: record, decide, log
+  §10.1 navigation < 100 ms (back to back) (p95): wire-server: ok (5.4 ms; max 20.0)
+  §10.1 navigation < 100 ms (idle gaps) (p95): wire-server: ok (11.4 ms; max 21.6)
+  §10.1 navigation < 100 ms (source, back to back) (p95): wire-server: ok (6.4 ms; max 34.1)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): wire-server: ok (11.6 ms; max 19.2)
+  D-208 search after indexing ≤ 30 ms (median): wire-server: ok (4.9 ms; max 22.2)
+  D-208 search after indexing ≤ 100 ms (p95): wire-server: ok (11.7 ms; max 22.2)
+  D-303 find references after indexing < 300 ms (p95): wire-server: ok (148.4 ms; max 178.5)
+  D-308 text search after load ≤ 50 ms (median): wire-server: ok (4.3 ms; max 21.7)
+  D-308 text search after load ≤ 150 ms (p95): wire-server: ok (11.9 ms; max 21.7)
+  §10.2 memory budget < 2 GiB (max_mem_in_use) (max): wire-server: ok (885.0 MiB)
+  §10.1 URL + accepting < 300 ms (median): wire-server range: ok (34.4 ms; max 35.1)
+  §10.1 UI usable < 10 s (median): wire-server range head: ok (847.2 ms; max 1090.1)
+  §10.1 on-demand module < 300 ms (p95): wire-server range: ok (265.9 ms; max 265.9)
+  §10.1 navigation < 100 ms (back to back) (p95): wire-server range head: ok (5.4 ms; max 19.8)
+  §10.1 navigation < 100 ms (back to back) (p95): wire-server range base: ok (5.0 ms; max 19.3)
+  §10.1 navigation < 100 ms (idle gaps) (p95): wire-server range head: ok (15.6 ms; max 31.4)
+  §10.1 navigation < 100 ms (idle gaps) (p95): wire-server range base: ok (9.8 ms; max 23.6)
+  §10.1 navigation < 100 ms (source, back to back) (p95): wire-server range head: ok (6.4 ms; max 32.9)
+  §10.1 navigation < 100 ms (source, back to back) (p95): wire-server range base: ok (6.3 ms; max 32.6)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): wire-server range head: ok (16.0 ms; max 25.7)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): wire-server range base: ok (15.1 ms; max 23.2)
+  D-208 search after indexing ≤ 30 ms (median): wire-server range head: ok (3.9 ms; max 18.7)
+  D-208 search after indexing ≤ 30 ms (median): wire-server range base: ok (3.4 ms; max 8.4)
+  D-208 search after indexing ≤ 100 ms (p95): wire-server range head: ok (10.2 ms; max 18.7)
+  D-208 search after indexing ≤ 100 ms (p95): wire-server range base: ok (6.1 ms; max 8.4)
+  D-303 find references after indexing < 300 ms (p95): wire-server range head: ok (139.9 ms; max 147.0)
+  D-303 find references after indexing < 300 ms (p95): wire-server range base: ok (138.9 ms; max 153.9)
+  D-308 text search after load ≤ 50 ms (median): wire-server range head: ok (4.3 ms; max 12.9)
+  D-308 text search after load ≤ 50 ms (median): wire-server range base: ok (4.3 ms; max 12.7)
+  D-308 text search after load ≤ 150 ms (p95): wire-server range head: ok (12.0 ms; max 12.9)
+  D-308 text search after load ≤ 150 ms (p95): wire-server range base: ok (11.3 ms; max 12.7)
+  §10.1 diff after indexing < 100 ms (p95): wire-server range: ok (5.4 ms; max 6.7)
+  §10.2 memory budget < 2 GiB (max_mem_in_use) (max): wire-server range: ok (948.0 MiB)
+  §10.1 URL + accepting < 300 ms (median): wire-server worktree: ok (32.4 ms; max 33.6)
+  §10.1 UI usable < 10 s (median): wire-server worktree head: ok (1026.9 ms; max 1227.2)
+  §10.1 on-demand module < 300 ms (p95): wire-server worktree: ok (274.4 ms; max 274.4)
+  §10.1 navigation < 100 ms (back to back) (p95): wire-server worktree head: ok (5.7 ms; max 30.4)
+  §10.1 navigation < 100 ms (back to back) (p95): wire-server worktree base: ok (5.4 ms; max 20.4)
+  §10.1 navigation < 100 ms (idle gaps) (p95): wire-server worktree head: ok (8.7 ms; max 22.1)
+  §10.1 navigation < 100 ms (idle gaps) (p95): wire-server worktree base: ok (9.4 ms; max 16.9)
+  §10.1 navigation < 100 ms (source, back to back) (p95): wire-server worktree head: ok (6.3 ms; max 31.6)
+  §10.1 navigation < 100 ms (source, back to back) (p95): wire-server worktree base: ok (6.3 ms; max 31.7)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): wire-server worktree head: ok (9.5 ms; max 19.6)
+  §10.1 navigation < 100 ms (source, idle gaps) (p95): wire-server worktree base: ok (11.5 ms; max 23.2)
+  D-208 search after indexing ≤ 30 ms (median): wire-server worktree head: ok (3.7 ms; max 17.3)
+  D-208 search after indexing ≤ 30 ms (median): wire-server worktree base: ok (3.5 ms; max 8.7)
+  D-208 search after indexing ≤ 100 ms (p95): wire-server worktree head: ok (9.0 ms; max 17.3)
+  D-208 search after indexing ≤ 100 ms (p95): wire-server worktree base: ok (6.1 ms; max 8.7)
+  D-303 find references after indexing < 300 ms (p95): wire-server worktree head: ok (140.4 ms; max 148.4)
+  D-303 find references after indexing < 300 ms (p95): wire-server worktree base: ok (145.0 ms; max 151.5)
+  D-308 text search after load ≤ 50 ms (median): wire-server worktree head: ok (4.1 ms; max 12.1)
+  D-308 text search after load ≤ 50 ms (median): wire-server worktree base: ok (4.0 ms; max 12.1)
+  D-308 text search after load ≤ 150 ms (p95): wire-server worktree head: ok (11.4 ms; max 12.1)
+  D-308 text search after load ≤ 150 ms (p95): wire-server worktree base: ok (11.0 ms; max 12.1)
+  §10.1 diff after indexing < 100 ms (p95): wire-server worktree: ok (4.8 ms; max 5.8)
+  §10.2 memory budget < 2 GiB (max_mem_in_use) (max): wire-server worktree: ok (952.0 MiB)
+
+Watch (report only, D-395):
+  optparse-applicative: URL + accepting median 26.2 ms; idle-gap pages ≥ 100 ms: 0
+  optparse-applicative range: URL + accepting median 33.7 ms; idle-gap pages ≥ 100 ms: 0
+  optparse-applicative worktree: URL + accepting median 31.4 ms; idle-gap pages ≥ 100 ms: 0
+  pandoc: URL + accepting median 26.6 ms; idle-gap pages ≥ 100 ms: 0
+  pandoc range: URL + accepting median 34.1 ms; idle-gap pages ≥ 100 ms: 0
+  pandoc worktree: URL + accepting median 31.6 ms; idle-gap pages ≥ 100 ms: 0
+  wire-server: URL + accepting median 26.5 ms; idle-gap pages ≥ 100 ms: 0
+  wire-server range: URL + accepting median 34.4 ms; idle-gap pages ≥ 100 ms: 0
+  wire-server worktree: URL + accepting median 32.4 ms; idle-gap pages ≥ 100 ms: 0
