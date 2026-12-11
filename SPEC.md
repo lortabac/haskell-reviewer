@@ -1774,6 +1774,7 @@ benchmarks that are part of the project.
 | Find references after indexing (p95 over the bench's refs queries, D-303) | < 300 ms |
 | Text search after indexing, store loaded (limit 8; median / p95 over the bench's text queries, D-308) | ≤ 50 ms / ≤ 150 ms |
 | Opening a changed file's diff after indexing (diff mode; p95 over the bench's 10 largest changed files with a line diff, D-358) | < 100 ms |
+| Changes view after its answer: `api/changes`, and an entry's diff (`api/changes/decl`, p95 over the bench's 10 largest entries; D-399, checked from the next bench task) | < 100 ms |
 | Large project, precise tier, **cold** HIE cache (first run, all `.hie` converted) | Syntactic UI within the 10 s target; precise tier fills in progressively, with no fixed bound in v1 (to be set from benchmarks) |
 
 Diff-mode targets cover **both sides**. Except where marked *cold*,
@@ -1822,7 +1823,9 @@ most likely to be reconsidered are the costly whole-project analyses:
 find-references, and inferred types on hover.
 
 Affected is computed only on request (G15): the degrade is in the
-design; T13 decides more if needed.
+design. M4's reference run, large project (D-399): the rename pass takes
+about 40 ms, Affected about 0.7 s the first time, then it's cached.
+Nothing more is cut.
 
 ---
 
@@ -2341,9 +2344,9 @@ the search box's 8 results, on a large project once the store is loaded
   D-353). Results shown as text because the parse was too slow are
   dropped too, so a reload parses them again (D-353).
 - **GC.** Big indexes may cause long GC pauses. Benchmarks pick the fix:
-  compact regions or the non-moving GC (Q-GC). M1, M2 and M3 keep the
+  compact regions or the non-moving GC (Q-GC). M1 to M4 keep the
   copying GC with the D-162 defaults: pauses are well under target (D-219,
-  D-305, D-362).
+  D-305, D-362, D-397).
 - **Session state** also lives in STM: LLM threads, budgets (§6.5), SSE
   clients and preferences.
 - **Files the tool writes** (§1): the HIE cache (`$XDG_CACHE_HOME`), UI
