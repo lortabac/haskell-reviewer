@@ -1881,6 +1881,9 @@ changesTests =
           names <- map (.name) <$> readIORef fake.spans
           forM_ ["affected", "affected-head", "affected-base"] $ \n ->
             assertBool (show names) (n `elem` names)
+          -- Each span once, in this order. The second, cached request adds none.
+          let ours = ["affected", "affected-encode", "affected-request"]
+          filter (`elem` ours) names @?= ours
           pure (perUserJson r.body),
       testCase "api/changes/affected: Main uses f through the test-suite's A" $
         runChanges "HEAD~1..HEAD" id $ \fake app -> do

@@ -113,7 +113,9 @@ Note [Affected] in "HaskellReviewer.Core.SemanticDiff.Affected").
 The client asks while the section is open, and again on the indexing
 events of either side while the answer is partial. A complete answer
 is cheap after the first: the cache. Verbose: one "affected:" line per
-scan, and the spans affected, affected-head, affected-base.
+scan, and the spans affected, affected-head, affected-base. On a cache
+miss also affected-encode and affected-request (snapshots to response,
+before sending), so time spent outside the scan shows (D-400).
 
 The plan was forced before the slot was filled (Q-RTS-BLACKHOLE). The
 scan builds its own values on the request thread; the memo it shares
@@ -138,12 +140,14 @@ affectedApp api routes req respond
               readTVarIO ready.affectedCache >>= \case
                 Just body -> respond (json body)
                 Nothing -> do
-                  h <- awaitSnapshot live.sides.head
-                  b <- awaitSnapshot live.sides.base
-                  case (h, b) of
-                    (Right hs, Right bs) ->
-                      respond =<< answer api r ready Pair {head = hs, base = bs}
-                    _ -> respond cannotList
+                  res <- timed r "affected-request" $ do
+                    h <- awaitSnapshot live.sides.head
+                    b <- awaitSnapshot live.sides.base
+                    case (h, b) of
+                      (Right hs, Right bs) ->
+                        answer api r ready Pair {head = hs, base = bs}
+                      _ -> pure cannotList
+                  respond res
 
 -- | The production scan: each side with targets, the users, the list.
 -- Logs one verbose line and records the spans. See Note [Affected
@@ -306,8 +310,9 @@ answer :: FilesApi -> DiffRoutes -> ChangesReady -> Pair Snapshot -> IO Response
 answer api r ready snaps = withRequest snaps.head.index $ do
   result <- try @SomeException $ do
     list <- r.affected snaps ready.affected
-    let body = encodeAffected snaps.head.generation ((.modules) <$> snaps) list
-    _ <- evaluate (LBS.length body)
+    body <- timed r "affected-encode" $ do
+      let body = encodeAffected snaps.head.generation ((.modules) <$> snaps) list
+      body <$ evaluate (LBS.length body)
     pure (list.partial, body)
   case result of
     Right (partial, body) -> do
@@ -322,6 +327,16 @@ answer api r ready snaps = withRequest snaps.head.index $ do
           logInfo api.logger $
             "haskell-reviewer: cannot find affected: " <> exceptionMessage e
           pure cannotFind
+
+-- | Run it and record a span by this name.
+timed :: DiffRoutes -> Text -> IO a -> IO a
+timed r name act = do
+  w <- r.clock.now
+  t0 <- r.clock.monotonic
+  a <- act
+  t1 <- r.clock.monotonic
+  r.tracer.record Trace.Span {name = name, start = w, duration = elapsed t0 t1}
+  pure a
 
 -- | The pending body, with head's generation.
 pending :: DiffLive -> Waiting -> IO Response
