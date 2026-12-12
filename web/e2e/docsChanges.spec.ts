@@ -257,3 +257,30 @@ for (const t of themes) {
     await expectNoAxeViolations(page, `docs, badges (${t.scheme})`);
   });
 }
+
+test("a badge on a bundled instance opens its bundle on /changes (D-405)", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openDocs(page, server, "head/Bundle");
+  const kept = decl(page, "data Kept");
+  const list = kept.locator(":scope > details.decl-instances");
+  await list.locator("summary").click();
+  const eq = list.locator("section.decl[data-change]").filter({
+    has: page.locator(".sig", { hasText: /Eq Kept/ }),
+  });
+  await expect(badge(eq)).toHaveText(sr("added"));
+  await badge(eq).click();
+  await expect(page).toHaveURL(/\/changes#Bundle@inst%3AEq%3AKept$/);
+  const b = main(page).locator(
+    'section.change-bundle[data-key="bundle:head Bundle added instance Kept"]',
+  );
+  await expect(b.locator(":scope > details")).toHaveAttribute("open", "");
+  await expect(
+    b.locator("section.change-entry").filter({
+      has: page.locator(".change-title", { hasText: /^instance Eq Kept$/ }),
+    }),
+  ).toBeFocused();
+});

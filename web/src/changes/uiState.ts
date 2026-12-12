@@ -9,7 +9,8 @@ import { entryChanges } from "../api/changes";
 export interface ChangesUi {
   // Groups the reader opened or closed.
   open: Partial<Record<EntryChange, boolean>>;
-  // Entry keys (entryKey).
+  // Entry keys (entryKey) with their diff open, and open instance
+  // bundles (Bundle.key, D-405).
   expanded: string[];
   split: string[];
   // The entry with focus when we left.

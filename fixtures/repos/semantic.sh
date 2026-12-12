@@ -22,6 +22,9 @@
 #   Standalone clause <-> standalone deriving  signature + instance, x2
 #   Alpha     instance head alpha-renamed    nothing
 #   InstCtx   instance context grows         signature
+#   Bundle    Fresh added, deriving 3; two   added: Fresh, then two
+#             instances of Kept added; App   instance bundles (D-405);
+#             added, mtl-style deriving      App's holds MonadReader Env
 #   Class     method sig, method added, class context   signature, added
 #   Cpp       edits in dead #if 0 branches   other: no-token; formatting
 #   Splice    makeLenses -> makePrisms       other: splice
@@ -79,8 +82,8 @@ CABAL
 # ---- base ----
 
 sem_cabal "Sig Body Docs Fmt Added Removed Gone MoveFrom Rename SigDocs
-    BodyDocs DerivAdd DerivDel Strategy Standalone Alpha InstCtx Class Cpp
-    Splice Broken TextOnly WasBroken Callers"
+    BodyDocs DerivAdd DerivDel Strategy Standalone Alpha InstCtx Bundle Class
+    Cpp Splice Broken TextOnly WasBroken Callers"
 flags_cabal ""
 
 put Sig <<'EOF2'
@@ -226,6 +229,13 @@ instance Show a => Show (Wrap a) where
   show (Wrap x) = "Wrap " ++ show x
 EOF2
 
+put Bundle <<'EOF2'
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
+module Bundle where
+
+data Kept = Kept Int
+EOF2
+
 put Class <<'EOF2'
 module Class where
 
@@ -333,8 +343,8 @@ commit_at "$d" 0 -m base
 # ---- head ----
 
 sem_cabal "Sig Body Docs Fmt Added Removed New MoveFrom MoveTo Rename SigDocs
-    BodyDocs DerivAdd DerivDel Strategy Standalone Alpha InstCtx Class Cpp
-    Splice Broken TextOnly WasBroken NewBroken Callers"
+    BodyDocs DerivAdd DerivDel Strategy Standalone Alpha InstCtx Bundle Class
+    Cpp Splice Broken TextOnly WasBroken NewBroken Callers"
 flags_cabal '
   cpp-options: -DFAST'
 
@@ -485,6 +495,29 @@ data Wrap a = Wrap a
 
 instance (Show a, Eq a) => Show (Wrap a) where
   show (Wrap x) = "Wrap " ++ show x
+EOF2
+
+put Bundle <<'EOF2'
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
+module Bundle where
+
+data Kept = Kept Int
+
+instance Show Kept where
+  show (Kept n) = "Kept " ++ show n
+
+instance Eq Kept where
+  Kept a == Kept b = a == b
+
+data Fresh = Fresh Int
+  deriving (Show, Eq, Ord)
+
+data Env = Env Int
+
+data S = S Int
+
+newtype App a = App (Env -> S -> (a, S))
+  deriving (Functor, Applicative, Monad, MonadReader Env, MonadState S)
 EOF2
 
 put Class <<'EOF2'

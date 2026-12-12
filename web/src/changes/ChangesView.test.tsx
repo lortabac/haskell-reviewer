@@ -92,7 +92,7 @@ describe("ChangesView", () => {
       ),
     ).toEqual([
       "Signature changes (14)",
-      "Added (4)",
+      "Added (18)",
       "Removed (3)",
       "Body changes (4)",
       "Docs changes (1)",
@@ -104,7 +104,7 @@ describe("ChangesView", () => {
     );
     expect(open_).toEqual([true, true, true, true, true, false, false]);
     expect(main.querySelector(".changes-summary")?.textContent).toMatch(
-      "30 entries in 20 modules.",
+      "44 entries in 21 modules.",
     );
     const named = entries(main).find(
       (e) => e.querySelector(".change-title")?.textContent === "class Named",
@@ -1589,5 +1589,215 @@ describe("Diff follows focus (D-404)", () => {
     await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
     await vi.waitFor(() => expect(shownIn(entryOf(main, "bodyF"))).toBe(true));
     expect(expandedNow()).toEqual([]);
+  });
+});
+
+describe("instance bundles (D-405)", () => {
+  const bundleOf = (main: HTMLElement, title: string) => {
+    const b = entryOf(main, title);
+    expect(b.classList.contains("change-bundle")).toBe(true);
+    return b;
+  };
+  const details = (b: HTMLElement) =>
+    b.querySelector<HTMLDetailsElement>(":scope > details")!;
+  const visible = (main: HTMLElement) =>
+    entries(main).filter((e) => e.closest("details:not([open])") === null);
+  const titleOf = (e: HTMLElement | undefined) =>
+    e?.querySelector(".change-title")?.textContent;
+  const expandedNow = () => readUi(window.history.state)?.expanded ?? [];
+  const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Toggle events are async.
+  const toggled = () => later(0);
+
+  it("one closed section per type, after the type; counts unchanged", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const added = main.querySelector<HTMLElement>(
+      'details.change-group[data-change="added"]',
+    )!;
+    expect(added.querySelector("h2")?.textContent).toBe("Added (18)");
+    const mod = [...added.querySelectorAll(".change-module")].find((m) =>
+      m.querySelector("h3")?.textContent?.startsWith("Bundle"),
+    )!;
+    const top = [
+      ...mod.querySelectorAll<HTMLElement>(":scope > section.change-entry"),
+    ];
+    expect(top.map(titleOf)).toEqual([
+      "type Fresh",
+      "instances of Fresh (3)",
+      "type Env",
+      "type S",
+      "type App",
+      "instances of App (5)",
+      "instances of Kept (2)",
+    ]);
+    // mtl-style: MonadReader Env App is about App, not Env.
+    expect(top[5]!.querySelector(".change-bundle-labels")?.textContent).toBe(
+      "Applicative, Functor, Monad, MonadReader Env App, MonadState S App",
+    );
+    expect(top[1]!.querySelector(".change-bundle-labels")?.textContent).toBe(
+      "Eq, Ord, Show",
+    );
+    expect(details(top[1]!).open).toBe(false);
+    // The members are plain entries inside.
+    expect(
+      [
+        ...top[6]!.querySelectorAll(
+          ":scope > details > .change-entry .change-title",
+        ),
+      ].map((t) => t.textContent),
+    ).toEqual(["instance Show Kept", "instance Eq Kept"]);
+  });
+
+  it("a closed bundle is one j stop; s opens it, then j walks in", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    entryOf(main, "type App").focus();
+    press("j");
+    expect(titleOf(document.activeElement as HTMLElement)).toBe(
+      "instances of App (5)",
+    );
+    press("j");
+    expect(titleOf(document.activeElement as HTMLElement)).toBe(
+      "instances of Kept (2)",
+    );
+    press("s");
+    const kept = bundleOf(main, "instances of Kept (2)");
+    expect(details(kept).open).toBe(true);
+    await toggled();
+    expect(expandedNow()).toContain(kept.dataset.key);
+    press("j");
+    expect(focusedTitle()).toBe("instance Show Kept");
+    // s on a member: its own diff, not the bundle.
+    press("s");
+    expect(details(kept).open).toBe(true);
+    expect(
+      (document.activeElement as HTMLElement)
+        .querySelector(".change-diff-toggle")
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  it("s with focus on the summary (Tab) opens and closes it", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const b = bundleOf(main, "instances of Fresh (3)");
+    const summary = b.querySelector<HTMLElement>(":scope > details > summary")!;
+    summary.focus();
+    expect(document.activeElement).toBe(summary);
+    press("s");
+    expect(details(b).open).toBe(true);
+    press("s");
+    expect(details(b).open).toBe(false);
+  });
+
+  it("members' titles are h5: the bundle's is h4", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const b = bundleOf(main, "instances of Kept (2)");
+    expect(b.querySelector(":scope > details > summary > h4")).not.toBeNull();
+    expect(
+      [
+        ...b.querySelectorAll(":scope > details > .change-entry .change-title"),
+      ].map((h) => h.tagName),
+    ).toEqual(["H5", "H5"]);
+  });
+
+  it("Enter on a focused bundle opens and closes it", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const b = bundleOf(main, "instances of Fresh (3)");
+    b.focus();
+    const enter = () =>
+      b.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    enter();
+    expect(details(b).open).toBe(true);
+    enter();
+    expect(details(b).open).toBe(false);
+    expect(window.location.pathname).toBe("/tok/changes");
+  });
+
+  it("a hash to a member opens its bundle and focuses it", async () => {
+    const { main } = openWith(
+      "/tok/changes#Bundle@inst%3AEq%3AKept",
+      readyWith(),
+    );
+    await loaded(main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("instance Eq Kept"));
+    const b = bundleOf(main, "instances of Kept (2)");
+    expect(details(b).open).toBe(true);
+    await vi.waitFor(() => expect(expandedNow()).toContain(b.dataset.key));
+  });
+
+  it("following focus never opens a bundle, and closes the last diff", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const fresh = entryOf(main, "type Fresh");
+    const vs = visible(main);
+    vs[vs.indexOf(fresh) - 1]!.focus();
+    press("j");
+    expect(document.activeElement).toBe(fresh);
+    await vi.waitFor(() =>
+      expect(
+        fresh
+          .querySelector(".change-diff-toggle")
+          ?.getAttribute("aria-expanded"),
+      ).toBe("true"),
+    );
+    press("j");
+    const b = bundleOf(main, "instances of Fresh (3)");
+    expect(document.activeElement).toBe(b);
+    expect(
+      fresh.querySelector(".change-diff-toggle")?.getAttribute("aria-expanded"),
+    ).toBe("false");
+    await later(200);
+    expect(details(b).open).toBe(false);
+    expect(b.querySelector(".decl-diff")).toBeNull();
+  });
+
+  it("1 and y on a bundle use its first member", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const b = bundleOf(main, "instances of Kept (2)");
+    expect(b.dataset.location).toMatch(/^sem\/src\/Bundle\.hs:\d+/);
+    b.focus();
+    press("y");
+    await vi.waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("instance Show Kept"),
+    );
+    press("1", "Digit1");
+    await vi.waitFor(() =>
+      expect(window.location.pathname + window.location.hash).toBe(
+        "/tok/docs/head/Bundle#inst%3AShow%3AKept",
+      ),
+    );
+  });
+
+  it("Back keeps a bundle open and focuses it again", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const b = bundleOf(main, "instances of Kept (2)");
+    b.focus();
+    press("s");
+    await toggled();
+    press("1", "Digit1");
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/docs/head/Bundle"),
+    );
+    window.history.back();
+    await vi.waitFor(() =>
+      expect(titleOf(document.activeElement as HTMLElement)).toBe(
+        "instances of Kept (2)",
+      ),
+    );
+    expect(details(bundleOf(main, "instances of Kept (2)")).open).toBe(true);
   });
 });

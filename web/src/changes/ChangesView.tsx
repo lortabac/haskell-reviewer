@@ -38,6 +38,7 @@ import { notDiffMode } from "../diff/words";
 import { Signature } from "../docs/Code";
 import { type Links, LinksContext } from "../docs/links";
 import { withBase } from "../files/paths";
+import { Dynamic } from "solid-js/web";
 import { findStep, goToSection } from "../keys/docsKeys";
 import { plainClick } from "../keys/plainClick";
 import { useKeyHint } from "../keys/useKeyHint";
@@ -63,6 +64,7 @@ import { keepClosedInView, trackHeight } from "../ui/stickyHeight";
 import { createDeclCache } from "./declCache";
 import { DeclDiff, type FetchDecl, type SourceOf } from "./DeclDiff";
 import {
+  type Bundle,
   canSplit,
   entryFlags,
   entryKey,
@@ -77,6 +79,7 @@ import {
   hasNoMarks,
   idName,
   initiallyOpen,
+  type Item,
   type MainSide,
   mainRef,
   markSet,
@@ -99,6 +102,7 @@ import {
   writeUi,
 } from "./uiState";
 import {
+  bundleTitle,
   changesTexts,
   copyOf,
   groupTitles,
@@ -111,6 +115,15 @@ import {
 } from "./words";
 
 const entrySel = "section.change-entry";
+
+// An instance bundle (D-405): an entry section holding entries.
+const isBundle = (el: Element) => el.classList.contains("change-bundle");
+
+// Open or close a bundle section's details.
+function toggleBundle(el: Element): void {
+  const d = el.querySelector<HTMLDetailsElement>(":scope > details");
+  if (d !== null) d.open = !d.open;
+}
 
 // Heads here have no links (SPEC §4.6: the view stays a summary).
 const noLinks: Links = {
@@ -148,6 +161,8 @@ const followDelay = 120;
 interface PageApi {
   ui: Accessor<ChangesUi>;
   setOpen: (c: EntryChange, open: boolean) => void;
+  // An instance bundle opened or closed (in ui.expanded, D-405).
+  setBundle: (key: string, open: boolean) => void;
   // The entry's diff shows: the reader opened it, or it is followed.
   diffShown: (key: string) => boolean;
   toggleDiff: (key: string) => void;
@@ -303,7 +318,8 @@ function ChangesPage(): JSX.Element {
   // now. Before the scroll, so nothing above the entry moves.
   const followTo = (el: HTMLElement) => {
     if (!untrack(prefs.diffFollowsFocus)) return;
-    const key = el.dataset.key;
+    // A bundle never opens by following (D-405): the last diff closes.
+    const key = isBundle(el) ? undefined : el.dataset.key;
     const f = untrack(follow);
     if (key !== undefined && f?.key === key && f.shown) return;
     stopTimer();
@@ -365,6 +381,10 @@ function ChangesPage(): JSX.Element {
       if (untrack(ui).open[c] === open) return;
       update((u) => ({ ...u, open: { ...u.open, [c]: open } }));
     },
+    setBundle: (key, open) => {
+      if (untrack(ui).expanded.includes(key) === open) return;
+      update((u) => ({ ...u, expanded: toggle(u.expanded, key, open) }));
+    },
     diffShown: (key) => ui().expanded.includes(key) || isFollowed(key),
     // + or s. On a followed diff: hide it. Pressed again: the reader's
     // own, it stays (D-404).
@@ -421,10 +441,21 @@ function ChangesPage(): JSX.Element {
     return a.closest<HTMLElement>(entrySel) ?? undefined;
   };
   const focus = lastFocus(() => root, entrySel);
-  // Every entry as shown, by key: the focused section's entry.
-  const byKey = createMemo(
-    () => new Map((all() ?? []).map((e) => [entryKey(e), e])),
-  );
+  // Every entry as shown, by key: the focused section's entry. A
+  // bundle's is its first member (D-405).
+  const byKey = createMemo(() => {
+    const m = new Map((all() ?? []).map((e) => [entryKey(e), e]));
+    for (const g of grouped()?.groups ?? []) {
+      for (const mod of g.modules) {
+        for (const it of mod.items) {
+          if (it.kind !== "bundle") continue;
+          const first = it.bundle.members[0];
+          if (first !== undefined) m.set(it.bundle.key, first);
+        }
+      }
+    }
+    return m;
+  });
   // The header's items follow the focused entry (or the last one, with
   // focus in the header). Focus is not reactive: this signal is bumped
   // on every focus move (after the lastFocus listener).
@@ -456,8 +487,14 @@ function ChangesPage(): JSX.Element {
     prevChange: step(-1),
     // s: the focused entry's diff (D-389).
     source: () => {
-      const b = focusedEntry()?.querySelector<HTMLElement>(
-        "button.change-diff-toggle",
+      const entry = focusedEntry();
+      // A bundle: open or close it (D-405).
+      if (entry !== undefined && isBundle(entry)) {
+        toggleBundle(entry);
+        return true;
+      }
+      const b = entry?.querySelector<HTMLElement>(
+        ":scope > .change-actions > button.change-diff-toggle",
       );
       if (b == null) return changesTexts.noEntry;
       // Focus in the diff: it goes away, so focus goes to the button.
@@ -843,11 +880,104 @@ function ModuleView(props: {
           </p>
         )}
       </For>
-      <For each={m().entries}>
-        {(e) => (
-          <Entry entry={e} moduleName={props.moduleName} page={props.page} />
+      <For each={m().items}>
+        {(it) => (
+          <ItemView item={it} moduleName={props.moduleName} page={props.page} />
         )}
       </For>
+    </section>
+  );
+}
+
+function ItemView(props: {
+  item: Item;
+  moduleName: NameOf;
+  page: PageApi;
+}): JSX.Element {
+  const entry = () =>
+    props.item.kind === "entry" ? props.item.entry : undefined;
+  const bundle = () =>
+    props.item.kind === "bundle" ? props.item.bundle : undefined;
+  return (
+    <Show
+      when={bundle()}
+      fallback={
+        <Show when={entry()}>
+          {(e) => (
+            <Entry
+              entry={e()}
+              moduleName={props.moduleName}
+              page={props.page}
+            />
+          )}
+        </Show>
+      }
+    >
+      {(b) => (
+        <BundleView
+          bundle={b()}
+          moduleName={props.moduleName}
+          page={props.page}
+        />
+      )}
+    </Show>
+  );
+}
+
+// Instances of one type (D-405): a closed section, its summary the
+// toggle (Tab stop, D-45). The members are plain entries inside. No
+// actions row: 1 2 4 y and Copy location use the first member.
+function BundleView(props: {
+  bundle: Bundle;
+  moduleName: NameOf;
+  page: PageApi;
+}): JSX.Element {
+  const titleId = createUniqueId();
+  const b = () => props.bundle;
+  const first = () => b().members[0];
+  let section: HTMLElement | undefined;
+  // Set once: then the details is the reader's (kept in ui.expanded).
+  const open = untrack(() => props.page.ui().expanded.includes(b().key));
+  return (
+    <section
+      class="change-entry change-bundle"
+      tabindex="-1"
+      aria-labelledby={titleId}
+      data-key={b().key}
+      data-location={(() => {
+        const f = first();
+        return f === undefined ? undefined : entryLocation(f);
+      })()}
+      ref={(el) => (section = el)}
+      onKeyDown={(ev) => {
+        // Enter on the bundle itself: open or close it.
+        if (ev.key !== "Enter" || ev.target !== section) return;
+        if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+        ev.preventDefault();
+        toggleBundle(section);
+      }}
+    >
+      <details
+        open={open}
+        on:toggle={(ev) => props.page.setBundle(b().key, ev.currentTarget.open)}
+      >
+        <summary class="change-title-row">
+          <h4 class="change-title" id={titleId}>
+            {bundleTitle(b().kind, b().subject, b().members.length)}
+          </h4>{" "}
+          <span class="change-bundle-labels">{b().labels.join(", ")}</span>
+        </summary>
+        <For each={b().members}>
+          {(e) => (
+            <Entry
+              entry={e}
+              moduleName={props.moduleName}
+              page={props.page}
+              level={5}
+            />
+          )}
+        </For>
+      </details>
     </section>
   );
 }
@@ -856,6 +986,8 @@ function Entry(props: {
   entry: ShownEntry;
   moduleName: NameOf;
   page: PageApi;
+  // h5 inside an instance bundle (D-405); else h4.
+  level?: 4 | 5;
 }): JSX.Element {
   const titleId = createUniqueId();
   const regionId = createUniqueId();
@@ -923,7 +1055,11 @@ function Entry(props: {
       }}
     >
       <div class="change-title-row">
-        <h4 class="change-title" id={titleId}>
+        <Dynamic
+          component={props.level === 5 ? "h5" : "h4"}
+          class="change-title"
+          id={titleId}
+        >
           {/* A permalink: Tab reaches every entry this way (D-45). */}
           {/* Plain: the router's <A> ignores the hash, so every title
               would be "current". */}
@@ -933,7 +1069,7 @@ function Entry(props: {
           >
             {title()}
           </a>
-        </h4>
+        </Dynamic>
         <For each={flags()}>{(f) => <FlagView flag={f} />}</For>
       </div>
       <Show
