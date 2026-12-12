@@ -34,6 +34,7 @@ export const unitKinds = [
   "class",
   "method",
   "faminst",
+  "datainst",
   "instance",
   "patsyn",
   "value",

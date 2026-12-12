@@ -36,6 +36,7 @@ import HaskellReviewer.Core.SemanticDiff
     DocsAlso (..),
     Entry (..),
     EntryChange (..),
+    FamFlavour (..),
     FormKey (..),
     Link (..),
     ModuleMove (..),
@@ -168,7 +169,8 @@ kindText = \case
   TypeUnit -> "type"
   ClassUnit -> "class"
   MethodUnit -> "method"
-  FamInstUnit -> "family-instance"
+  FamInstUnit TypeFamilyInst -> "family-instance"
+  FamInstUnit DataFamilyInst -> "data-instance"
   InstanceUnit f -> "instance " <> formText f
   PatSynUnit -> "pattern-synonym"
   ValueUnit -> "value"
