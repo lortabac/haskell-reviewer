@@ -196,6 +196,12 @@ describe("entry texts", () => {
       "method area",
     );
     expect(entryTitle(ref({ id: "val:sigF" }))).toBe("sigF");
+    expect(entryTitle(ref({ id: "inst:F:Int", kind: "faminst" }))).toBe(
+      "type instance F Int",
+    );
+    expect(entryTitle(ref({ id: "inst:D:Int", kind: "datainst" }))).toBe(
+      "data instance D Int",
+    );
     // A value with no signature: the name, from the id.
     expect(entryTitle(ref({ id: "val:g", code: [] }))).toBe("g");
   });
@@ -371,14 +377,29 @@ describe("split pairs (D-389)", () => {
       base: null,
       head: ref({ id: "type:T", kind: "type", lines: [40, 40] }),
     });
+    // A type and a data instance rank the same: by line.
+    const fam = entry({
+      change: "added",
+      link: null,
+      base: null,
+      head: ref({ id: "inst:F:Int", kind: "faminst", lines: [30, 30] }),
+    });
+    const data = entry({
+      change: "added",
+      link: null,
+      base: null,
+      head: ref({ id: "inst:D:Int", kind: "datainst", lines: [25, 25] }),
+    });
     const out = splitEntries(
-      [type, late, inferred],
+      [type, fam, data, late, inferred],
       new Set([entryKey(inferred)]),
     );
     const g = groupEntries(out, [], () => 0);
     const added = g.groups.find((x) => x.change === "added");
     expect(added?.modules[0]?.entries.map((e) => e.head?.id)).toEqual([
       "type:T",
+      "inst:D:Int",
+      "inst:F:Int",
       "val:new",
       "val:z",
     ]);
@@ -438,6 +459,8 @@ describe("entryCopyText", () => {
   it("an instance: its title", () => {
     const i = entry({ head: ref({ id: "inst:Eq:TS", kind: "instance" }) });
     expect(entryCopyText(i, mod)).toBe("instance Eq TS");
+    const d = entry({ head: ref({ id: "inst:D:Int", kind: "datainst" }) });
+    expect(entryCopyText(d, mod)).toBe("data instance D Int");
   });
 });
 
@@ -486,6 +509,7 @@ describe("instance bundles (D-405)", () => {
     // A family instance: the family.
     expect(instanceSubject({ id: "inst:F:[a]", kind: "faminst" })).toBe("F");
     expect(instanceSubject({ id: "inst:F:T a", kind: "faminst" })).toBe("F");
+    expect(instanceSubject({ id: "inst:D:Int", kind: "datainst" })).toBe("D");
     // Not an instance.
     expect(instanceSubject({ id: "type:T", kind: "type" })).toBeUndefined();
   });
@@ -527,9 +551,16 @@ describe("instance bundles (D-405)", () => {
     );
   });
 
+  it("memberLabel of a data instance", () => {
+    expect(memberLabel({ id: "inst:D:T a", kind: "datainst" }, "D")).toBe(
+      "D T a",
+    );
+  });
+
   it("bundleTitle", () => {
     expect(bundleTitle("instance", "Foo", 3)).toBe("instances of Foo (3)");
     expect(bundleTitle("faminst", "F", 2)).toBe("type instances of F (2)");
+    expect(bundleTitle("datainst", "D", 2)).toBe("data instances of D (2)");
   });
 
   const at = (id: string, line: number, kind: DeclRef["kind"] = "instance") =>
@@ -583,6 +614,19 @@ describe("instance bundles (D-405)", () => {
     expect(shape(es)).toEqual([
       "type:F",
       "bundle:head A added faminst F [F Int, F Bool]",
+    ]);
+  });
+
+  it("data instances bundle by family, apart from type instances", () => {
+    const es = [
+      added(at("inst:F:Int", 3, "faminst")),
+      added(at("inst:F:Bool", 4, "faminst")),
+      added(at("inst:D:Int", 5, "datainst")),
+      added(at("inst:D:Bool", 6, "datainst")),
+    ];
+    expect(shape(es)).toEqual([
+      "bundle:head A added faminst F [F Int, F Bool]",
+      "bundle:head A added datainst D [D Int, D Bool]",
     ]);
   });
 

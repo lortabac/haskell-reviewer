@@ -67,6 +67,7 @@ import HaskellReviewer.Core.SemanticDiff
     DocsAlso (..),
     Entry (..),
     EntryChange (..),
+    FamFlavour (..),
     FormKey (..),
     Link (..),
     ModuleMove (..),
@@ -136,8 +137,11 @@ removed. A score is 0 to 100, rounded down. A name is
 for a file in several components (the entry's refs list them all). A ref:
 
 > {"modules":["Data.Foo"],"path":"src/Data/Foo.hs","id":"val:f",
->  "kind":"type"|"class"|"method"|"faminst"|"instance"|"patsyn"|"value",
+>  "kind":"type"|"class"|"method"|"faminst"|"datainst"|"instance"|"patsyn"|"value",
 >  "lines":[3,7],"code":<code>|null,"marks":[0,4]}
+
+kind: "faminst" is a type family instance, "datainst" a data family
+instance (@data instance@ or @newtype instance@, D-406).
 
 modules: module refs (D-44), from that side's module tree; more than
 one for a file in several components (Note [Components] in
@@ -457,10 +461,12 @@ coveringChanges =
       let e = ChangedEntry {base = p.base, head = p.head, change = c, link = l}
        in EntryView {entry = Changed e, also = noAlso, heads = hs}
     noAlso = Pair {base = [], head = []}
+    -- Both family kinds, for the warm-up and the vitest kind check; not
+    -- a real pair.
     movedEntry =
       ChangedEntry
-        { base = declRef modA FamInstUnit (Named DType "F"),
-          head = declRef modB FamInstUnit (Named DType "F"),
+        { base = declRef modA (FamInstUnit TypeFamilyInst) (Named DType "F"),
+          head = declRef modB (FamInstUnit DataFamilyInst) (Named DType "F"),
           change = MovedOrRenamedOnly,
           link = ByKey
         }
@@ -614,7 +620,8 @@ kindName = \case
   TypeUnit -> "type"
   ClassUnit -> "class"
   MethodUnit -> "method"
-  FamInstUnit -> "faminst"
+  FamInstUnit TypeFamilyInst -> "faminst"
+  FamInstUnit DataFamilyInst -> "datainst"
   InstanceUnit _ -> "instance"
   PatSynUnit -> "patsyn"
   ValueUnit -> "value"

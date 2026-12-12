@@ -150,6 +150,7 @@ export const kindWords: Record<UnitKind, string | undefined> = {
   class: "class",
   method: "method",
   faminst: "type instance",
+  datainst: "data instance",
   instance: "instance",
   patsyn: "pattern",
   value: undefined,
@@ -160,6 +161,7 @@ const kindPlurals: Record<UnitKind, string> = {
   class: "classes",
   method: "methods",
   faminst: "type instances",
+  datainst: "data instances",
   instance: "instances",
   patsyn: "pattern synonyms",
   value: "values",
@@ -299,10 +301,14 @@ export function affectedCountText(shown: number, total: number): string {
     : `${total.toLocaleString("en-US")} declarations use a changed one.`;
 }
 
+// The kinds that bundle: instances, type family instances, data family
+// instances (a newtype instance too, D-406).
+export type InstKind = "instance" | "faminst" | "datainst";
+
 // An instance bundle's title (D-405): "instances of Foo (3)", "type
-// instances of F (2)", "instances of (:<:) (2)".
+// instances of F (2)", "data instances of D (2)", "instances of (:<:) (2)".
 export function bundleTitle(
-  kind: "instance" | "faminst",
+  kind: InstKind,
   subject: string,
   n: number,
 ): string {

@@ -884,8 +884,10 @@ Layout:
   module, linking to its docs, and the path), in sidebar order: head's
   tree, then base's for modules only there (a removed entry in a
   module still on head goes by head's tree). An entry: a title, a
-  link to the entry's own hash (kind word and name: "class Named", "method area", "instance Eq TS", a value's
-  bare name), flags as pills ("moved from A", "renamed from old",
+  link to the entry's own hash (kind word and name: "class Named",
+  "method area", "instance Eq TS", "type instance F Int", "data
+  instance D Int" (also a newtype instance, D-406), a value's bare
+  name), flags as pills ("moved from A", "renamed from old",
   "docs also changed", "follows Foo → Bar", "inferred" with the score
   in its tip and description), then its head: one head, or for a
   signature change base above head, marked − and +. A signature change
@@ -908,10 +910,10 @@ Layout:
   and Formatting only, two or more instances of one type in one module
   are one closed section: "instances of Foo (3)" and the classes ("Eq,
   Show, Ord"; any other head shows in full, "ToJSON Foo Int"). Family
-  instances bundle by family: "type instances of F (2)". The type
-  comes from the instance key: the first word of the head if it is a
-  type name, else the last argument (or the first name in it, in
-  parens), else the class. When the first and the last word are both
+  instances bundle by family: "type instances of F (2)", "data
+  instances of D (2)" (D-406). The type comes from the instance key:
+  the first word of the head if it is a type name, else the last
+  argument (or the first name in it, in parens), else the class. When the first and the last word are both
   type names (`deriving (MonadReader Env)` gives "MonadReader Env
   App"), the one other instances in the section are about wins, then
   the one with its own entry there, else the first (so `Convert A B`

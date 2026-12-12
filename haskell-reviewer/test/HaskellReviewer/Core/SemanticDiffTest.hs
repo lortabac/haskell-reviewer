@@ -45,6 +45,7 @@ import HaskellReviewer.Core.SemanticDiff
     Entry (..),
     EntryChange (..),
     EntryList (..),
+    FamFlavour (..),
     Link (..),
     ModuleMove (..),
     ModuleOther (..),
@@ -122,6 +123,7 @@ tests =
       testCase "every decls fixture against itself: nothing" fixturesSame,
       testCase "forceChanges forces a result" forced,
       testCase "the class unit doesn't overlap its methods" classCut,
+      testCase "family instances: type or data flavour" famFlavours,
       testCase "shared keys, both untouched: no notice" sharedUntouched,
       testCase "shared keys, 2 on base, 1 on head: removed and a notice" sharedRemoved,
       testCase "over the cap: no renames, a notice" overCap,
@@ -319,6 +321,37 @@ classCut = do
     overlaps a b = start a < end b && start b < end a
     start s = (s.startLine, s.startCol)
     end s = (s.endLine, s.endCol)
+
+famFlavours :: Assertion
+famFlavours = do
+  -- The associated type instance in the last line is not a unit.
+  let text =
+        Text.unlines
+          [ "{-# LANGUAGE TypeFamilies #-}",
+            "module A where",
+            "type family F a",
+            "data family D a",
+            "type instance F Int = Bool",
+            "data instance D Int = DI Int",
+            "newtype instance D Bool = DB Int",
+            "class C a where type T a",
+            "instance C Int where type T Int = Bool"
+          ]
+  r <- parseGuarded defaultParseSettings text
+  let side = moduleSide aPath defaultParseSettings text r
+      added =
+        diffPairs
+          defaultRenameThreshold
+          [ModulePair (looseModule "A.hs").id (HeadOnly side)]
+      famKinds = [x.kind | Added x <- added.entries, isFam x.kind]
+      isFam = \case
+        FamInstUnit _ -> True
+        _ -> False
+  famKinds
+    @?= [ FamInstUnit TypeFamilyInst,
+          FamInstUnit DataFamilyInst,
+          FamInstUnit DataFamilyInst
+        ]
 
 sharedText :: Text -> Text
 sharedText body =

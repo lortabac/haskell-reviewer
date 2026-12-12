@@ -5,7 +5,7 @@ import {
   type ChangesNotice,
   type DeclRef,
   type EntryChange,
-  unitKinds,
+  type UnitKind,
 } from "../api/changes";
 import type { CodeToken } from "../api/code";
 import { docsHref } from "../api/module";
@@ -17,6 +17,7 @@ import type { ModuleOrder } from "../modules/order";
 import {
   follows,
   inferredTip,
+  type InstKind,
   kindWords,
   movedFrom,
   changesTexts,
@@ -95,7 +96,7 @@ export interface ModuleSection {
 export interface Bundle {
   // bundle:<side> <module> <change> <kind> <subject>
   key: string;
-  kind: "instance" | "faminst";
+  kind: InstKind;
   subject: string;
   members: ShownEntry[];
   // One per member: "Eq", or "ToJSON (Foo Int)".
@@ -207,8 +208,25 @@ export function groupEntries(
   };
 }
 
+// As the server's kindRank: both family instance kinds are 3.
+const kindRanks: Record<UnitKind, number> = {
+  type: 0,
+  class: 1,
+  method: 2,
+  faminst: 3,
+  datainst: 3,
+  instance: 4,
+  patsyn: 5,
+  value: 6,
+};
+
 const kindRank = (e: ChangeEntry): number =>
-  unitKinds.indexOf(mainRef(e)?.kind ?? "value");
+  kindRanks[mainRef(e)?.kind ?? "value"];
+
+const isFamInst = (k: UnitKind): boolean => k === "faminst" || k === "datainst";
+
+const isInstanceKind = (k: UnitKind): k is InstKind =>
+  k === "instance" || isFamInst(k);
 
 // As the answer orders entries in a module: kind, line, id.
 function byKindLine(a: ChangeEntry, b: ChangeEntry): number {
@@ -400,7 +418,7 @@ export function subjectChoices(r: Pick<DeclRef, "id" | "kind">): string[] {
   const p = splitInst(r.id);
   if (p === undefined) return [];
   const cls = p.cls === "" ? [] : [p.cls];
-  if (r.kind === "faminst") return cls;
+  if (isFamInst(r.kind)) return cls;
   const ws = headWords(p.head);
   if (ws.some(isOp)) return cls;
   const first = ws[0];
@@ -429,7 +447,7 @@ export function memberLabel(
   subject: string,
 ): string {
   const p = splitInst(r.id);
-  if (p === undefined || r.kind === "faminst") return idName(r.id);
+  if (p === undefined || isFamInst(r.kind)) return idName(r.id);
   const [first, ...rest] = headWords(p.head);
   return first === subject && rest.every(isVar) ? p.cls : idName(r.id);
 }
@@ -448,7 +466,7 @@ function bundled(change: EntryChange, m: ModuleSection): Item[] {
     const r = mainRef(e);
     if (r === undefined || e.half !== undefined) return [];
     const kind = r.kind;
-    if (kind !== "instance" && kind !== "faminst") return [];
+    if (!isInstanceKind(kind)) return [];
     return [{ e, r, kind, choices: subjectChoices(r) }];
   });
   // Two choices ("MonadReader Env App"): the one other instances here
@@ -650,7 +668,7 @@ export function entryCopyText(
 ): string | undefined {
   const r = mainRef(e);
   if (r === undefined) return undefined;
-  if (r.kind === "instance" || r.kind === "faminst") return entryTitle(r);
+  if (isInstanceKind(r.kind)) return entryTitle(r);
   const name = /^[a-z]+:(.*)$/s.exec(r.id)?.[1] ?? r.id;
   return qualified(moduleName(r.modules[0] ?? "", mainSide(e)), name);
 }
