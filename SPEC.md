@@ -865,8 +865,7 @@ Layout:
 - Declarations are grouped by **primary class, then by module**, in this
   order: signature changes, added, removed, body changes, docs changes,
   moved or renamed only, formatting only. Moves and renames are shown as
-  flags inside these groups, and a filter can show movements only (moved
-  or renamed, D-389).
+  flags inside these groups.
   Types and classes come before functions within each group. This puts
   API-level changes on top, in line with *types first*.
 - For signature changes, the old and new heads are shown one above the other
@@ -876,8 +875,12 @@ Layout:
 - The page (D-388): the h1 "Changes", a line "30 entries in 19
   modules." ("No declarations changed." when none), then one group
   per class (a heading with its count of entries; all open when 500
-  entries or fewer, but "Moved or renamed only" and "Formatting only"
-  start closed). In a group, a heading per module (the main side's
+  entries or fewer; over 500 only "Signature changes" starts open;
+  "Moved or renamed only" and "Formatting only" start closed, D-402).
+  A group's heading and the current module's heading (Affected's
+  too) stay at the top while its entries scroll (not the module
+  heading below 40em, D-401).
+  In a group, a heading per module (the main side's
   module, linking to its docs, and the path), in sidebar order: head's
   tree, then base's for modules only there (a removed entry in a
   module still on head goes by head's tree). An entry: a title, a
@@ -890,7 +893,10 @@ Layout:
   "The instance form or deriving strategy changed, or a
   WARNING/DEPRECATED pragma.", else "A WARNING or DEPRECATED pragma
   changed.". Notices: a shared key under its module, renames skipped
-  under the summary, a moved module in "Moved or renamed only". While
+  under the summary, a moved module in "Moved or renamed only". Each
+  entry has a rule above it and its title row on the docs' band
+  (D-401); titles and module headings are underlined on hover and
+  focus. While
   pending: "Loading changes… n of m modules"; on an error: "Couldn't
   load the changes. See the terminal for details."; browse mode: "Not
   in diff mode.". `j`/`k` and `n`/`p` move between the entries of open
@@ -907,11 +913,12 @@ Layout:
   marks (only the instance form or strategy, or a WARNING or DEPRECATED
   pragma, changed).
 - Entry details (D-389). Under each entry an actions row: a + / −
-  button, "Show diff" / "Hide diff" as in docs (key `s` on the focused
-  entry), "Source" (the source
-  view at the entry's first line, head's, base's for a removed one;
-  `Enter` on a focused entry does the same, D-11), and for an inferred
-  pair "Show as removed + added". The diff is a small table (base and
+  button, "Show diff" / "Hide diff" as in docs (key `s` on the
+  focused entry), always shown; the rest of the row shows on hover or
+  with focus in the entry (always on touch screens, D-401): "Source"
+  (the source view at the entry's first line, head's, base's for a
+  removed one; `Enter` on a focused entry does the same, D-11), and
+  for an inferred pair "Show as removed + added". The diff is a small table (base and
   head line numbers, − or +, the code) in a box that scrolls sideways,
   its caption the path (`base → head` when it moved), highlighted from
   `api/source`, with intra-line marks: in a changed block the i-th
@@ -932,17 +939,13 @@ Layout:
   and a "Pair again" button. Entries that follow that rename split
   too. Focus goes to the added half ("Shown as removed + added."), or
   back to the pair ("Paired again."). Client only, not saved on the server.
-- A checkbox "Movements only" (`?only=movements`, tip "Keep only
-  entries that moved or were renamed, even when they also changed in
-  other ways"): entries flagged moved or renamed, those that follow a
-  rename and split halves; the module-moved and renames-skipped
-  notices stay. Summary "4 of 30 entries shown (movements only).",
-  none: "No movements."; a hash whose entry it hides: "Not shown:
-  Movements only is on.".
 - Open groups, entries with their diff shown, split pairs, Affected
-  open, and the focused entry (saved before leaving the page) are kept
-  in the history entry (a reload keeps them too, D-394): Back to the
-  page gets them back and focuses that entry. A hash focuses its entry
+  open, and the focused entry, or the Affected user whose link was
+  followed (saved before leaving the page) are kept in the history
+  entry (a reload keeps them too, D-394): Back to the page gets them
+  back and focuses that entry, or that user once Affected's answer
+  shows it (D-403). An old `?only=movements` URL shows everything and
+  drops the parameter (D-402). A hash focuses its entry
   once (a
   new answer after a reload doesn't), and only when focus is nowhere
   or in the page.
@@ -977,7 +980,7 @@ Layout:
   (§10.2) and the client asks again on indexing events of either side,
   only while the section is open (D-393, D-394). No entry is signature
   changed, removed, moved or renamed: no section. Its users are not
-  `j`/`k`/`n`/`p` stops, and Movements only doesn't hide it.
+  `j`/`k`/`n`/`p` stops.
 - Changes outside any declaration are listed in a final **"Other
   changes"** section. Per Haskell file, the lines the line diff changed
   are cut into the pieces outside every declaration's extent. Each piece

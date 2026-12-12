@@ -5,7 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 import { decode } from "cbor-x";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
 import { grantClipboard, nextWrite, stubWriteText } from "./support/copy";
-import { expect, test } from "./support/fixtures";
+import { expect, tabKey, test } from "./support/fixtures";
 import type { Server } from "./support/server";
 import { widen } from "./support/wideFont";
 
@@ -255,6 +255,35 @@ test("an entry's row: Docs, Source, Diff links and Copy", async ({
   ).toBe("Sig.sigF");
   await row.getByRole("link", { name: "Docs: sigF" }).click();
   await expect(page).toHaveURL(/\/docs\/head\/Sig#val%3AsigF$/);
+});
+
+test("the row shows on hover and with focus in the entry; + always", async ({
+  page,
+  browserName,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const sig = entry(page, "sigF");
+  const docs = sig.getByRole("link", { name: "Docs: sigF" });
+  const plus = sig.getByRole("button", { name: /^Show diff of / });
+  const opacity = (l: Locator) =>
+    l.evaluate((el) => getComputedStyle(el).opacity);
+  await page.mouse.move(0, 0);
+  await main(page).locator("h1").focus();
+  expect(await opacity(docs)).toBe("0");
+  expect(await opacity(plus)).toBe("1");
+  await sig.locator(".change-title-row").hover();
+  await expect.poll(() => opacity(docs)).toBe("1");
+  await page.mouse.move(0, 0);
+  await expect.poll(() => opacity(docs)).toBe("0");
+  // Tab: + then Docs, shown with focus in the entry.
+  await plus.focus();
+  await expect(plus).toBeFocused();
+  await page.keyboard.press(tabKey(browserName));
+  await expect(docs).toBeFocused();
+  expect(await opacity(docs)).toBe("1");
 });
 
 test("hover in an entry's diff: a card on a word, Esc hides it", async ({

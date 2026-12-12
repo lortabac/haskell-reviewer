@@ -26,14 +26,85 @@
 }
 
 .change-module {
-  margin: var(--space-2) 0 var(--space-3) var(--space-3);
+  margin: var(--space-2) 0 var(--space-3);
 }
 
 .change-module > h3 {
-  margin: 0 0 var(--space-1);
+  margin: var(--space-4) 0 var(--space-2);
   font-size: 1rem;
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
+}
+
+/* Title and module links: underlined on hover and focus only (D-401).
+   They are whole headings, not links in a sentence. The module link is
+   its own box: the path next to it is not a sentence either (axe's
+   link-in-text-block). */
+h4.change-title a,
+.change-module > h3 > a,
+.affected-title {
+  text-decoration: none;
+}
+
+.change-module > h3 > a {
+  display: inline-block;
+  max-width: 100%;
+}
+
+h4.change-title a:hover,
+h4.change-title a:focus-visible,
+.change-module > h3 > a:hover,
+.change-module > h3 > a:focus-visible,
+.affected-title:hover,
+.affected-title:focus-visible {
+  text-decoration: underline;
+}
+
+/* Where am I (D-401): an open group's heading sticks at the top, and
+   the module's heading under it. Their heights (stickyHeight.ts) set
+   where the h3 sticks and where j / k puts an entry. */
+.change-group[open] > summary,
+.changes-affected[open] > summary {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: var(--space-1) 0;
+  background: var(--color-bg);
+  box-shadow: 0 1px 0 var(--color-border);
+}
+
+.change-group .change-module > h3,
+.changes-affected .change-module > h3 {
+  position: sticky;
+  top: var(--changes-sum-h, 0px);
+  z-index: 2;
+  padding: var(--space-1) 0;
+  background: var(--color-bg);
+}
+
+/* Their links and buttons too: Tab or Shift+Tab never hides one under
+   the headings (WCAG 2.4.11). */
+.change-entry,
+.affected-user,
+:is(.change-entry, .affected-user) :is(a, button, [tabindex]) {
+  scroll-margin-top: calc(
+    var(--changes-sum-h, 0px) + var(--changes-h3-h, 0px) + var(--space-3)
+  );
+}
+
+/* Narrow: a wrapped module name would eat the screen. Only the group's
+   heading sticks. */
+@media (max-width: 40em) {
+  .change-group .change-module > h3,
+  .changes-affected .change-module > h3 {
+    position: static;
+  }
+
+  .change-entry,
+  .affected-user,
+  :is(.change-entry, .affected-user) :is(a, button, [tabindex]) {
+    scroll-margin-top: calc(var(--changes-sum-h, 0px) + var(--space-3));
+  }
 }
 
 .change-path {
@@ -43,25 +114,24 @@
   color: var(--color-muted);
 }
 
-/* One entry: a bar on the left, like a quote. */
-.change-entry {
-  margin: 0 0 var(--space-2) var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border-left: 2px solid var(--color-border);
-  scroll-margin-top: var(--space-3);
-}
-
-.change-entry:focus {
+/* One entry: a rule above and the title on a band, as the docs'
+   declarations (docs.css, D-401). */
+.change-entry:focus,
+.affected-user:focus {
   outline: none;
 }
 
-.change-entry:focus-visible {
+.affected-user:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
 }
 
 .change-title-row {
   overflow-wrap: anywhere;
+}
+
+.change-head {
+  margin-left: var(--space-2);
 }
 
 .change-title {
@@ -125,23 +195,12 @@ button.change-inferred {
 
 .change-note,
 .change-notice {
-  margin: 0 0 var(--space-1) 2ch;
+  margin: 0 0 var(--space-1) var(--space-2);
   color: var(--color-muted);
 }
 
 .change-notice {
   margin-left: 0;
-}
-
-/* Movements only (D-389). Its tip is long: let it wrap. */
-.changes-filter {
-  margin: 0 0 var(--space-2);
-}
-
-.changes-filter > label[data-tip]::after {
-  width: max-content;
-  max-width: min(30rem, 80vw);
-  white-space: normal;
 }
 
 /* An entry's actions (D-389): text buttons and the Source link. */
@@ -150,8 +209,27 @@ button.change-inferred {
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2);
-  margin: var(--space-1) 0 0;
+  margin: var(--space-2) 0 0 var(--space-2);
   font-size: 0.9em;
+}
+
+/* Only + / − shows; the rest on hover or with focus in the entry, as
+   the docs' refs (D-300, D-401). opacity: each keeps its place, name
+   and Tab stop. Child combinators: a nested entry doesn't show its
+   parent's row. */
+.change-actions > :not(.change-diff-toggle) {
+  opacity: 0;
+}
+
+.change-entry:hover > .change-actions > *,
+.change-entry:focus-within > .change-actions > * {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .change-actions > :not(.change-diff-toggle) {
+    opacity: 1;
+  }
 }
 
 .change-action {
@@ -177,11 +255,6 @@ button.change-inferred {
 
 .change-link {
   color: var(--color-link);
-}
-
-/* The copy button shows with the entry, as in a declaration's row. */
-.change-entry:hover .change-actions > .copy-button {
-  opacity: 1;
 }
 
 .change-actions > .copy-button {
@@ -330,6 +403,14 @@ button.change-inferred {
   width: max-content;
   max-width: min(30rem, 80vw);
   white-space: normal;
+}
+
+/* Open, the summary sticks at the top: its tip goes below, as the
+   header's. */
+.changes-affected[open] > summary[data-tip]::after {
+  top: 100%;
+  bottom: auto;
+  margin: 2px 0 0;
 }
 
 .changes-affected-summary {

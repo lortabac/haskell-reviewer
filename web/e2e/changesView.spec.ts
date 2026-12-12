@@ -1,7 +1,7 @@
 // The Changes view (D-386, D-388, D-389) on fixtures/repos/semantic.sh:
 // groups, heads and marks, the inferred tip, j / k, the header, a hash
-// URL, browse mode, entry diffs, split pairs, Movements only, Other
-// changes, axe.
+// URL, browse mode, entry diffs, split pairs, an old ?only=movements
+// URL, sticky headings, title underlines, Other changes, axe.
 import type { Locator, Page } from "@playwright/test";
 import { encode } from "cbor-x";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
@@ -362,32 +362,116 @@ test("Show as removed + added, Pair again; Back keeps the split", async ({
   await expect(entry(page, "oldBody")).toHaveCount(0);
 });
 
-test("Movements only: the URL, the summary, the entries", async ({
+test("an old ?only=movements URL shows everything, and drops it", async ({
   page,
   startServer,
   semanticProject,
 }) => {
   const server = await start(startServer, semanticProject.root);
-  await openChanges(page, server);
-  const box = page.getByRole("checkbox", { name: "Movements only" });
-  await expect(box).toHaveAccessibleDescription(
-    "Keep only entries that moved or were renamed, even when they also changed in other ways",
-  );
-  await box.check();
-  await expect(page).toHaveURL(/\/changes\?only=movements$/);
-  await expect(main(page).locator(".changes-summary")).toHaveText(
-    "4 of 30 entries shown (movements only).",
-  );
-  await expect(main(page).locator("details.change-group h2")).toHaveText([
-    "Signature changes (1)",
-    "Body changes (1)",
-    "Moved or renamed only (2)",
-  ]);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/changes$/);
+  await page.goto(server.base + "changes?only=movements#Body@val%3AbodyF");
+  await focusedIs(page, "bodyF");
+  await expect(page).toHaveURL(/\/changes#Body@val%3AbodyF$/);
   await expect(main(page).locator(".changes-summary")).toHaveText(
     "30 entries in 20 modules.",
   );
+  await expect(main(page).getByRole("checkbox")).toHaveCount(0);
+});
+
+// Boxes of the open group's summary, a module's h3 and an entry.
+async function box(l: Locator) {
+  const b = await l.boundingBox();
+  if (b === null) throw new Error("not shown");
+  return { top: b.y, bottom: b.y + b.height };
+}
+
+test("sticky: the group's and the module's headings; j; closing", async ({
+  page,
+  browserName,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const group = main(page).locator(
+    'details.change-group[data-change="signature"]',
+  );
+  const summary = group.locator("> summary");
+  // A module with two entries or more, so its h3 can stick.
+  const mod = group
+    .locator("section.change-module")
+    .filter({
+      has: page.locator("section.change-entry + section.change-entry"),
+    })
+    .first();
+  const h3 = mod.locator("> h3");
+  for (const width of [1024, 768]) {
+    await page.setViewportSize({ width, height: 500 });
+    // The module's top just above the view.
+    await mod.evaluate((el) =>
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY + 5),
+    );
+    await expect
+      .poll(async () => Math.abs((await box(summary)).top))
+      .toBeLessThanOrEqual(1);
+    const s = await box(summary);
+    await expect
+      .poll(async () => Math.abs((await box(h3)).top - s.bottom))
+      .toBeLessThanOrEqual(1);
+    // j: the next entry lands under both headings.
+    await mod.locator("section.change-entry").first().focus();
+    await page.keyboard.press("j");
+    const next = mod.locator("section.change-entry").nth(1);
+    await expect(next).toBeFocused();
+    await expect
+      .poll(async () => (await box(next)).top - (await box(h3)).bottom)
+      .toBeGreaterThanOrEqual(-1);
+    expect((await box(h3)).top).toBeGreaterThanOrEqual(s.bottom - 1);
+    // Shift+Tab: the previous entry's last button, not under the
+    // headings (WCAG 2.4.11).
+    await page.keyboard.press(`Shift+${tabKey(browserName)}`);
+    const prev = mod.locator("section.change-entry").first();
+    const button = prev.locator(".change-actions > :last-child");
+    await expect(button).toBeFocused();
+    await expect
+      .poll(async () => (await box(button)).top - (await box(h3)).bottom)
+      .toBeGreaterThanOrEqual(-1);
+  }
+  // A click on the stuck summary closes the group: it stays in view.
+  await summary.click();
+  await expect(group).not.toHaveAttribute("open", /.*/);
+  await expect(summary).toBeInViewport();
+});
+
+test("titles and module names: underlined on hover and focus only", async ({
+  page,
+  browserName,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const named = entry(page, "class Named");
+  const link = named.locator("h4.change-title a");
+  const line = (l: Locator) =>
+    l.evaluate((el) => getComputedStyle(el).textDecorationLine);
+  await page.mouse.move(0, 0);
+  expect(await line(link)).toBe("none");
+  const mod = main(page).locator(".change-module > h3 > a").first();
+  expect(await line(mod)).toBe("none");
+  await link.hover();
+  await expect.poll(() => line(link)).toBe("underline");
+  await mod.hover();
+  await expect.poll(() => line(mod)).toBe("underline");
+  await page.mouse.move(0, 0);
+  await expect.poll(() => line(link)).toBe("none");
+  // Tab from the entry: its title link first.
+  await named.focus();
+  await expect(named).toBeFocused();
+  await page.keyboard.press(tabKey(browserName));
+  await expect(link).toBeFocused();
+  await expect.poll(() => line(link)).toBe("underline");
+  // Row links keep theirs.
+  expect(await line(named.locator(".change-docs"))).toBe("underline");
 });
 
 test("Other changes: a line each, links to the file diff", async ({
@@ -453,5 +537,10 @@ for (const t of themes) {
       .click();
     await expect(entry(page, "oldBody")).toBeVisible();
     await expectNoAxeViolations(page, `changes, ready (${t.scheme})`);
+    // Scrolled (headings stuck), an entry hovered: its row shows.
+    await page.setViewportSize({ width: 1024, height: 500 });
+    await entry(page, "bodyF").scrollIntoViewIfNeeded();
+    await entry(page, "bodyF").hover();
+    await expectNoAxeViolations(page, `changes, stuck (${t.scheme})`);
   });
 }

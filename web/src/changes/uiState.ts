@@ -1,7 +1,8 @@
 // What the reader did on the Changes view, kept in the history entry
 // (D-389): open groups, entries with their diff shown, pairs shown as
-// removed + added, and the entry with focus. Back to the page gets it
-// all again, Affected open too. Not saved anywhere else (G21).
+// removed + added, and the entry (or Affected user, D-403) with focus.
+// Back to the page gets it all again, Affected open too. Not saved
+// anywhere else (G21).
 import type { EntryChange } from "../api/changes";
 import { entryChanges } from "../api/changes";
 
@@ -13,6 +14,8 @@ export interface ChangesUi {
   split: string[];
   // The entry with focus when we left.
   focus: string | undefined;
+  // The Affected user whose link we followed (ShownUser.key, D-403).
+  user: string | undefined;
   // Affected (not modified) open: Back opens it and asks again.
   affected: boolean;
 }
@@ -22,6 +25,7 @@ export const emptyUi: ChangesUi = {
   expanded: [],
   split: [],
   focus: undefined,
+  user: undefined,
   affected: false,
 };
 
@@ -50,6 +54,7 @@ export function readUi(state: unknown): ChangesUi | undefined {
     expanded: strings(o.expanded),
     split: strings(o.split),
     focus: typeof o.focus === "string" ? o.focus : undefined,
+    user: typeof o.user === "string" ? o.user : undefined,
     affected: o.affected === true,
   };
 }
@@ -74,16 +79,12 @@ export function writeUi(ui: ChangesUi): void {
   }
 }
 
-// ?only=movements (D-389).
-export function movementsFromSearch(search: string): boolean {
-  return new URLSearchParams(search).get("only") === "movements";
-}
-
-// The search with the filter on or off, other params kept.
-export function searchWithMovements(search: string, on: boolean): string {
+// The search without ?only=: the old Movements only filter (D-402).
+// Undefined when there is none.
+export function searchWithoutOnly(search: string): string | undefined {
   const q = new URLSearchParams(search);
-  if (on) q.set("only", "movements");
-  else q.delete("only");
+  if (!q.has("only")) return undefined;
+  q.delete("only");
   const s = q.toString();
   return s === "" ? "" : `?${s}`;
 }

@@ -463,13 +463,14 @@
 
 /* The hover card (D-285): placed by --card-x/--card-y (createHoverCard
    through ui/cssom.ts), right under or over the link's row, never on
-   it. Over the sticky gutter (z-index 1), under header popups (10).
+   it. Over the sticky gutter (z-index 1) and the Changes view's
+   sticky headings (2, 3), under header popups (10).
    Hoverable; its text is not selectable (a press would end the card). */
 .code-card {
   position: absolute;
   left: var(--card-x, 0);
   top: var(--card-y, 0);
-  z-index: 2;
+  z-index: 4;
   box-sizing: border-box;
   width: max-content;
   max-width: min(60ch, 100%);

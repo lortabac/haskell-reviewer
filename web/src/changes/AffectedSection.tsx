@@ -2,15 +2,19 @@
 // §4.6, D-393, D-394). Closed at first. The first open asks
 // api/changes/affected; while the answer is partial it asks again on
 // either side's indexing events, only while open. Not a j / k / n / p
-// stop, and Movements only doesn't hide it.
+// stop. Its headings stick as the groups' do (D-401).
 import { A } from "@solidjs/router";
 import {
   createComputed,
+  createEffect,
   createSignal,
   createUniqueId,
   For,
   type JSX,
   Match,
+  on,
+  onCleanup,
+  onMount,
   Show,
   Switch,
   untrack,
@@ -23,6 +27,7 @@ import { useGeneration } from "../events/generation";
 import { type Answered, createRefetchLoop } from "../events/refetchLoop";
 import { lineHref } from "../files/paths";
 import { Reason } from "../ui/Reason";
+import { keepClosedInView, trackHeight } from "../ui/stickyHeight";
 import {
   groupUsers,
   type ShownUser,
@@ -46,6 +51,12 @@ export interface AffectedProps {
   // An entry's hash: its URL, and a plain click on it.
   entryHref: (hash: string) => string;
   goEntry: (hash: string, ev: MouseEvent) => void;
+  // A plain click on a user's docs or source link (D-403).
+  onFollow: (key: string) => void;
+  // Back to the page from a user's link: its key. onRestore gets its
+  // row once drawn, or undefined if a complete answer lacks it. Once.
+  restoreUser: string | undefined;
+  onRestore: (el: HTMLElement | undefined) => void;
 }
 
 export function AffectedSection(props: AffectedProps): JSX.Element {
@@ -82,12 +93,39 @@ export function AffectedSection(props: AffectedProps): JSX.Element {
     setState({ kind: "ready", value: a });
     return { generation: a.generation, partial: a.partial };
   };
+  let details: HTMLDetailsElement | undefined;
+  let summary: HTMLElement | undefined;
+  onMount(() => {
+    if (details !== undefined && summary !== undefined)
+      onCleanup(trackHeight(summary, details, "--changes-sum-h"));
+  });
+  // Back to a followed user: wait for an answer that draws its row.
+  let want = untrack(() => props.restoreUser);
+  createEffect(
+    on(ready, (a) => {
+      if (want === undefined || a === undefined) return;
+      // Next frame: the rows are drawn and a just-opened details shows.
+      const f = requestAnimationFrame(() => {
+        const k = want;
+        if (k === undefined) return;
+        const el = [
+          ...(details?.querySelectorAll<HTMLElement>("li.affected-user") ?? []),
+        ].find((x) => x.dataset.key === k);
+        if (el === undefined && a.partial) return;
+        want = undefined;
+        props.onRestore(el);
+      });
+      onCleanup(() => cancelAnimationFrame(f));
+    }),
+  );
   return (
     <details
       class="changes-affected"
       open={untrack(open)}
+      ref={(el) => (details = el)}
       on:toggle={(ev) => {
         const o = ev.currentTarget.open;
+        keepClosedInView(ev.currentTarget);
         if (o === untrack(open)) return;
         // Asked again: say so, not the old failure.
         if (o && untrack(state).kind === "failed")
@@ -98,7 +136,11 @@ export function AffectedSection(props: AffectedProps): JSX.Element {
     >
       {/* The tip on the summary: hover and keyboard focus show it, Esc
           hides it (ui/tips.ts). */}
-      <summary aria-describedby={tipId} data-tip={affectedTexts.heuristicTip}>
+      <summary
+        aria-describedby={tipId}
+        data-tip={affectedTexts.heuristicTip}
+        ref={(el) => (summary = el)}
+      >
         <h2>{affectedTexts.title}</h2>{" "}
         <span class="change-flag changes-heuristic">
           {affectedTexts.heuristic}
@@ -127,23 +169,7 @@ export function AffectedSection(props: AffectedProps): JSX.Element {
                 </p>
               </Show>
               <For each={rows.modules}>
-                {(m) => (
-                  <section class="change-module">
-                    <h3>
-                      <A href={docsHref(m.side, m.ref)}>
-                        {props.moduleName(m.ref, m.side)}
-                      </A>{" "}
-                      <Show when={m.path}>
-                        {(p) => <span class="change-path">{p()}</span>}
-                      </Show>
-                    </h3>
-                    <ul class="affected-users">
-                      <For each={m.users}>
-                        {(u) => <UserView user={u} page={props} />}
-                      </For>
-                    </ul>
-                  </section>
-                )}
+                {(m) => <ModuleView module={m} page={props} />}
               </For>
             </>
           )}
@@ -169,6 +195,37 @@ function Fetcher(props: {
   return null;
 }
 
+function ModuleView(props: {
+  module: UserModule;
+  page: AffectedProps;
+}): JSX.Element {
+  const m = () => props.module;
+  // The heading sticks (D-401): its height places the users.
+  let section: HTMLElement | undefined;
+  let h3: HTMLElement | undefined;
+  onMount(() => {
+    if (section !== undefined && h3 !== undefined)
+      onCleanup(trackHeight(h3, section, "--changes-h3-h"));
+  });
+  return (
+    <section class="change-module" ref={(el) => (section = el)}>
+      <h3 ref={(el) => (h3 = el)}>
+        <A href={docsHref(m().side, m().ref)}>
+          {props.page.moduleName(m().ref, m().side)}
+        </A>{" "}
+        <Show when={m().path}>
+          {(p) => <span class="change-path">{p()}</span>}
+        </Show>
+      </h3>
+      <ul class="affected-users">
+        <For each={m().users}>
+          {(u) => <UserView user={u} page={props.page} />}
+        </For>
+      </ul>
+    </section>
+  );
+}
+
 function UserView(props: {
   user: ShownUser;
   page: AffectedProps;
@@ -178,12 +235,18 @@ function UserView(props: {
   // The used names' modules are on the user's side; renamed and moved
   // ones end up on head.
   const headName = (ref: string) => props.page.moduleName(ref, "head");
+  // A plain click leaves the page (the router's); others open a tab.
+  const follow = (ev: MouseEvent) => {
+    const other = ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey;
+    if (ev.button === 0 && !other) props.page.onFollow(u().key);
+  };
   return (
-    <li class="affected-user">
+    <li class="affected-user" data-key={u().key} tabindex="-1">
       <p class="affected-title-row">
         <A
           class="affected-title"
           href={docsHref(u().side, u().modules[0] ?? "", u().id)}
+          on:click={follow}
         >
           {title()}
         </A>
@@ -200,6 +263,7 @@ function UserView(props: {
                 href={lineHref(u().side, p(), u().line)}
                 state={{ codeJump: true }}
                 aria-label={`${changesTexts.source}: ${title()}`}
+                on:click={follow}
               >
                 {changesTexts.source}
               </A>
