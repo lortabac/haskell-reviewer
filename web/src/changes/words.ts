@@ -1,5 +1,6 @@
 // Words of the Changes view (SPEC §4.6, D-388).
 import type { Area, ChangeEntry, EntryChange, UnitKind } from "../api/changes";
+import { isOperator } from "../docs/signature";
 
 export const changesTexts = {
   title: "Changes",
@@ -296,4 +297,15 @@ export function affectedCountText(shown: number, total: number): string {
   return total === 1
     ? "1 declaration uses a changed one."
     : `${total.toLocaleString("en-US")} declarations use a changed one.`;
+}
+
+// An instance bundle's title (D-405): "instances of Foo (3)", "type
+// instances of F (2)", "instances of (:<:) (2)".
+export function bundleTitle(
+  kind: "instance" | "faminst",
+  subject: string,
+  n: number,
+): string {
+  const name = isOperator(subject) ? `(${subject})` : subject;
+  return `${kindPlurals[kind]} of ${name} (${n})`;
 }

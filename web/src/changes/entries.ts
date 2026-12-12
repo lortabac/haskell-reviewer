@@ -83,9 +83,27 @@ export interface ModuleSection {
   ref: string;
   side: MainSide;
   path: string;
+  // Every entry, bundled ones too: counts go by these.
   entries: ShownEntry[];
+  // What the section shows, in order: entries and bundles.
+  items: Item[];
   notices: SharedKeys[];
 }
+
+// Instances of one type in one group and module (D-405): one closed
+// section, the members inside.
+export interface Bundle {
+  // bundle:<side> <module> <change> <kind> <subject>
+  key: string;
+  kind: "instance" | "faminst";
+  subject: string;
+  members: ShownEntry[];
+  // One per member: "Eq", or "ToJSON (Foo Int)".
+  labels: string[];
+}
+
+export type Item =
+  { kind: "entry"; entry: ShownEntry } | { kind: "bundle"; bundle: Bundle };
 
 export interface Group {
   change: EntryChange;
@@ -149,7 +167,7 @@ export function groupEntries(
     }
     let m = mods.get(key);
     if (m === undefined) {
-      m = { ref, side, path: r.path, entries: [], notices: [] };
+      m = { ref, side, path: r.path, entries: [], items: [], notices: [] };
       mods.set(key, m);
     }
     m.entries.push(e);
@@ -161,6 +179,7 @@ export function groupEntries(
       if (m.entries.some((e) => e.half !== undefined)) {
         m.entries.sort(byKindLine);
       }
+      m.items = bundled(change, m);
     }
     mods.sort(
       (a, b) =>
@@ -289,6 +308,204 @@ function sharedKeysHome(
   return undefined;
 }
 
+// Instance bundles (D-405). Only these groups: there an instance says
+// nothing beyond its class. A changed instance is its own entry.
+const bundledChanges: ReadonlySet<EntryChange> = new Set([
+  "added",
+  "removed",
+  "moved-or-renamed",
+  "formatting",
+]);
+
+// Cut s at sep where it is at the top level: not in brackets or a
+// string literal.
+function splitTop(s: string, sep: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let depth = 0;
+  let quote = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i] ?? "";
+    if (quote) {
+      cur += ch;
+      if (ch === "\\") cur += s[++i] ?? "";
+      else if (ch === '"') quote = false;
+      continue;
+    }
+    if (ch === '"') quote = true;
+    else if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === sep && depth === 0) {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+// The top-level words of an instance head: names, literals, operators
+// and bracketed groups. "Maybe a" -> ["Maybe", "a"]; "a (State a)" ->
+// ["a", "(State a)"].
+export function headWords(head: string): string[] {
+  return splitTop(head, " ").filter((w) => w !== "");
+}
+
+const isCon = (w: string) => /^\p{Lu}[\p{L}\p{N}_']*$/u.test(w);
+const isVar = (w: string) => /^[\p{Ll}_][\p{L}\p{N}_']*$/u.test(w);
+// An operator word: "->", ":+:", "~". Not a name, literal or group.
+const isOp = (w: string) => !/^[\p{L}\p{N}_'"([]/u.test(w);
+
+// The class (or family) and the head of an instance id. A symbolic
+// class is its run of symbols up to the last ":" in it:
+// "inst::<::f g" -> ":<:" and "f g".
+function splitInst(id: string): { cls: string; head: string } | undefined {
+  if (!id.startsWith("inst:")) return undefined;
+  const rest = id.slice("inst:".length);
+  const sym = /^[!#$%&*+./<=>?@\\^|~:\p{S}-]+/u.exec(rest)?.[0];
+  const c =
+    sym !== undefined && sym.lastIndexOf(":") > 0
+      ? sym.lastIndexOf(":")
+      : rest.indexOf(":");
+  if (c === -1) return { cls: rest, head: "" };
+  return { cls: rest.slice(0, c), head: rest.slice(c + 1) };
+}
+
+// The first name in a group in parens, if it is a type applied (not a
+// tuple, not an operator): "(State a)" -> State.
+function groupName(w: string): string | undefined {
+  if (!w.startsWith("(") || !w.endsWith(")")) return undefined;
+  const body = w.slice(1, -1);
+  if (splitTop(body, ",").length > 1) return undefined;
+  const inner = headWords(body);
+  const name = inner[0];
+  return !inner.some(isOp) && name !== undefined && isCon(name)
+    ? name
+    : undefined;
+}
+
+// What an instance may be about, from its key (Note [Instance keys]),
+// best guess first. A family instance: the family. Else the type in
+// the head:
+// - the first word, if a type name ("T a", "Maybe Int");
+// - the last argument, or the first name in it if in parens
+//   ("a (State a)" -> State);
+// - else (a variable, a list, a tuple, an operator) the class.
+// Both the first and the last word can be type names
+// ("MonadReader Env App", or "Maybe Int"): then both, and bundled()
+// picks one.
+export function subjectChoices(r: Pick<DeclRef, "id" | "kind">): string[] {
+  const p = splitInst(r.id);
+  if (p === undefined) return [];
+  const cls = p.cls === "" ? [] : [p.cls];
+  if (r.kind === "faminst") return cls;
+  const ws = headWords(p.head);
+  if (ws.some(isOp)) return cls;
+  const first = ws[0];
+  const last = ws.at(-1);
+  const lastName =
+    last === undefined ? undefined : isCon(last) ? last : groupName(last);
+  const out: string[] = [];
+  if (first !== undefined && isCon(first)) out.push(first);
+  if (lastName !== undefined && ws.length > 1 && lastName !== out[0]) {
+    out.push(lastName);
+  }
+  return out.length > 0 ? out : cls;
+}
+
+// The best guess alone: see subjectChoices.
+export function instanceSubject(
+  r: Pick<DeclRef, "id" | "kind">,
+): string | undefined {
+  return subjectChoices(r)[0];
+}
+
+// A member's label in its bundle: the class alone when the head is the
+// subject on variables ("Eq" for "Eq T a"), else its name.
+export function memberLabel(
+  r: Pick<DeclRef, "id" | "kind">,
+  subject: string,
+): string {
+  const p = splitInst(r.id);
+  if (p === undefined || r.kind === "faminst") return idName(r.id);
+  const [first, ...rest] = headWords(p.head);
+  return first === subject && rest.every(isVar) ? p.cls : idName(r.id);
+}
+
+// The id of a subject's own entry: a type, or the class.
+const subjectIds = (s: string) => [`type:${s}`, `class:${s}`];
+
+// A module section's items: instances of one subject (two or more) in
+// one bundle, right after the subject's own entry if it is here, else
+// at its first member's place.
+function bundled(change: EntryChange, m: ModuleSection): Item[] {
+  const plain = (): Item[] =>
+    m.entries.map((entry) => ({ kind: "entry", entry }));
+  if (!bundledChanges.has(change)) return plain();
+  const insts = m.entries.flatMap((e) => {
+    const r = mainRef(e);
+    if (r === undefined || e.half !== undefined) return [];
+    const kind = r.kind;
+    if (kind !== "instance" && kind !== "faminst") return [];
+    return [{ e, r, kind, choices: subjectChoices(r) }];
+  });
+  // Two choices ("MonadReader Env App"): the one other instances here
+  // are surely about wins ("Functor App"), then the one with its own
+  // entry here; else the first.
+  const sure = new Set(
+    insts.filter((i) => i.choices.length === 1).map((i) => i.choices[0]),
+  );
+  const own = new Set(m.entries.map((e) => mainRef(e)?.id ?? ""));
+  const score = (s: string) =>
+    (sure.has(s) ? 2 : 0) + (subjectIds(s).some((id) => own.has(id)) ? 1 : 0);
+  const found = new Map<string, Bundle>();
+  for (const { e, r, kind, choices } of insts) {
+    const [first, other] = choices;
+    const subject =
+      other !== undefined && score(other) > score(first ?? "") ? other : first;
+    if (subject === undefined || subject === "") continue;
+    const key = `bundle:${m.side} ${m.ref} ${change} ${kind} ${subject}`;
+    let b = found.get(key);
+    if (b === undefined) {
+      b = { key, kind, subject, members: [], labels: [] };
+      found.set(key, b);
+    }
+    b.members.push(e);
+    b.labels.push(memberLabel(r, subject));
+  }
+  const bundles = [...found.values()].filter((b) => b.members.length > 1);
+  if (bundles.length === 0) return plain();
+  const of = new Map<ShownEntry, Bundle>();
+  for (const b of bundles) for (const e of b.members) of.set(e, b);
+  // Bundles placed after their subject's entry.
+  const after = new Map<ShownEntry, Bundle[]>();
+  const placed = new Set<Bundle>();
+  for (const b of bundles) {
+    const ids = subjectIds(b.subject);
+    const owner = m.entries.find(
+      (e) => !of.has(e) && ids.includes(mainRef(e)?.id ?? ""),
+    );
+    if (owner === undefined) continue;
+    after.set(owner, [...(after.get(owner) ?? []), b]);
+    placed.add(b);
+  }
+  const out: Item[] = [];
+  for (const e of m.entries) {
+    const b = of.get(e);
+    if (b !== undefined) {
+      if (b.members[0] === e && !placed.has(b)) {
+        out.push({ kind: "bundle", bundle: b });
+      }
+      continue;
+    }
+    out.push({ kind: "entry", entry: e });
+    for (const a of after.get(e) ?? []) out.push({ kind: "bundle", bundle: a });
+  }
+  return out;
+}
+
 // The name in an id: "val:area" -> "area", "val:<+>" -> "(<+>)",
 // "inst:Eq:TS" -> "Eq TS".
 export function idName(id: string): string {
@@ -296,8 +513,10 @@ export function idName(id: string): string {
   if (m === null) return id;
   const [, ns = "", rest = ""] = m;
   if (ns === "inst") {
-    const c = rest.indexOf(":");
-    return c === -1 ? rest : `${rest.slice(0, c)} ${rest.slice(c + 1)}`;
+    const p = splitInst(id);
+    if (p === undefined) return rest;
+    const cls = isOperator(p.cls) ? `(${p.cls})` : p.cls;
+    return p.head === "" ? cls : `${cls} ${p.head}`;
   }
   return rest !== "" && isOperator(rest) ? `(${rest})` : rest;
 }

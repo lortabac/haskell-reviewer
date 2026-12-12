@@ -25,9 +25,13 @@ import {
   markSet,
   moduleRank,
   initiallyOpen,
+  instanceSubject,
+  memberLabel,
+  subjectChoices,
   parseEntryHash,
+  headWords,
 } from "./entries";
-import { noMarksNote, pendingText, summaryText } from "./words";
+import { bundleTitle, noMarksNote, pendingText, summaryText } from "./words";
 
 function ready() {
   const c = decodeChanges(changesFixture("semantic"));
@@ -434,5 +438,253 @@ describe("entryCopyText", () => {
   it("an instance: its title", () => {
     const i = entry({ head: ref({ id: "inst:Eq:TS", kind: "instance" }) });
     expect(entryCopyText(i, mod)).toBe("instance Eq TS");
+  });
+});
+
+describe("instance bundles (D-405)", () => {
+  const inst = (id: string) => ({ id, kind: "instance" as const });
+
+  it("headWords splits at the top level only", () => {
+    expect(headWords("Maybe a")).toEqual(["Maybe", "a"]);
+    expect(headWords("a (State a)")).toEqual(["a", "(State a)"]);
+    expect(headWords('"x y" T [a b]')).toEqual(['"x y"', "T", "[a b]"]);
+    expect(headWords("")).toEqual([]);
+  });
+
+  it("instanceSubject over the key forms", () => {
+    const cases: [string, string][] = [
+      // One argument, as is.
+      ["inst:Eq:T", "T"],
+      ["inst:Eq:T a", "T"],
+      ["inst:Show:Maybe Int", "Maybe"],
+      ["inst:Functor:Either a", "Either"],
+      // Several: each in argument position, the last one counts.
+      ["inst:MonadState:a (State a)", "State"],
+      ["inst:MonadReader:a (ReaderT a b)", "ReaderT"],
+      ['inst:HasField:"x" T Int', "Int"],
+      // Several, the first a type name: a guess, the first.
+      ["inst:Convert:A B", "A"],
+      // The class: a variable, a list, a tuple, an operator, a literal.
+      ["inst:Num:a", "Num"],
+      ["inst:Show:[a]", "Show"],
+      ["inst:Show:(a, b)", "Show"],
+      ["inst:C:b (Maybe a, b)", "C"],
+      // A comma after a group is still at the top: a tuple.
+      ["inst:C:a (T (Maybe a), b)", "C"],
+      ["inst:C:a (T (a, b))", "T"],
+      ["inst:Show:a -> b", "Show"],
+      ["inst:Generic:a :+: b", "Generic"],
+      ["inst:C:a (b :+: c)", "C"],
+      ["inst:KnownNat:1", "KnownNat"],
+      ["inst:C:a (->)", "C"],
+      ["inst:C:'True", "C"],
+      ["inst:C:", "C"],
+    ];
+    for (const [id, want] of cases) {
+      expect(instanceSubject(inst(id)), id).toBe(want);
+    }
+    // A family instance: the family.
+    expect(instanceSubject({ id: "inst:F:[a]", kind: "faminst" })).toBe("F");
+    expect(instanceSubject({ id: "inst:F:T a", kind: "faminst" })).toBe("F");
+    // Not an instance.
+    expect(instanceSubject({ id: "type:T", kind: "type" })).toBeUndefined();
+  });
+
+  it("subjectChoices: two type names give both, the first first", () => {
+    expect(subjectChoices(inst("inst:MonadReader:Env App"))).toEqual([
+      "Env",
+      "App",
+    ]);
+    expect(subjectChoices(inst("inst:MonadBase:IO (App a)"))).toEqual([
+      "IO",
+      "App",
+    ]);
+    expect(subjectChoices(inst("inst:Eq:T a"))).toEqual(["T"]);
+    expect(subjectChoices(inst("inst:Eq:T"))).toEqual(["T"]);
+    expect(subjectChoices(inst("inst:Num:a"))).toEqual(["Num"]);
+  });
+
+  it("a symbolic class: the class is its symbols, never empty", () => {
+    expect(instanceSubject(inst("inst::<::f (f :+: g)"))).toBe(":<:");
+    expect(instanceSubject(inst("inst:<::a b"))).toBe("<:");
+    expect(instanceSubject(inst("inst:~~:T a"))).toBe("T");
+    expect(idName("inst::<::f (f :+: g)")).toBe("(:<:) f (f :+: g)");
+    expect(idName("inst:<::a b")).toBe("(<:) a b");
+    expect(idName("inst:Eq:TS")).toBe("Eq TS");
+    expect(memberLabel(inst("inst::<::f g"), ":<:")).toBe("(:<:) f g");
+    expect(bundleTitle("instance", ":<:", 2)).toBe("instances of (:<:) (2)");
+  });
+
+  it("member labels: the class when the head is the subject on variables", () => {
+    expect(memberLabel(inst("inst:Eq:T a b"), "T")).toBe("Eq");
+    expect(memberLabel(inst("inst:Eq:T"), "T")).toBe("Eq");
+    expect(memberLabel(inst("inst:ToJSON:T Int"), "T")).toBe("ToJSON T Int");
+    expect(memberLabel(inst("inst:MonadState:a (State a)"), "State")).toBe(
+      "MonadState a (State a)",
+    );
+    expect(memberLabel({ id: "inst:F:T a", kind: "faminst" }, "F")).toBe(
+      "F T a",
+    );
+  });
+
+  it("bundleTitle", () => {
+    expect(bundleTitle("instance", "Foo", 3)).toBe("instances of Foo (3)");
+    expect(bundleTitle("faminst", "F", 2)).toBe("type instances of F (2)");
+  });
+
+  const at = (id: string, line: number, kind: DeclRef["kind"] = "instance") =>
+    ref({ id, kind, lines: [line, line] });
+  const added = (r: DeclRef): ChangeEntry =>
+    entry({ change: "added", link: null, base: null, head: r });
+  const section = (es: ChangeEntry[]) => {
+    const g = groupEntries(es, [], byRef);
+    return g.groups[0]!.modules[0]!;
+  };
+  const shape = (es: ChangeEntry[]) =>
+    section(es).items.map((it) =>
+      it.kind === "entry"
+        ? mainRef(it.entry)!.id
+        : `${it.bundle.key} [${it.bundle.labels.join(", ")}]`,
+    );
+
+  it("bundles two or more, after the subject's own entry", () => {
+    const es = [
+      added(at("type:Foo", 1, "type")),
+      added(at("type:Bar", 5, "type")),
+      added(at("inst:Show:Bar", 9)),
+      added(at("inst:Eq:Foo", 10)),
+      added(at("inst:Show:Foo", 10)),
+      added(at("inst:Eq:Baz", 12)),
+      added(at("inst:Show:Baz", 14)),
+      added(at("inst:Num:a", 20)),
+    ];
+    expect(shape(es)).toEqual([
+      "type:Foo",
+      "bundle:head A added instance Foo [Eq, Show]",
+      "type:Bar",
+      // One instance: a plain entry.
+      "inst:Show:Bar",
+      // No own entry here: at its first member's place.
+      "bundle:head A added instance Baz [Eq, Show]",
+      "inst:Num:a",
+    ]);
+    // Counts go by entries, bundled ones too.
+    const g = groupEntries(es, [], byRef);
+    expect(g.entries).toBe(8);
+    expect(g.groups[0]!.modules[0]!.entries).toHaveLength(8);
+  });
+
+  it("family instances bundle by family, apart from instances", () => {
+    const es = [
+      added(at("type:F", 1, "type")),
+      added(at("inst:F:Int", 3, "faminst")),
+      added(at("inst:F:Bool", 4, "faminst")),
+    ];
+    expect(shape(es)).toEqual([
+      "type:F",
+      "bundle:head A added faminst F [F Int, F Bool]",
+    ]);
+  });
+
+  it("bundles in Added, Removed, Moved or renamed only and Formatting only", () => {
+    const two = (change: ChangeEntry["change"]): ChangeEntry[] =>
+      ["inst:Eq:T", "inst:Show:T"].map((id, i) =>
+        entry({
+          change,
+          base: at(id, i + 1),
+          head: at(id, i + 1),
+          link: change === "removed" ? null : { kind: "by-key" },
+          ...(change === "removed" ? { head: null } : {}),
+          ...(change === "added" ? { base: null, link: null } : {}),
+        }),
+      );
+    for (const c of entryChanges) {
+      const items = section(two(c)).items;
+      const bundled = ["added", "removed", "moved-or-renamed", "formatting"];
+      expect(
+        items.map((i) => i.kind),
+        c,
+      ).toEqual(bundled.includes(c) ? ["bundle"] : ["entry", "entry"]);
+    }
+    // Removed: keyed on base.
+    expect(section(two("removed")).items[0]).toMatchObject({
+      bundle: { key: "bundle:base A removed instance T" },
+    });
+  });
+
+  it("a split half is never bundled", () => {
+    const half = {
+      ...added(at("inst:Eq:T", 1)),
+      half: { pairKey: "k", pairs: ["k"], other: at("inst:Eq:U", 1) },
+    };
+    expect(shape([half, added(at("inst:Show:T", 2))])).toEqual([
+      "inst:Eq:T",
+      "inst:Show:T",
+    ]);
+  });
+
+  it("the semantic fixture: one bundle per type in Bundle", () => {
+    const c = ready();
+    const g = groupEntries(c.entries, c.notices, byRef);
+    const add = g.groups.find((x) => x.change === "added")!;
+    const m = add.modules.find((x) => x.ref === "Bundle")!;
+    expect(
+      m.items.map((it) =>
+        it.kind === "entry" ? mainRef(it.entry)!.id : it.bundle.subject,
+      ),
+    ).toEqual([
+      "type:Fresh",
+      "Fresh",
+      "type:Env",
+      "type:S",
+      "type:App",
+      "App",
+      "Kept",
+    ]);
+  });
+
+  it("mtl-style deriving: the type other instances are about wins", () => {
+    expect(
+      shape([
+        added(at("inst:MonadReader:Env App", 3)),
+        added(at("inst:Functor:App", 3)),
+      ]),
+    ).toEqual([
+      "bundle:head A added instance App [MonadReader Env App, Functor]",
+    ]);
+    expect(
+      shape([
+        added(at("type:S", 1, "type")),
+        added(at("type:App", 2, "type")),
+        added(at("inst:MonadState:S App", 3)),
+        added(at("inst:Functor:App", 3)),
+      ]),
+    ).toEqual([
+      "type:S",
+      "type:App",
+      "bundle:head A added instance App [MonadState S App, Functor]",
+    ]);
+    // Only one has its own entry here: that one.
+    expect(
+      shape([
+        added(at("type:App", 1, "type")),
+        added(at("inst:MonadState:S App", 3)),
+        added(at("inst:MonadReader:Env App", 3)),
+      ]),
+    ).toEqual([
+      "type:App",
+      "bundle:head A added instance App [MonadState S App, MonadReader Env App]",
+    ]);
+    // Neither: the first.
+    expect(
+      shape([added(at("inst:Convert:A B", 1)), added(at("inst:Show:A", 2))]),
+    ).toEqual(["bundle:head A added instance A [Convert A B, Show]"]);
+  });
+
+  it("an empty class never makes a bundle", () => {
+    expect(shape([added(at("inst::a", 1)), added(at("inst::b", 2))])).toEqual([
+      "inst::a",
+      "inst::b",
+    ]);
   });
 });

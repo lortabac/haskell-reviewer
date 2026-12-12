@@ -25,9 +25,12 @@ async function start(
 const main = (page: Page): Locator => page.locator("#main");
 const entries = (page: Page): Locator =>
   main(page).locator("section.change-entry");
+// Not a bundle: a member's title is in a bundle too (D-405).
 const entry = (page: Page, title: string): Locator =>
   entries(page).filter({
-    has: page.locator(".change-title", { hasText: new RegExp(`^${title}$`) }),
+    has: page.locator(":scope > .change-title-row > .change-title", {
+      hasText: new RegExp(`^${title}$`),
+    }),
   });
 const status = (page: Page) => page.locator(".keys-status");
 
@@ -35,6 +38,16 @@ async function openChanges(page: Page, server: Server, hash = "") {
   await page.goto(server.base + "changes" + hash);
   await expect(entries(page).first()).toBeVisible();
 }
+
+// An instance bundle (D-405) by its subject, and its details.
+const bundle = (page: Page, subject: string): Locator =>
+  entries(page).filter({
+    has: page.locator(":scope > details > summary .change-title", {
+      hasText: new RegExp(`^instances of ${subject} \\(\\d+\\)$`),
+    }),
+  });
+const bundleDetails = (page: Page, subject: string): Locator =>
+  bundle(page, subject).locator(":scope > details");
 
 // The focused entry's title, once it has one.
 async function focusedIs(page: Page, title: string) {
@@ -51,7 +64,7 @@ test("groups in order, closed ones, heads with marks", async ({
   await expect(main(page).locator("h1")).toHaveText("Changes");
   await expect(main(page).locator("details.change-group h2")).toHaveText([
     "Signature changes (14)",
-    "Added (4)",
+    "Added (18)",
     "Removed (3)",
     "Body changes (4)",
     "Docs changes (1)",
@@ -63,7 +76,7 @@ test("groups in order, closed ones, heads with marks", async ({
   await expect(groups.nth(6)).not.toHaveAttribute("open", /.*/);
   await expect(groups.nth(0)).toHaveAttribute("open", "");
   await expect(main(page).locator(".changes-summary")).toHaveText(
-    "30 entries in 20 modules.",
+    "44 entries in 21 modules.",
   );
   const named = entry(page, "class Named");
   await expect(named.locator(".change-head-before")).toHaveText(
@@ -218,6 +231,9 @@ test("a hash URL focuses its entry, opening its group", async ({
   await expect(
     main(page).locator('details.change-group[data-change="formatting"]'),
   ).toHaveAttribute("open", "");
+  // Its diff follows (D-404): wait for it before the next page load,
+  // else WebKit reports the cut fetch as a page error.
+  await expect(entry(page, "fmtF").locator(".decl-diff .dd-box")).toBeVisible();
   await openChanges(page, server, "#Nope@val%3Ax");
   await expect(status(page)).toHaveText("Entry not found.");
 });
@@ -272,6 +288,14 @@ test("no sideways scroll: 1280, 1024, 768, 320, diffs open, wide font", async ({
       .click();
     await expect(entry(page, t).locator("tr.dd-row").first()).toBeVisible();
   }
+  // Open instance bundles too (D-405); App's has a long label list.
+  for (const b of ["Kept", "App"]) {
+    await bundle(page, b).locator(":scope > details > summary").click();
+    await expect(bundleDetails(page, b)).toHaveAttribute("open", "");
+  }
+  await expect(bundle(page, "App").locator(".change-bundle-labels")).toHaveText(
+    "Applicative, Functor, Monad, MonadReader Env App, MonadState S App",
+  );
   for (const [w, h] of [
     [1280, 900],
     [1024, 900],
@@ -372,7 +396,7 @@ test("an old ?only=movements URL shows everything, and drops it", async ({
   await focusedIs(page, "bodyF");
   await expect(page).toHaveURL(/\/changes#Body@val%3AbodyF$/);
   await expect(main(page).locator(".changes-summary")).toHaveText(
-    "30 entries in 20 modules.",
+    "44 entries in 21 modules.",
   );
   await expect(
     main(page).getByRole("checkbox", { name: "Movements only" }),
@@ -538,6 +562,9 @@ for (const t of themes) {
       .getByRole("button", { name: "Show as removed + added" })
       .click();
     await expect(entry(page, "oldBody")).toBeVisible();
+    // One instance bundle open, one closed (D-405).
+    await bundle(page, "Kept").locator(":scope > details > summary").click();
+    await expect(bundleDetails(page, "Kept")).toHaveAttribute("open", "");
     await expectNoAxeViolations(page, `changes, ready (${t.scheme})`);
     // Scrolled (headings stuck), an entry hovered: its row shows.
     await page.setViewportSize({ width: 1024, height: 500 });
@@ -546,3 +573,53 @@ for (const t of themes) {
     await expectNoAxeViolations(page, `changes, stuck (${t.scheme})`);
   });
 }
+
+test("instance bundles: one j stop; s opens, then members; Back keeps it open", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const fresh = bundle(page, "Fresh");
+  await expect(fresh.locator(":scope > details > summary")).toContainText(
+    "instances of Fresh (3)",
+  );
+  await expect(fresh.locator(".change-bundle-labels")).toHaveText(
+    "Eq, Ord, Show",
+  );
+  await expect(bundleDetails(page, "Fresh")).not.toHaveAttribute("open", /.*/);
+  // Right after the type's own entry.
+  await expect(
+    entry(page, "type Fresh").locator("xpath=following-sibling::section[1]"),
+  ).toHaveAttribute("data-key", /^bundle:head Bundle added instance Fresh$/);
+  await entry(page, "type Fresh").focus();
+  await focusedIs(page, "type Fresh");
+  await page.keyboard.press("j");
+  await expect(fresh).toBeFocused();
+  // Closed: the members are no stops.
+  await page.keyboard.press("j");
+  await focusedIs(page, "type Env");
+  await page.keyboard.press("k");
+  await expect(fresh).toBeFocused();
+  // Diff follows focus never opens it. It would open 120 ms after the
+  // move (followDelay): 300 ms is well past that.
+  await page.waitForTimeout(300);
+  await expect(bundleDetails(page, "Fresh")).not.toHaveAttribute("open", /.*/);
+  await page.keyboard.press("s");
+  await expect(bundleDetails(page, "Fresh")).toHaveAttribute("open", "");
+  await page.keyboard.press("j");
+  await focusedIs(page, "instance Eq Fresh");
+  await page.keyboard.press("k");
+  await expect(fresh).toBeFocused();
+  // 1 goes to its first member's docs; Back: open, focused.
+  await page.keyboard.press("1");
+  await expect(page).toHaveURL(/\/docs\/head\/Bundle#inst%3AEq%3AFresh$/);
+  await page.goBack();
+  await expect(fresh).toBeFocused();
+  await expect(bundleDetails(page, "Fresh")).toHaveAttribute("open", "");
+  // Enter closes it.
+  await page.keyboard.press("Enter");
+  await expect(bundleDetails(page, "Fresh")).not.toHaveAttribute("open", /.*/);
+  await expect(page).toHaveURL(/\/changes$/);
+});

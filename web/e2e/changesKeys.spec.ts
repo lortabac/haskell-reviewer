@@ -117,6 +117,11 @@ test("3 from base source: a removed entry, and a moved one's base lines", async 
   await page.keyboard.press("3");
   await expect(page).toHaveURL(/\/changes#Removed@val%3AremovedT$/);
   await expect(entry(page, "removedT")).toBeFocused();
+  // Its diff follows (D-404): wait for it before the next page load,
+  // else WebKit reports the cut fetch as a page error.
+  await expect(
+    entry(page, "removedT").locator(".decl-diff .dd-box"),
+  ).toBeVisible();
   await openSource(page, server, "src/base/sem/src/MoveFrom.hs", 9);
   await expect(
     main(page).locator('[role="rowheader"][aria-label*=","]').first(),
@@ -539,3 +544,23 @@ for (const t of themes) {
     await expectNoAxeViolations(page, `changes follow (${t.scheme})`);
   });
 }
+
+test("3 from a derived instance's line: its entry, its bundle open (D-405)", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openSource(page, server, "src/head/sem/src/Bundle.hs", 13);
+  await page.keyboard.press("3");
+  await expect(page).toHaveURL(/\/changes#Bundle@inst%3A\w+%3AFresh$/);
+  const b = main(page).locator(
+    'section.change-bundle[data-key="bundle:head Bundle added instance Fresh"]',
+  );
+  await expect(b.locator(":scope > details")).toHaveAttribute("open", "");
+  const focused = b.locator(":scope > details > section.change-entry:focus");
+  await expect(focused).toHaveCount(1);
+  await expect(focused.locator(".change-title")).toHaveText(
+    /^instance \w+ Fresh$/,
+  );
+});
