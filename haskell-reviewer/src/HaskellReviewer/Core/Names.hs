@@ -15,6 +15,7 @@ module HaskellReviewer.Core.Names
     DeclNs (..),
     DeclId (..),
     InstanceKey (..),
+    keyClass,
     KeyHead,
     keyHead,
     keyHeadChunks,
@@ -30,7 +31,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import HaskellReviewer.Core.Modules (ModuleId)
-import HaskellReviewer.Core.Project (ModuleName, PackageName)
+import HaskellReviewer.Core.Project (ModuleName (..), PackageName)
 
 -- | GHC's namespaces, as in the index key. Not the SPEC §4.1 namespace
 -- (that's the kind of declaration).
@@ -87,11 +88,21 @@ data DeclId
 -- printed by "HaskellReviewer.Core.Parser.InstanceKey". For a type or
 -- data instance, the family and its arguments.
 data InstanceKey = InstanceKey
-  { -- | The class, or the family.
+  { -- | The class, or the family. Bare: no module.
     name :: Text,
+    -- | The class's (or family's) module, when written qualified
+    -- (D-407, Note [Instance keys] in
+    -- "HaskellReviewer.Core.Parser.InstanceKey").
+    module_ :: Maybe ModuleName,
     head :: KeyHead
   }
   deriving (Eq, Ord, Show)
+
+-- | The class with its module, if any: @Data.OpenApi.ToSchema@.
+keyClass :: InstanceKey -> Text
+keyClass k = case k.module_ of
+  Just (ModuleName m) -> m <> "." <> k.name
+  Nothing -> k.name
 
 -- | An instance head's text, in chunks that keys can share: the type's
 -- part of a derived instance's head is the same text for many classes
@@ -135,20 +146,21 @@ declName = \case
 -- | Force the chunks too, so a key holds no thunk.
 forceDeclId :: DeclId -> ()
 forceDeclId = \case
-  Inst k | KeyHead ts <- k.head -> foldr seq () ts
+  -- The module too.
+  Inst k | KeyHead ts <- k.head -> maybe () (`seq` ()) k.module_ `seq` foldr seq () ts
   _ -> ()
 
 -- | No copy: lazy text shares the chunks.
 lazyText :: KeyHead -> Lazy.Text
 lazyText (KeyHead ts) = Lazy.fromChunks ts
 
--- | Like @type:Maybe@, @con::|@, @field:Config.port@ or
--- @inst:Show:Maybe a@.
+-- | Like @type:Maybe@, @con::|@, @field:Config.port@,
+-- @inst:Show:Maybe a@ or @inst:Data.OpenApi.ToSchema:T@.
 renderDeclId :: DeclId -> Text
 renderDeclId = \case
   Named ns n -> nsText ns <> ":" <> n
   Field parent n -> "field:" <> parent <> "." <> n
-  Inst k -> "inst:" <> k.name <> ":" <> headText k.head
+  Inst k -> "inst:" <> keyClass k <> ":" <> headText k.head
   where
     nsText = \case
       DType -> "type"

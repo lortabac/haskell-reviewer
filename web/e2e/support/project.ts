@@ -516,6 +516,12 @@ export function makeSemanticProject(): Promise<Project> {
   return repoProject("semantic");
 }
 
+// qualified.sh: instance keys keep the module (D-407). A has
+// instance C1.C T and instance C2.C T; C2's body changes.
+export function makeQualifiedProject(): Promise<Project> {
+  return repoProject("qualified");
+}
+
 // For reload (D-354): R has three declarations, Other one. Two
 // commits (Other changes in the second), so `--diff HEAD~1..HEAD` is a
 // commit range. Tests edit the files: one project per test.

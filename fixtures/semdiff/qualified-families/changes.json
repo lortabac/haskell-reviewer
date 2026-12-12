@@ -1,0 +1,7 @@
+{"entries": [
+{"class":"signature","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:Fam.Two.Elem:T","kind":"family-instance","parts":["head 8:1-8:29"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Fam.Two.Elem:T","kind":"family-instance","parts":["head 8:1-8:30"]}},
+{"class":"signature","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:Fam.One.Key:T","kind":"data-instance","parts":["head 10:1-10:31"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:Fam.One.Key:T","kind":"data-instance","parts":["head 10:1-11:18"]}},
+{"class":"added","head":{"module":"A.hs","path":"A.hs","id":"inst:Show:Fam.One.Key T","kind":"instance clause","parts":["head 11:13-11:17"]}}
+],
+"notices": [
+]}

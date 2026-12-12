@@ -1,6 +1,7 @@
 // Docs view URLs: /<token>/docs/<side>/<ref…>[#<decl>] (SPEC §4.1).
 import { encodePath, segmentsAfter } from "../files/paths";
 import type { Side } from "../sides";
+import { splitInst, unqualified } from "./instId";
 
 // The module ref in a full pathname, as typed. Loose modules' refs are
 // paths, so the segments are joined with "/". Undefined if it is not a
@@ -60,7 +61,8 @@ export function queryFromUrl(pathname: string): string {
 
 // The name in a declaration anchor, for the search box: "type:Foo" ->
 // "Foo", "field:T.f" -> "f", "v:x" -> "x", "inst:Show:Maybe a" ->
-// "Show". Anything else as is.
+// "Show", "inst:Data.OpenApi.ToSchema:T" -> "ToSchema". Anything else
+// as is.
 export function anchorName(anchor: string): string {
   const m = /^([a-z]+):(.*)$/s.exec(anchor);
   if (m === null) return anchor;
@@ -70,10 +72,8 @@ export function anchorName(anchor: string): string {
       const dot = rest.lastIndexOf(".");
       return dot === -1 ? rest : rest.slice(dot + 1);
     }
-    case "inst": {
-      const colon = rest.indexOf(":");
-      return colon === -1 ? rest : rest.slice(0, colon);
-    }
+    case "inst":
+      return unqualified(splitInst(anchor)?.cls ?? rest);
     default:
       return rest;
   }

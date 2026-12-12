@@ -12,6 +12,7 @@ import { docsHref } from "../api/module";
 import { location, qualified } from "../copy/names";
 import type { DiffLine } from "../diff/urls";
 import { lineHref } from "../files/paths";
+import { splitInst, unqualified } from "../docs/instId";
 import { isOperator } from "../docs/signature";
 import type { ModuleOrder } from "../modules/order";
 import {
@@ -371,25 +372,12 @@ export function headWords(head: string): string[] {
   return splitTop(head, " ").filter((w) => w !== "");
 }
 
-const isCon = (w: string) => /^\p{Lu}[\p{L}\p{N}_']*$/u.test(w);
+// A type name, maybe with its module: "T", "Data.Map.Map".
+const isCon = (w: string) => /^\p{Lu}[\p{L}\p{N}_']*$/u.test(unqualified(w));
 const isVar = (w: string) => /^[\p{Ll}_][\p{L}\p{N}_']*$/u.test(w);
-// An operator word: "->", ":+:", "~". Not a name, literal or group.
-const isOp = (w: string) => !/^[\p{L}\p{N}_'"([]/u.test(w);
-
-// The class (or family) and the head of an instance id. A symbolic
-// class is its run of symbols up to the last ":" in it:
-// "inst::<::f g" -> ":<:" and "f g".
-function splitInst(id: string): { cls: string; head: string } | undefined {
-  if (!id.startsWith("inst:")) return undefined;
-  const rest = id.slice("inst:".length);
-  const sym = /^[!#$%&*+./<=>?@\\^|~:\p{S}-]+/u.exec(rest)?.[0];
-  const c =
-    sym !== undefined && sym.lastIndexOf(":") > 0
-      ? sym.lastIndexOf(":")
-      : rest.indexOf(":");
-  if (c === -1) return { cls: rest, head: "" };
-  return { cls: rest.slice(0, c), head: rest.slice(c + 1) };
-}
+// An operator word: "->", ":+:", "~", "M.:+:". Not a name, literal or
+// group.
+const isOp = (w: string) => !/^[\p{L}\p{N}_'"([]/u.test(unqualified(w));
 
 // The first name in a group in parens, if it is a type applied (not a
 // tuple, not an operator): "(State a)" -> State.
@@ -525,7 +513,7 @@ function bundled(change: EntryChange, m: ModuleSection): Item[] {
 }
 
 // The name in an id: "val:area" -> "area", "val:<+>" -> "(<+>)",
-// "inst:Eq:TS" -> "Eq TS".
+// "inst:Eq:TS" -> "Eq TS", "inst:M.:<::f g" -> "(M.:<:) f g".
 export function idName(id: string): string {
   const m = /^([a-z]+):(.*)$/s.exec(id);
   if (m === null) return id;

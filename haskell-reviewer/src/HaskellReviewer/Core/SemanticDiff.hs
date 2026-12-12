@@ -101,7 +101,12 @@ import HaskellReviewer.Core.Names
     renderDeclId,
   )
 import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
-import HaskellReviewer.Core.Parser.InstanceKey (RenamedHead (..), isSym, renameKeyNames)
+import HaskellReviewer.Core.Parser.InstanceKey
+  ( RenamedHead (..),
+    isSym,
+    renameKeyNames,
+    unqualifiedKey,
+  )
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.Renames qualified as Renames
 import HaskellReviewer.Core.SemanticDiff.Input
@@ -165,14 +170,16 @@ there are the class's.
 Constructors, fields, associated types and associated instances belong
 to their parent. Splices are not units.
 
-Matching is per module, by DeclId (instances by their key, D-20). Keys
-drop qualifiers, so two instances can share one (two classes of the
-same name from different modules). Units with the same id pair in
-source order. Only the id counts: a value that becomes a class method
-pairs with it, and the two compare as any pair. If a key held by more
-than one unit gives an entry, a SharedKeys notice says so. A unit
-left on one side goes to the moves and renames (Note [Moves and
-renames]); what is left there is Added or Removed.
+Matching is per module, by DeclId (instances by their key, D-20).
+Keys keep the class's module when written qualified (D-407), so two
+instances share one only in a few cases: kind applications
+(@Proxy \@Bool a@ and @Proxy \@Int a@), an alias several imports
+share, or broken code. Units with the same id pair in source order.
+Only the id counts: a value that becomes a class method pairs with
+it, and the two compare as any pair. If a key held by more than one
+unit gives an entry, a SharedKeys notice says so. A unit left goes to
+the moves and renames (Note [Moves and renames]); what is left there
+is Added or Removed.
 
 'compareUnits' takes the first step that fits:
 
@@ -272,9 +279,16 @@ entryRefs = \case
 isMoved :: ChangedEntry -> Bool
 isMoved e = e.base.module_ /= e.head.module_
 
--- | Now with another id.
+-- | Now with another id. Instance keys compare without modules: a pair
+-- made by them is not a rename (Note [Moves and renames]).
 isRenamed :: ChangedEntry -> Bool
-isRenamed e = e.base.id /= e.head.id
+isRenamed e = unqualifiedId e.base.id /= unqualifiedId e.head.id
+
+-- | An instance key without modules; other ids as they are.
+unqualifiedId :: DeclId -> DeclId
+unqualifiedId = \case
+  Inst k -> Inst (unqualifiedKey k)
+  i -> i
 
 -- | A unit on one side.
 data DeclRef = DeclRef
@@ -395,6 +409,7 @@ linkMatched t (Matched results) =
     entries =
       sortOn entryKey $
         concatMap (.entries) results
+          <> loose.entries
           <> [Changed l.entry | l <- kept]
           <> [Removed p.ref | p <- follows.pass.left.base]
           <> [Added p.ref | p <- follows.pass.left.head]
@@ -409,7 +424,8 @@ linkMatched t (Matched results) =
         [0 ..]
         (sortOn (\u -> refKey u.ref) us)
     byKey = keyMoves pools
-    renamed = renamePass t byKey.left
+    loose = unqualifiedPairs byKey.left
+    renamed = renamePass t loose.left
     follows = followRenames sharedKeys (renames renamed.links) renamed.left
     sharedKeys =
       Map.fromList
@@ -455,7 +471,14 @@ per-module matching go to two pools, removed (base) and added (head),
 sorted by their entry key, so the input order doesn't matter. Then:
 
 1. Moves by key: an id (instances: key) removed once and added once
-   over the whole diff, in two modules. Compared as written.
+   over the whole diff, in two modules. Compared as written. Then
+   instances left in a module also pair when their keys are equal
+   without modules, same kind rank, exactly one on each side
+   ('unqualifiedPairs', D-407). An import edit (a new alias target,
+   @S.ToSchema@ written @ToSchema@) changes the key but not the
+   instance. Such a pair is compared as a by-id pair, and is not
+   renamed ('isRenamed' compares keys without modules). It comes after
+   the moves, so an exact move to another module wins.
 2. Renames, per unit kind (no instances or family instances): the
    similarity pass of "HaskellReviewer.Core.DeclSimilarity". Over the
    cap: a RenamesSkipped notice. A pair with two ids compares with each
@@ -478,14 +501,16 @@ sorted by their entry key, so the input order doesn't matter. Then:
 3. Instances follow renamed types and classes (D-383):
    - the renames: step 2's pairs of types or classes with two names.
      Left out: an old name renamed more than once, a new name reached
-     from two old ones (keys have no module, so both are ambiguous),
-     and an operator renamed to a plain name or back (keys print them
-     in other places). A file in several components renames once per
-     module: such copies (same names, same path, id, kind and extent
-     on each side, other modules) count as one rename, the first;
+     from two old ones (names match by spelling, so both are
+     ambiguous), and an operator renamed to a plain name or back (keys
+     print them in other places). A file in several components renames
+     once per module: such copies (same names, same path, id, kind and
+     extent on each side, other modules) count as one rename, the
+     first;
    - a removed instance or family instance whose key names an old name
      (the class, the family or in the head) gets a new key, the names
-     replaced ('renameKeyNames', Note [Renamed keys]);
+     replaced ('renameKeyNames', Note [Renamed keys]). A class or family
+     with a module is never renamed: it isn't ours;
    - in its module, it pairs with an added unit of the same kind rank
      and that key, in order (shared keys pair as by-id matching does).
      A shared-key notice of the old or the new key there is replaced
@@ -494,6 +519,9 @@ sorted by their entry key, so the input order doesn't matter. Then:
    - left over: a new key removed once and added once over the whole
      diff pairs too (the type moved and was renamed). Copies of a file
      in several components count once and pair in order;
+   - still left: a new key and an added key equal without modules,
+     one of each over the whole diff, pair too (a qualified @P.Qux@
+     elsewhere is now @Q.Quux@, D-407). Copies count once, as above;
    - one to one, in pool order;
    - compared with each old name (base) and its new name (head) as one
      placeholder, as in step 2, the via type too. Names match by
@@ -689,6 +717,50 @@ matchModule m sides src =
                 }
         )
         (compareUnits AsWritten src.base src.head b h)
+
+-- | What 'unqualifiedPairs' gives: the entries of its pairs, and the
+-- units left.
+data Loose = Loose
+  { entries :: [Entry],
+    left :: Pair [Pooled]
+  }
+
+-- | Step 1 of Note [Moves and renames], second half: instances left in
+-- a module also pair when their keys are equal without modules, same
+-- kind rank, exactly one on each side. So an import edit that changes
+-- a key doesn't give a removed and an added instance (D-407). Compared
+-- as by-id pairs: no entry if untouched.
+unqualifiedPairs :: Pair [Pooled] -> Loose
+unqualifiedPairs pools =
+  Loose
+    { entries = mapMaybe entry found,
+      left =
+        Pair
+          { base = [p | p <- pools.base, not (IntSet.member p.slot usedB)],
+            head = [p | p <- pools.head, not (IntSet.member p.slot usedH)]
+          }
+    }
+  where
+    found =
+      [ (b, h)
+      | (k, [b]) <- Map.toList (groups pools.base),
+        Just [h] <- [Map.lookup k (groups pools.head)]
+      ]
+    groups ps = Map.fromListWith (flip (<>)) [(k, [p]) | p <- ps, Just k <- [looseKey p]]
+    looseKey p = case p.ref.id of
+      Inst k
+        | isInstanceKind p.ref.kind ->
+            Just (p.ref.module_, kindRank p.ref.kind, unqualifiedKey k)
+      _ -> Nothing
+    usedB = IntSet.fromList [b.slot | (b, _) <- found]
+    usedH = IntSet.fromList [h.slot | (_, h) <- found]
+    entry (b, h) =
+      fmap
+        ( \c ->
+            Changed
+              ChangedEntry {base = b.ref, head = h.ref, change = Compared c, link = ByKey}
+        )
+        (compareUnits AsWritten b.source h.source b.unit h.unit)
 
 -- | Units by id, each list in source order.
 byId :: [Unit] -> Map DeclId [Unit]
@@ -904,7 +976,14 @@ followRenames existing rs pools =
       acrossModules
         [f | f <- followed, not (IntSet.member f.unit.slot groupedB)]
         [p | p <- added, not (IntSet.member p.slot groupedH)]
-    found = inGroups <> across
+    exact = inGroups <> across
+    exactB = IntSet.fromList [f.unit.slot | (f, _) <- exact]
+    exactH = IntSet.fromList [h.slot | (_, h) <- exact]
+    unqualified =
+      unqualifiedFollowed
+        [f | f <- followed, not (IntSet.member f.unit.slot exactB)]
+        [p | p <- added, not (IntSet.member p.slot exactH)]
+    found = exact <> unqualified
     usedB = IntSet.fromList [f.unit.slot | (f, _) <- found]
     usedH = IntSet.fromList [h.slot | (_, h) <- found]
     shared g = length g.base > 1 || length g.head > 1
@@ -929,7 +1008,9 @@ followKey :: Renames -> Pooled -> Maybe Followed
 followKey rs p = case p.ref.id of
   Inst k | isInstanceKind p.ref.kind -> do
     let newNames = Map.map (\r -> r.new) rs
-        cls = Map.lookup k.name newNames
+        -- A class with a module is not one of ours: names match by
+        -- spelling, so it would hit a local class of the same name.
+        cls = if isNothing k.module_ then Map.lookup k.name newNames else Nothing
         renamedHead = renameKeyNames newNames k.head
         inHead = foldMap (\r -> NonEmpty.toList r.hits) renamedHead
         olds = [k.name | Just _ <- [cls]] <> inHead
@@ -937,6 +1018,7 @@ followKey rs p = case p.ref.id of
     let key =
           InstanceKey
             { name = fromMaybe k.name cls,
+              module_ = k.module_,
               head = maybe k.head (\r -> r.head) renamedHead
             }
     Just Followed {unit = p, key = Inst key, follows = fs}
@@ -967,6 +1049,23 @@ acrossModules fs ps =
   ]
   where
     heads = inOrder (\p -> (kindRank p.ref.kind, p.ref.id)) ps
+
+-- | Left after the exact keys: a new key and an added one that are
+-- equal without modules, one of each over the whole diff (a type moved
+-- and renamed, named qualified elsewhere: @P.Qux@ to @Q.Quux@). Copies
+-- of a file in several components count once, as in 'acrossModules'.
+unqualifiedFollowed :: [Followed] -> [Pooled] -> [(Followed, Pooled)]
+unqualifiedFollowed fs ps =
+  [ (f, h)
+  | (k, f1 : fr) <- Map.toList (inOrder followedKey fs),
+    Just (h1 : hr) <- [Map.lookup k heads],
+    all (copies f1.unit.ref . (.unit.ref)) fr,
+    all (copies h1.ref . (.ref)) hr,
+    (f, h) <- zip (f1 : fr) (h1 : hr)
+  ]
+  where
+    followedKey x = (kindRank x.unit.ref.kind, unqualifiedId x.key)
+    heads = inOrder (\p -> (kindRank p.ref.kind, unqualifiedId p.ref.id)) ps
 
 -- | The same unit of a file in another module (another component).
 copies :: DeclRef -> DeclRef -> Bool

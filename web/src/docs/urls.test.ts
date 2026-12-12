@@ -75,6 +75,9 @@ describe("anchors", () => {
     ["t:T", "T"],
     ["val:<.>", "<.>"],
     ["inst:Show:Maybe a", "Show"],
+    ["inst:Data.OpenApi.ToSchema:T", "ToSchema"],
+    ["inst::<::f g", ":<:"],
+    ["inst:Data.Comp.:<::f g", ":<:"],
     ["junk", "junk"],
   ])("name of %s", (anchor, name) => {
     expect(anchorName(anchor)).toBe(name);

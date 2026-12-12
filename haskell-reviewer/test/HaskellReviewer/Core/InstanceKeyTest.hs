@@ -21,11 +21,18 @@ import HaskellReviewer.Core.Decls
     InstanceDecl (..),
     InstanceForm (..),
     NewtypeBody (..),
+    OpenFamilyBody (..),
     TypeDecl (..),
     TypeForm (..),
   )
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..), ParsedModule (..))
-import HaskellReviewer.Core.Names (headText, keyHead, renderDeclId)
+import HaskellReviewer.Core.Names
+  ( DeclId (..),
+    InstanceKey (..),
+    headText,
+    keyHead,
+    renderDeclId,
+  )
 import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
 import HaskellReviewer.Core.Parser.InstanceKey
   ( Arrow (..),
@@ -39,6 +46,7 @@ import HaskellReviewer.Core.Parser.InstanceKey
     isOrphan,
     renameKeyNames,
     renderArgs,
+    unqualifiedKey,
   )
 import HaskellReviewer.Core.Project (ModuleName (..))
 import Hedgehog (Gen, Property, forAll, property, (===))
@@ -98,10 +106,89 @@ tests =
         keys "instance C '(a, b) 'True" @?= ["inst:C:'(a, b) 'True"]
         keys "instance C 1 \"s\"" @?= ["inst:C:1 \"s\""]
         keys "instance C ('(:) a b)" @?= ["inst:C:a ': b"],
-      testCase "qualifiers dropped, kind applications dropped" $ do
-        keys "instance M.C (M.T a)" @?= ["inst:C:T a"]
+      testCase "unknown qualifiers kept, kind applications dropped" $ do
+        keys "instance M.C (M.T a)" @?= ["inst:M.C:M.T a"]
         keys "instance C (Proxy @k a)" @?= ["inst:C:Proxy a"]
         keys "instance C (Proxy (a :: k))" @?= ["inst:C:Proxy (a :: b)"],
+      testCase "qualifiers: an alias is its import's module" $ do
+        inModule "import qualified Data.OpenApi as S\ninstance S.ToSchema T"
+          @?= ["inst:Data.OpenApi.ToSchema:T"]
+        inModule "import Data.OpenApi as S\ninstance S.ToSchema T"
+          @?= ["inst:Data.OpenApi.ToSchema:T"]
+        inModule "import qualified Data.OpenApi\ninstance Data.OpenApi.ToSchema T"
+          @?= ["inst:Data.OpenApi.ToSchema:T"]
+        inModule "import Data.OpenApi\ninstance Data.OpenApi.ToSchema T"
+          @?= ["inst:Data.OpenApi.ToSchema:T"]
+        -- Bare stays bare, whatever the imports.
+        inModule "import Data.OpenApi as S\ninstance ToSchema T"
+          @?= ["inst:ToSchema:T"],
+      testCase "qualifiers: own module bare, unknown and shared as written" $ do
+        inModule "instance Show M.T" @?= ["inst:Show:T"]
+        inModule "instance Show N.T" @?= ["inst:Show:N.T"]
+        inModule
+          "import qualified Data.OpenApi as S\nimport qualified Deriving.Swagger as S\n\
+          \instance S.ToSchema T"
+          @?= ["inst:S.ToSchema:T"]
+        -- The same module twice is not shared.
+        inModule
+          "import Data.Map (Map)\nimport qualified Data.Map as Map\n\
+          \instance C (Map.Map a b)"
+          @?= ["inst:C:Data.Map.Map a b"]
+        -- An import aliased as this module: shared.
+        inModule "import qualified N as M\ninstance Show M.T" @?= ["inst:Show:M.T"],
+      testCase "qualifiers: class, head types, families, operators, ticks" $ do
+        inModule
+          "import qualified A.B as X\nimport qualified C as Y\n\
+          \instance X.C (Y.T a) [X.U]"
+          @?= ["inst:A.B.C:(C.T a) [A.B.U]"]
+        inModule "import qualified A as X\ntype instance X.F (X.T a) = a"
+          @?= ["inst:A.F:A.T a"]
+        inModule "import qualified A as X\ninstance C (a X.:+: b)"
+          @?= ["inst:C:a A.:+: b"]
+        inModule "import qualified A as X\ninstance C ((X.:+:) a)"
+          @?= ["inst:C:(A.:+:) a"]
+        inModule "import qualified A as X\ninstance a X.~~ b"
+          @?= ["inst:A.~~:a b"]
+        inModule "import qualified A as X\ninstance C (P 'X.Z)"
+          @?= ["inst:C:P 'A.Z"],
+      testCase "qualifiers: deriving clause and standalone deriving agree" $ do
+        inModule "import qualified A as X\nderiving instance X.C T"
+          @?= ["inst:A.C:T"]
+        derivedIn "import qualified A as X\ndata T = T deriving (X.C)"
+          @?= ["inst:A.C:T"]
+        derivedIn "import qualified A as X\ndata T = T deriving (X.D X.U)"
+          @?= ["inst:A.D:A.U T"],
+      testCase "qualifiers: a data instance's deriving clause, qualified family" $ do
+        derivedIn
+          "import qualified A as X\ndata instance X.F (X.T a) = D deriving (Show)"
+          @?= ["inst:Show:A.F (A.T a)"]
+        inModule "import qualified A as X\nderiving instance Show (X.F (X.T a))"
+          @?= ["inst:Show:A.F (A.T a)"],
+      testCase "qualifiers: two types of one name are two keys" $
+        inModule
+          "import qualified A\nimport qualified B\n\
+          \instance Show A.T\ninstance Show B.T"
+          @?= ["inst:Show:A.T", "inst:Show:B.T"],
+      testCase "qualifiers: a local family lists no family of another module" $
+        familyInstances
+          "module M where\nimport qualified Other\ntype family Elem a\n\
+          \type instance Elem Int = Int\ntype instance Other.Elem Bool = Int\n\
+          \type instance M.Elem Char = Int"
+          @?= [("type:Elem", ["inst:Elem:Int", "inst:Elem:Char"])],
+      testCase "qualifiers: labels as written" $ do
+        labels "import qualified A as X\ninstance X.C (X.T a)"
+          @?= ["instance X.C (X.T a)"]
+        derivedLabels
+          "import qualified A as X\ndata instance X.F Int = D deriving (X.C)"
+          @?= ["instance X.C (X.F Int)"]
+        derivedLabels "import qualified A as X\ndata T = T deriving (X.C)"
+          @?= ["instance X.C T"],
+      testCase "qualifiers: removed" $ do
+        unqualified "inst:Data.OpenApi.ToSchema:A.T (B.C.U a)"
+          @?= "inst:ToSchema:T (U a)"
+        unqualified "inst:C:a A.:+: (A.B.:*: b)" @?= "inst:C:a :+: (:*: b)"
+        unqualified "inst:C:P 'A.Z \"A.B\" '.'" @?= "inst:C:P 'Z \"A.B\" '.'"
+        unqualified "inst:C:a . b" @?= "inst:C:a . b",
       testCase "family instances" $ do
         keys "type instance F [a] = a" @?= ["inst:F:[a]"]
         keys "type instance F a (f a) = a" @?= ["inst:F:a (b a)"]
@@ -156,7 +243,7 @@ tests =
           )
           @?= [ ("inst:Show:T", False),
                 ("inst:Show:T", False),
-                ("inst:Show:T", True),
+                ("inst:Show:N.T", True),
                 ("inst:Show:S", False),
                 ("inst:Show:Maybe Int", True),
                 ("inst:F:T", False),
@@ -175,7 +262,7 @@ tests =
       testCase "deriving: closed class arguments, same key as printed whole" $
         derived "data T a b = T deriving (MonadState S, C (M.X Int) [Y], Functor)"
           @?= [ "inst:MonadState:S (T a)",
-                "inst:C:(X Int) [Y] (T a b)",
+                "inst:C:(M.X Int) [Y] (T a b)",
                 "inst:Functor:T a"
               ],
       testCase "labels: variables as written, every argument in argument position" $ do
@@ -185,7 +272,7 @@ tests =
         labels "instance (:+:) a b" @?= ["instance (:+:) a b"]
         labels "instance a :+: b" @?= ["instance (:+:) a b"]
         labels "instance C" @?= ["instance C"]
-        labels "deriving instance M.C (M.T a)" @?= ["instance C (T a)"]
+        labels "deriving instance M.C (M.T a)" @?= ["instance M.C (M.T a)"]
         labels "type instance F [a] = a" @?= ["type instance F [a]"]
         labels "data instance F a = D" @?= ["data instance F a"]
         labels "newtype instance F a = D a" @?= ["newtype instance F a"],
@@ -216,7 +303,7 @@ tests =
         labels "instance C (# #)" @?= ["instance C (# #)"],
       testCase "orphans: no module line is Main" $
         orphans "data T = T\ninstance Show Main.T\ninstance Show N.T"
-          @?= [("inst:Show:T", False), ("inst:Show:T", True)],
+          @?= [("inst:Show:T", False), ("inst:Show:N.T", True)],
       testCase "renamed keys: names replaced, the old ones listed" $ do
         renamed [("Foo", "Bar")] "Maybe Foo" @?= Just ("Maybe Bar", ["Foo"])
         renamed [("Foo", "Bar")] "(Foo, Foo)" @?= Just ("(Bar, Bar)", ["Foo"])
@@ -236,10 +323,17 @@ tests =
         renamed [(":+:", ":*:")] "a ':+: b" @?= Just ("a ':*: b", [":+:"])
         renamed [(":+:", ":*:")] "a :+:: b" @?= Nothing
         renamed [("+", "-")] "a -> b" @?= Nothing,
+      testCase "renamed keys: qualifiers copied, not looked up" $ do
+        renamed [("Foo", "Bar")] "Foo.Foo" @?= Just ("Foo.Bar", ["Foo"])
+        renamed [("User", "Person")] "Wire.API.User.T" @?= Nothing
+        renamed [("User", "Person")] "Maybe A.User" @?= Just ("Maybe A.Person", ["User"])
+        renamed [(":+:", ":*:")] "a M.:+: b" @?= Just ("a M.:*: b", [":+:"])
+        renamed [(":+:", ":*:"), ("M", "N")] "(M.:+:) a" @?= Just ("(M.:*:) a", [":+:"]),
       testCase "renamed keys: a swap" $
         renamed [("Foo", "Bar"), ("Bar", "Foo")] "Either Foo Bar"
           @?= Just ("Either Bar Foo", ["Foo", "Bar"]),
-      testProperty "renamed keys: as if the tree was renamed" propRenamedKeys
+      testProperty "renamed keys: as if the tree was renamed" propRenamedKeys,
+      testProperty "qualifiers removed: as if the tree had none" propUnqualified
     ]
 
 -- | 'renameKeyNames' on a head's text: the new text and the old names.
@@ -247,6 +341,33 @@ renamed :: [(Text, Text)] -> Text -> Maybe (Text, [Text])
 renamed names t = case renameKeyNames (Map.fromList names) (keyHead t) of
   Just r -> Just (headText r.head, NonEmpty.toList r.hits)
   Nothing -> Nothing
+
+-- | 'unqualifiedKey' on a key's text: @inst:<Class>:<Head>@, the class
+-- with its module if any.
+unqualified :: Text -> Text
+unqualified t = case Text.splitOn ":" <$> Text.stripPrefix "inst:" t of
+  Just (cls : rest) ->
+    let (m, n) = Text.breakOnEnd "." cls
+        key =
+          InstanceKey
+            { name = n,
+              module_ =
+                if Text.null m then Nothing else Just (ModuleName (Text.dropEnd 1 m)),
+              head = keyHead (Text.intercalate ":" rest)
+            }
+     in renderDeclId (Inst (unqualifiedKey key))
+  _ -> t
+
+-- | Removing the qualifiers from a printed head is the same as
+-- printing the tree without them. Without qualifiers, the head stays
+-- the same.
+propUnqualified :: Property
+propUnqualified = property $ do
+  ts <- forAll (Gen.list (Range.linear 1 3) genKeyType)
+  let key ks = InstanceKey {name = "C", module_ = Nothing, head = keyHead (renderArgs ks)}
+      bare = map unqualifyTree ts
+  headText (unqualifiedKey (key ts)).head === renderArgs bare
+  headText (unqualifiedKey (key bare)).head === renderArgs bare
 
 -- | Scanning a printed head is the same as printing the renamed tree.
 propRenamedKeys :: Property
@@ -310,7 +431,8 @@ genKeyType =
     genName = do
       n <- Gen.element (plainNames <> operatorNames)
       p <- Gen.bool
-      pure KName {qualifier = Nothing, occ = n, promoted = p}
+      q <- Gen.element [Nothing, Nothing, Just "M", Just "Data.Foo", Just "Foo"]
+      pure KName {qualifier = ModuleName <$> q, occ = n, promoted = p}
     genLit =
       Gen.choice
         [ (\n -> let t = Text.pack (show n) in KLit t t) <$> Gen.int (Range.linear 0 99),
@@ -326,6 +448,27 @@ renameTree names = go
   where
     go = \case
       KCon n -> KCon n {occ = Map.findWithDefault n.occ n.occ names}
+      KApp f as -> KApp (go f) (map go as)
+      KFun a x y -> KFun (arrow a) (go x) (go y)
+      KList x -> KList (go x)
+      KTuple s xs -> KTuple s (map go xs)
+      KSum xs -> KSum (map go xs)
+      KPromotedList xs -> KPromotedList (map go xs)
+      KKindSig x k -> KKindSig (go x) (go k)
+      KForall bs v x -> KForall (map go bs) v (go x)
+      KQual cs x -> KQual (map go cs) (go x)
+      KIParam n x -> KIParam n (go x)
+      t -> t
+    arrow = \case
+      MultArrow m -> MultArrow (go m)
+      a -> a
+
+-- | A tree with no qualifiers.
+unqualifyTree :: KeyType -> KeyType
+unqualifyTree = go
+  where
+    go = \case
+      KCon n -> KCon n {qualifier = Nothing}
       KApp f as -> KApp (go f) (map go as)
       KFun a x y -> KFun (arrow a) (go x) (go y)
       KList x -> KList (go x)
@@ -374,6 +517,22 @@ declsOf one bad src =
       "{-# LANGUAGE TypeFamilies, DataKinds, PolyKinds, TypeOperators, MagicHash #-}\n\
       \{-# LANGUAGE UnboxedTuples, DerivingStrategies, TypeApplications #-}\n\
       \{-# LANGUAGE ExplicitForAll, TemplateHaskell #-}\n"
+
+-- | Each open family and the instances it lists.
+familyInstances :: Text -> [(Text, [Text])]
+familyInstances = declsOf one (\t -> (t, []))
+  where
+    one = \case
+      TypeD t | OpenFamily b <- t.form -> [(renderDeclId t.info.id, map renderDeclId b.instances)]
+      _ -> []
+
+-- | 'keys' in @module M where@ with these lines.
+inModule :: Text -> [Text]
+inModule t = keys ("module M where\n" <> t)
+
+-- | 'derived' in @module M where@ with these lines.
+derivedIn :: Text -> [Text]
+derivedIn t = derived ("module M where\n" <> t)
 
 -- | The ids of every instance and family instance in a module.
 keys :: Text -> [Text]

@@ -119,8 +119,8 @@ type:Q data name@20:6-20:7 exported
     head: Q
     prefix
   deriving @20:12-20:29
-    class P.Show inst:Show:Q
-inst:Show:Q derived on type:Q name@20:22-20:28 exported
+    class P.Show inst:Prelude.Show:Q
+inst:Prelude.Show:Q derived on type:Q name@20:22-20:28 exported
   extent:
     head @20:22-20:28
   head: P.Show

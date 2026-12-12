@@ -73,6 +73,17 @@ tests =
           \class K a where { data KD a }\n\
           \instance K Int where { data KD Int = KDI deriving Eq }\n"
         $ \p -> listed p "class:K" @?= ["inst:K:Int", "inst:Eq:KD Int"],
+      testCase "two classes of one name: two ids, each with its module (D-407)"
+        $ withRawPage
+          "module M where\n\
+          \import qualified Data.OpenApi as S\n\
+          \import Data.Schema\n\
+          \data T = T\n\
+          \instance S.ToSchema T\n\
+          \instance ToSchema T\n"
+        $ \p ->
+          [field "inst" i | d <- decls p, isInstance d, i@(Object _) <- [field "id" d]]
+            @?= [String "Data.OpenApi.ToSchema", String "ToSchema"],
       testCase "a shared signature is whole under its first name" $
         withPage "module M where\ndata T\nf, g :: T\nf = undefined\ng = f\n" $ \p ->
           codeText (field "code" (field "signature" (decl p "val:f"))) @?= "f, g :: T",

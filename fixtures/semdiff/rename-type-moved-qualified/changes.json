@@ -1,0 +1,9 @@
+{"entries": [
+{"class":"signature","docsAlso":false,"renamed":true,"follows":["P.hs type:Qux -> Q.hs type:Quux"],"base":{"module":"B.hs","path":"B.hs","id":"inst:Eq:P.Qux","kind":"instance written","parts":["head 5:1-6:3","body 6:3-6:16"]},"head":{"module":"B.hs","path":"B.hs","id":"inst:Eq:Q.Quux","kind":"instance written","parts":["head 5:1-6:3","body 6:3-6:16"]}},
+{"class":"moved-or-renamed","moved":true,"renamed":true,"inferred":"1.000 (1/1)","base":{"module":"P.hs","path":"P.hs","id":"type:Qux","kind":"type","parts":["head 3:1-3:30"]},"head":{"module":"Q.hs","path":"Q.hs","id":"type:Quux","kind":"type","parts":["head 3:1-3:32"]}}
+],
+"notices": [
+],
+"others": [
+{"other":"area","module":"B.hs","path":"B.hs","area":"imports","at":"head 3"}
+]}

@@ -551,6 +551,50 @@ describe("instance bundles (D-405)", () => {
     );
   });
 
+  it("qualified keys (D-407): classes, operators, head types", () => {
+    // A qualified class.
+    expect(idName("inst:Data.OpenApi.ToSchema:T")).toBe(
+      "Data.OpenApi.ToSchema T",
+    );
+    expect(instanceSubject(inst("inst:Data.OpenApi.ToSchema:T"))).toBe("T");
+    expect(memberLabel(inst("inst:Data.OpenApi.ToSchema:T"), "T")).toBe(
+      "Data.OpenApi.ToSchema",
+    );
+    // A qualified operator class.
+    expect(idName("inst:Data.Comp.:<::f (f :+: g)")).toBe(
+      "(Data.Comp.:<:) f (f :+: g)",
+    );
+    expect(instanceSubject(inst("inst:Data.Comp.:<::f g"))).toBe(
+      "Data.Comp.:<:",
+    );
+    expect(memberLabel(inst("inst:M.:<::f g"), "M.:<:")).toBe("(M.:<:) f g");
+    expect(bundleTitle("instance", "M.:<:", 2)).toBe(
+      "instances of (M.:<:) (2)",
+    );
+    expect(idName("inst:M.~~:a b")).toBe("(M.~~) a b");
+    // A qualified head type.
+    expect(subjectChoices(inst("inst:Show:Data.Map.Map a b"))).toEqual([
+      "Data.Map.Map",
+    ]);
+    expect(subjectChoices(inst("inst:C:a (Data.Map.Map a)"))).toEqual([
+      "Data.Map.Map",
+    ]);
+    expect(subjectChoices(inst("inst:MonadReader:A.Env App"))).toEqual([
+      "A.Env",
+      "App",
+    ]);
+    expect(memberLabel(inst("inst:Eq:Data.Map.Map a b"), "Data.Map.Map")).toBe(
+      "Eq",
+    );
+    // A qualified operator in the head: the class.
+    expect(subjectChoices(inst("inst:Generic:a M.:+: b"))).toEqual(["Generic"]);
+    expect(subjectChoices(inst("inst:C:(M.:+:) a"))).toEqual(["C"]);
+    // A qualified family.
+    expect(instanceSubject({ id: "inst:Fam.F:T a", kind: "faminst" })).toBe(
+      "Fam.F",
+    );
+  });
+
   it("memberLabel of a data instance", () => {
     expect(memberLabel({ id: "inst:D:T a", kind: "datainst" }, "D")).toBe(
       "D T a",
@@ -603,6 +647,19 @@ describe("instance bundles (D-405)", () => {
     const g = groupEntries(es, [], byRef);
     expect(g.entries).toBe(8);
     expect(g.groups[0]!.modules[0]!.entries).toHaveLength(8);
+  });
+
+  it("two classes of one name bundle with their modules (D-407)", () => {
+    const es = [
+      added(at("type:User", 1, "type")),
+      added(at("inst:Data.OpenApi.ToSchema:User", 3)),
+      added(at("inst:ToSchema:User", 5)),
+      added(at("inst:Generics.SOP.Generic:User", 7)),
+    ];
+    expect(shape(es)).toEqual([
+      "type:User",
+      "bundle:head A added instance User [Data.OpenApi.ToSchema, ToSchema, Generics.SOP.Generic]",
+    ]);
   });
 
   it("family instances bundle by family, apart from instances", () => {

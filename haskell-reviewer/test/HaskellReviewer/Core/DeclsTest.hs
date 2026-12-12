@@ -145,7 +145,7 @@ tests =
         exported
           "module M (Ext.D (..)) where\nimport qualified Ext\n\
           \data instance Ext.D Int = DInt\n"
-          @?= [("inst:D:Int", True), ("con:DInt", True)],
+          @?= [("inst:Ext.D:Int", True), ("con:DInt", True)],
       testCase "exported: a bundled pattern synonym" $
         exported
           (patterns <> "module M (T (.., P)) where\ndata T = A\npattern P = A\n")

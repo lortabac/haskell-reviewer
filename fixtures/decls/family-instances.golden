@@ -97,7 +97,7 @@ inst:G:a (b a) type instance of G name@21:15-21:16 exported
   extent:
     head @21:1-21:30
   head: type instance G a ( f a ) = Int
-inst:Fam:Int type instance of Fam orphan name@24:15-24:22 exported
+inst:Ext.Fam:Int type instance of Fam orphan name@24:15-24:22 exported
   extent:
     head @24:1-24:33
   head: type instance Ext.Fam Int = Bool

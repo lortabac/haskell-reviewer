@@ -1,0 +1,10 @@
+{"entries": [
+{"class":"added","head":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:Foo","kind":"instance written","parts":["head 6:1-6:22"]}},
+{"class":"moved-or-renamed","moved":true,"base":{"module":"A.hs","path":"A.hs","id":"inst:Data.OpenApi.ToSchema:Foo","kind":"instance written","parts":["head 6:1-6:24"]},"head":{"module":"B.hs","path":"B.hs","id":"inst:Data.OpenApi.ToSchema:Foo","kind":"instance written","parts":["head 6:1-6:24"]}}
+],
+"notices": [
+],
+"others": [
+{"other":"area","module":"A.hs","path":"A.hs","area":"imports","at":"head 3"},
+{"other":"area","module":"B.hs","path":"B.hs","area":"imports","at":"head 3"}
+]}

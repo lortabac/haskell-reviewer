@@ -126,6 +126,7 @@ tests =
       testCase "family instances: type or data flavour" famFlavours,
       testCase "shared keys, both untouched: no notice" sharedUntouched,
       testCase "shared keys, 2 on base, 1 on head: removed and a notice" sharedRemoved,
+      testCase "keys without modules pair only one to one, same kind rank" looseOneToOne,
       testCase "over the cap: no renames, a notice" overCap,
       testCase "the threshold reaches the rename pass" thresholdUsed,
       testCase "forceChanges forces moves, renames and notices" forcedMoves,
@@ -142,6 +143,9 @@ tests =
       testProperty "a whole module moved: one notice" propMoveModule,
       testProperty "a type renamed: its instances follow" propRenameType,
       testCase "a file in two components: its rename counts once" copiesFollow,
+      testCase
+        "a file in two components: a qualified type moved and renamed"
+        copiesFollowQualified,
       testCase "the same rename in two files: left out" twoFilesRename,
       testCase "copies with another extent: left out" otherExtentRename,
       testCase "uneven copies across modules: one pair, the rest removed" unevenCopies
@@ -353,15 +357,14 @@ famFlavours = do
           FamInstUnit DataFamilyInst
         ]
 
+-- | Two instances with one key: kind applications are dropped.
 sharedText :: Text -> Text
 sharedText body =
   Text.unlines
     [ "module A where",
-      "import qualified B as M",
-      "import qualified C as N",
-      "data T = T",
-      "instance M.ToSchema T",
-      "instance N.ToSchema T"
+      "import Data.Proxy",
+      "instance C (Proxy @Bool a)",
+      "instance C (Proxy @Int a)"
     ]
     <> body
 
@@ -372,11 +375,37 @@ sharedUntouched = do
   summary c @?= [("added", "val:f")]
   c.notices @?= []
 
+-- | Keys equal without modules pair only with one on each side, and
+-- only within a kind rank (D-407).
+looseOneToOne :: Assertion
+looseOneToOne = do
+  let diff b h = sort (summary (diffOne Pair {base = withText (m b), head = withText (m h)}))
+      m ls = Text.unlines ("module A where" : ls)
+      imports = ["import qualified P", "import qualified Q", "import qualified R"]
+  -- 2 on base, 1 on head.
+  diff (imports <> ["instance P.C T", "instance Q.C T"]) (imports <> ["instance R.C T"])
+    @?= [("added", "inst:R.C:T"), ("removed", "inst:P.C:T"), ("removed", "inst:Q.C:T")]
+  -- 2 and 2, one key without modules.
+  diff (imports <> ["instance P.C T", "instance Q.C T"]) (imports <> ["instance R.C T", "instance C T"])
+    @?= [ ("added", "inst:C:T"),
+          ("added", "inst:R.C:T"),
+          ("removed", "inst:P.C:T"),
+          ("removed", "inst:Q.C:T")
+        ]
+  -- A family instance never pairs with a class instance.
+  diff (imports <> ["type instance P.C T = Int"]) (imports <> ["instance Q.C T"])
+    @?= [("added", "inst:Q.C:T"), ("removed", "inst:P.C:T")]
+  -- One on each side: paired, the text changed.
+  diff (imports <> ["instance P.C T"]) (imports <> ["instance Q.C T"])
+    @?= [("signature", "inst:Q.C:T")]
+
 sharedRemoved :: Assertion
 sharedRemoved = do
   let c = diffOne Pair {base = withText (sharedText ""), head = withText t}
-      t = Text.unlines ["module A where", "data T = T", "instance M.ToSchema T"]
-  summary c @?= [("removed", "inst:ToSchema:T")]
+      t =
+        Text.unlines
+          ["module A where", "import Data.Proxy", "instance C (Proxy @Bool a)"]
+  summary c @?= [("removed", "inst:C:Proxy a")]
   length c.notices @?= 1
 
 overCap :: Assertion
@@ -770,6 +799,23 @@ copiesFollow = do
             (Test "t", "A", "A.hs", Just (fooA "Foo"), Just (fooA "Bar"))
           ]
   map fst (following c) @?= ["inst:Eq:Bar", "inst:Eq:Bar"]
+
+-- | B, in two components, names P.Qux, now Q.Quux: both copies follow
+-- (D-407).
+copiesFollowQualified :: Assertion
+copiesFollowQualified = do
+  let user q t =
+        Text.unlines
+          ["module B where", "", "import qualified " <> q, "", "instance Eq " <> q <> "." <> t]
+      plain m t = Text.unlines ["module " <> m <> " where", "", "data " <> t <> " = " <> t <> " Int Int Bool"]
+      c =
+        copiesDiff
+          [ (Lib, "P", "P.hs", Just (plain "P" "Qux"), Nothing),
+            (Lib, "Q", "Q.hs", Nothing, Just (plain "Q" "Quux")),
+            (Lib, "B", "B.hs", Just (user "P" "Qux"), Just (user "Q" "Quux")),
+            (Test "t", "B", "B.hs", Just (user "P" "Qux"), Just (user "Q" "Quux"))
+          ]
+  map fst (following c) @?= ["inst:Eq:Q.Quux", "inst:Eq:Q.Quux"]
 
 twoFilesRename :: Assertion
 twoFilesRename = do
