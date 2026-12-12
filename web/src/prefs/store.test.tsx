@@ -132,6 +132,18 @@ describe("PrefsProvider", () => {
     expect(JSON.parse(init.body as string)).toEqual({ sidebarHidden: true });
   });
 
+  it("diff follows focus: on at first, a set posts only that key", () => {
+    const fetch = stubFetch({});
+    mount();
+    expect(current().diffFollowsFocus()).toBe(true);
+    current().setDiffFollowsFocus(false);
+    expect(current().diffFollowsFocus()).toBe(false);
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      diffFollowsFocus: false,
+    });
+  });
+
   it("a click that doesn't change the value is a no-op: no POST (round 2)", () => {
     const fetch = stubFetch({});
     mount();
@@ -142,6 +154,7 @@ describe("PrefsProvider", () => {
     current().setChangedOnly(false); // already off
     current().setDiffLayout("unified"); // already unified
     current().setSidebarHidden(false); // already shown
+    current().setDiffFollowsFocus(true); // already on
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -160,6 +173,7 @@ describe("PrefsProvider", () => {
           changedOnly: false,
           diffLayout: "unified",
           sidebarHidden: false,
+          diffFollowsFocus: true,
         },
       ],
     });
@@ -187,6 +201,7 @@ describe("PrefsProvider", () => {
       changedOnly: false,
       diffLayout: "unified",
       sidebarHidden: false,
+      diffFollowsFocus: true,
     });
     await vi.waitFor(() => {
       expect(current().status()).toBeUndefined();
@@ -221,6 +236,7 @@ describe("PrefsProvider", () => {
       changedOnly: false,
       diffLayout: "unified",
       sidebarHidden: false,
+      diffFollowsFocus: true,
     });
     // exportedOnly's own latest save succeeded, but theme's latest
     // save is still failed: the status must stay (per-key failed
@@ -249,6 +265,7 @@ describe("PrefsProvider", () => {
       changedOnly: true,
       diffLayout: "split",
       sidebarHidden: true,
+      diffFollowsFocus: false,
     });
     await vi.waitFor(() => {
       expect(current().theme()).toBe("dark");
@@ -259,6 +276,7 @@ describe("PrefsProvider", () => {
     expect(current().changedOnly()).toBe(true);
     expect(current().diffLayout()).toBe("split");
     expect(current().sidebarHidden()).toBe(true);
+    expect(current().diffFollowsFocus()).toBe(false);
   });
 
   it("failure keeps the chosen value and shows a polite status", async () => {

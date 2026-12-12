@@ -5,6 +5,22 @@
   color: var(--color-muted);
 }
 
+/* Diff follows focus (D-404): the docs toolbar's look. Its tip is
+   long: wrap it, but keep the keys on their own line. */
+.changes-toolbar > label[data-tip]::after {
+  width: max-content;
+  max-width: min(40ch, calc(100vw - 2rem));
+  white-space: pre-line;
+}
+
+/* The tip is on the label, focus on the box inside: show it then too. */
+@media (hover: hover) {
+  .changes-toolbar
+    > label[data-tip]:has(:focus-visible):not([data-tip-off])::after {
+    display: block;
+  }
+}
+
 .change-group > summary,
 .changes-others > summary,
 .changes-affected > summary {

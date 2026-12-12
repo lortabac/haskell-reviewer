@@ -374,7 +374,9 @@ test("an old ?only=movements URL shows everything, and drops it", async ({
   await expect(main(page).locator(".changes-summary")).toHaveText(
     "30 entries in 20 modules.",
   );
-  await expect(main(page).getByRole("checkbox")).toHaveCount(0);
+  await expect(
+    main(page).getByRole("checkbox", { name: "Movements only" }),
+  ).toHaveCount(0);
 });
 
 // Boxes of the open group's summary, a module's h3 and an entry.

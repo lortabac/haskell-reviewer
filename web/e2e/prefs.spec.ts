@@ -98,6 +98,36 @@ test("config default: Light wins over it, and survives a restart", async ({
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
+test("diff follows focus: config off; a click wins and survives a restart", async ({
+  page,
+  startServer,
+  semanticProject,
+  xdg,
+}) => {
+  await writeConfig(xdg.configHome, "[ui]\ndiff-follows-focus = false\n");
+  const opts = { root: semanticProject.root, diff: "HEAD~1..HEAD" };
+  const box = page.getByRole("checkbox", { name: "Diff follows focus" });
+  const a = await startServer(opts);
+  await a.waitForLog(/indexing: done/, 20_000);
+  await page.goto(a.base + "changes");
+  await expect(box).not.toBeChecked();
+  const saved = prefsPostSaved(page);
+  await box.check();
+  await saved;
+  await expect(box).toBeChecked();
+  await settle(page);
+  await a.stop();
+
+  const b = await startServer(opts);
+  await b.waitForLog(/indexing: done/, 20_000);
+  await page.goto(b.base + "changes");
+  await expect(box).toBeChecked();
+  const prefs: unknown = await page.evaluate(() =>
+    fetch("api/prefs").then((r) => r.json()),
+  );
+  expect(prefs).toMatchObject({ diffFollowsFocus: true });
+});
+
 test("System follows the OS live, no override", async ({
   page,
   startServer,

@@ -131,6 +131,9 @@ test("a use goes to its /changes entry; Source opens at the line", async ({
     'section.change-entry[data-ref="Rename"][data-id="val:newName"]',
   );
   await expect(entry).toBeFocused();
+  // Its diff opens a moment later (D-404): wait, so the link below
+  // doesn't move under the click.
+  await expect(entry.locator(".decl-diff > *").first()).toBeVisible();
   // Source: head's file, at the first use.
   await user(page, "useSig")
     .getByRole("link", { name: "Source: useSig" })

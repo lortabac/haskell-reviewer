@@ -50,6 +50,25 @@ export function stepSection(
   dir: 1 | -1,
   sel = "section.decl",
 ): boolean {
+  const to = findStep(root, dir, sel);
+  if (to === undefined) return false;
+  goToSection(to);
+  return true;
+}
+
+// Scroll a declaration to the top (its scroll margin) and focus it.
+export function goToSection(to: HTMLElement): void {
+  to.scrollIntoView({ block: "start" });
+  to.focus({ preventScroll: true });
+}
+
+// Where j / k would go, without going there: the Changes view changes
+// the page first (D-404).
+export function findStep(
+  root: Element,
+  dir: 1 | -1,
+  sel = "section.decl",
+): HTMLElement | undefined {
   const all = sections(root, sel);
   const from = focusedIn(root, sel);
   let to: HTMLElement | undefined;
@@ -64,10 +83,7 @@ export function stepSection(
       if (topOf(el) < marginOf(el) - 2) to = el;
     }
   }
-  if (to === undefined) return false;
-  to.scrollIntoView({ block: "start" });
-  to.focus({ preventScroll: true });
-  return true;
+  return to;
 }
 
 export const topOf = (el: Element) => el.getBoundingClientRect().top;

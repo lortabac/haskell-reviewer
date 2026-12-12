@@ -1,10 +1,10 @@
 // The UI preferences (theme, exported only, sidebar view, single-key
-// shortcuts, changed only, diff layout, sidebar hidden): kept in a
-// signal each, changed optimistically, saved with api/prefs (D-197,
-// D-203). The first GET
-// happens in main.tsx, before render (so the theme is right from the
-// first paint); this provider only takes that value and keeps it in
-// sync with the server from then on.
+// shortcuts, changed only, diff layout, sidebar hidden, diff follows
+// focus): kept in a signal each, changed optimistically, saved with
+// api/prefs (D-197, D-203). The first GET happens in main.tsx, before
+// render (so the theme is right from the first paint); this provider
+// only takes that value and keeps it in sync with the server from then
+// on.
 import {
   type Accessor,
   createContext,
@@ -41,6 +41,8 @@ export interface PrefsApi {
   setDiffLayout: (v: DiffLayout) => void;
   sidebarHidden: Accessor<boolean>;
   setSidebarHidden: (v: boolean) => void;
+  diffFollowsFocus: Accessor<boolean>;
+  setDiffFollowsFocus: (v: boolean) => void;
   // A save failed: a polite status for the header's live region. Clears
   // once every key's latest save has succeeded.
   status: Accessor<string | undefined>;
@@ -55,6 +57,7 @@ const keys: readonly Key[] = [
   "changedOnly",
   "diffLayout",
   "sidebarHidden",
+  "diffFollowsFocus",
 ];
 
 const PrefsContext = createContext<PrefsApi>();
@@ -84,6 +87,9 @@ export function PrefsProvider(
   );
   const [sidebarHidden, setSidebarHiddenSignal] = createSignal(
     props.initial.sidebarHidden,
+  );
+  const [diffFollowsFocus, setDiffFollowsFocusSignal] = createSignal(
+    props.initial.diffFollowsFocus,
   );
   const [status, setStatusSignal] = createSignal<string>();
 
@@ -123,6 +129,7 @@ export function PrefsProvider(
     changedOnly: false,
     diffLayout: false,
     sidebarHidden: false,
+    diffFollowsFocus: false,
   };
   // A plain promise, read once (not a reactive value): no effect
   // needed, but onMount gives eslint-plugin-solid the "one-time" scope
@@ -136,6 +143,8 @@ export function PrefsProvider(
       if (!touched.changedOnly) setChangedOnlySignal(p.changedOnly);
       if (!touched.diffLayout) setDiffLayoutSignal(p.diffLayout);
       if (!touched.sidebarHidden) setSidebarHiddenSignal(p.sidebarHidden);
+      if (!touched.diffFollowsFocus)
+        setDiffFollowsFocusSignal(p.diffFollowsFocus);
     });
   });
 
@@ -154,6 +163,7 @@ export function PrefsProvider(
     changedOnly: 0,
     diffLayout: 0,
     sidebarHidden: 0,
+    diffFollowsFocus: 0,
   };
   const failed: Record<Key, boolean> = {
     theme: false,
@@ -163,6 +173,7 @@ export function PrefsProvider(
     changedOnly: false,
     diffLayout: false,
     sidebarHidden: false,
+    diffFollowsFocus: false,
   };
   const updateStatus = (): void => {
     setStatus(
@@ -246,6 +257,13 @@ export function PrefsProvider(
       touched.sidebarHidden = true;
       setSidebarHiddenSignal(v);
       save("sidebarHidden", { sidebarHidden: v });
+    },
+    diffFollowsFocus,
+    setDiffFollowsFocus: (v) => {
+      if (v === diffFollowsFocus()) return;
+      touched.diffFollowsFocus = true;
+      setDiffFollowsFocusSignal(v);
+      save("diffFollowsFocus", { diffFollowsFocus: v });
     },
     status,
   };

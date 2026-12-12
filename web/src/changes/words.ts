@@ -23,6 +23,10 @@ export const changesTexts = {
   shownSplit: "Shown as removed + added.",
   pairedAgain: "Paired again.",
   noEntry: "No entry here.",
+  // Diff follows focus (D-404). No key in the label (D-365).
+  follows: "Diff follows focus",
+  followsTip: "Moving to an entry opens its diff and closes the last one.",
+  followsKeys: "Keys: j, k, n, p",
   // 3 from another view (Q6).
   noChangeHere: "No changed declaration here.",
   docs: "Docs",

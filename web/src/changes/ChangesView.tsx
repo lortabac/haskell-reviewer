@@ -12,6 +12,7 @@ import {
   type Accessor,
   createEffect,
   createMemo,
+  createSelector,
   createSignal,
   createUniqueId,
   For,
@@ -37,7 +38,7 @@ import { notDiffMode } from "../diff/words";
 import { Signature } from "../docs/Code";
 import { type Links, LinksContext } from "../docs/links";
 import { withBase } from "../files/paths";
-import { stepSection } from "../keys/docsKeys";
+import { findStep, goToSection } from "../keys/docsKeys";
 import { plainClick } from "../keys/plainClick";
 import { useKeyHint } from "../keys/useKeyHint";
 import { createSource } from "../source/createSource";
@@ -55,10 +56,12 @@ import { moduleOrder } from "../modules/order";
 import { useModules } from "../modules/store";
 import { NotFound } from "../NotFound";
 import { PageTitle } from "../PageTitle";
+import { usePrefs } from "../prefs/store";
 import { useSession } from "../session";
 import { Reason } from "../ui/Reason";
 import { keepClosedInView, trackHeight } from "../ui/stickyHeight";
-import { DeclDiff, type SourceOf } from "./DeclDiff";
+import { createDeclCache } from "./declCache";
+import { DeclDiff, type FetchDecl, type SourceOf } from "./DeclDiff";
 import {
   canSplit,
   entryFlags,
@@ -120,24 +123,36 @@ const noLinks: Links = {
 };
 
 // Open its group, then focus it: next frame, as WebKit doesn't focus
-// inside a just-opened details. Gives a cancel for that frame.
-function focusEntry(el: HTMLElement): () => void {
+// inside a just-opened details. Gives a cancel for that frame. before:
+// runs in that frame, before the scroll (the diff follows, D-404).
+function focusEntry(
+  el: HTMLElement,
+  before?: (el: HTMLElement) => void,
+): () => void {
   for (let d = el.closest("details"); d !== null;) {
     d.open = true;
     d = d.parentElement?.closest("details") ?? null;
   }
   const f = requestAnimationFrame(() => {
-    el.scrollIntoView({ block: "start" });
-    el.focus({ preventScroll: true });
+    before?.(el);
+    goToSection(el);
   });
   return () => cancelAnimationFrame(f);
 }
+
+// How long the followed diff waits before it opens: a held j opens
+// only the entry it stops on (D-404).
+const followDelay = 120;
 
 // What the entries below the page need from it.
 interface PageApi {
   ui: Accessor<ChangesUi>;
   setOpen: (c: EntryChange, open: boolean) => void;
+  // The entry's diff shows: the reader opened it, or it is followed.
+  diffShown: (key: string) => boolean;
   toggleDiff: (key: string) => void;
+  // Focus an entry, the diff following it (D-404).
+  landOn: (el: HTMLElement) => void;
   split: (e: ShownEntry) => void;
   pairAgain: (e: ShownEntry) => void;
   // The URL of an entry's own hash, filter kept.
@@ -146,6 +161,7 @@ interface PageApi {
   goHash: (hash: string) => void;
   generation: Accessor<number>;
   sourceOf: SourceOf;
+  fetchDecl: FetchDecl;
 }
 
 export function ChangesView(): JSX.Element {
@@ -162,6 +178,7 @@ export function ChangesView(): JSX.Element {
 
 function ChangesPage(): JSX.Element {
   const keys = useKeys();
+  const prefs = usePrefs();
   const changes = useChanges();
   const modules = useModules();
   const location = useLocation();
@@ -265,6 +282,61 @@ function ChangesPage(): JSX.Element {
     return s;
   };
 
+  // Diff follows focus (D-404). The followed entry's diff: not the
+  // reader's own (that's ui.expanded), not saved. shown is false for a
+  // short time first, so a held j opens only where it stops.
+  const [follow, setFollow] = createSignal<
+    { key: string; shown: boolean } | undefined
+  >();
+  // One entry's memo runs on a change, not every entry's.
+  const isFollowed = createSelector(() => {
+    const f = follow();
+    return f?.shown === true ? f.key : undefined;
+  });
+  let followTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopTimer = () => {
+    if (followTimer !== undefined) clearTimeout(followTimer);
+    followTimer = undefined;
+  };
+  onCleanup(stopTimer);
+  // Moving to an entry: its diff will show, the last followed one goes
+  // now. Before the scroll, so nothing above the entry moves.
+  const followTo = (el: HTMLElement) => {
+    if (!untrack(prefs.diffFollowsFocus)) return;
+    const key = el.dataset.key;
+    const f = untrack(follow);
+    if (key !== undefined && f?.key === key && f.shown) return;
+    stopTimer();
+    if (key === undefined || untrack(ui).expanded.includes(key)) {
+      setFollow(undefined);
+      return;
+    }
+    setFollow({ key, shown: false });
+    followTimer = setTimeout(() => {
+      followTimer = undefined;
+      setFollow((f) => (f?.key === key ? { key, shown: true } : f));
+    }, followDelay);
+  };
+  // Turned off: the followed diff closes. Turned on: nothing until the
+  // next move.
+  createEffect(
+    on(
+      prefs.diffFollowsFocus,
+      (v) => {
+        if (v) return;
+        stopTimer();
+        setFollow(undefined);
+      },
+      { defer: true },
+    ),
+  );
+  // A landing: the diff follows in focusEntry's frame, so a cancelled
+  // landing follows nothing, and the last diff closes just before the
+  // scroll.
+  const landAndFocus = (el: HTMLElement): (() => void) =>
+    focusEntry(el, followTo);
+  const declCache = createDeclCache();
+
   // After a split or Pair again: focus this entry once it is drawn.
   const [pending, setPending] = createSignal<
     { key: string; say: string } | undefined
@@ -293,11 +365,22 @@ function ChangesPage(): JSX.Element {
       if (untrack(ui).open[c] === open) return;
       update((u) => ({ ...u, open: { ...u.open, [c]: open } }));
     },
-    toggleDiff: (key) =>
+    diffShown: (key) => ui().expanded.includes(key) || isFollowed(key),
+    // + or s. On a followed diff: hide it. Pressed again: the reader's
+    // own, it stays (D-404).
+    toggleDiff: (key) => {
+      const f = untrack(follow);
+      if (f?.key === key) {
+        stopTimer();
+        setFollow(undefined);
+        if (f.shown && !untrack(ui).expanded.includes(key)) return;
+      }
       update((u) => ({
         ...u,
         expanded: toggle(u.expanded, key, !u.expanded.includes(key)),
-      })),
+      }));
+    },
+    landOn: (el) => void landAndFocus(el),
     split: (e) => {
       const key = entryKey(e);
       update((u) => ({ ...u, split: toggle(u.split, key, true) }));
@@ -321,11 +404,17 @@ function ChangesPage(): JSX.Element {
     // Entries only show with an answer.
     generation: () => generation() ?? 0,
     sourceOf,
+    fetchDecl: declCache,
   };
   // Keys and header (D-379, D-388).
-  const step = (dir: 1 | -1) => () =>
-    (root !== undefined && stepSection(root, dir, entrySel)) ||
-    changesTexts.noMore;
+  // j k n p: the diff follows first, then the scroll (D-404).
+  const step = (dir: 1 | -1) => () => {
+    const to = root === undefined ? undefined : findStep(root, dir, entrySel);
+    if (to === undefined) return changesTexts.noMore;
+    followTo(to);
+    goToSection(to);
+    return true;
+  };
   const focusedEntry = (): HTMLElement | undefined => {
     const a = document.activeElement;
     if (root === undefined || a === null || !root.contains(a)) return undefined;
@@ -500,7 +589,7 @@ function ChangesPage(): JSX.Element {
         : shown.find(
             (e) => e.dataset.ref === want.ref && e.dataset.id === want.id,
           );
-    if (el !== undefined) return focusEntry(el);
+    if (el !== undefined) return landAndFocus(el);
     keys?.say(changesTexts.notFound);
     return () => {};
   };
@@ -538,7 +627,7 @@ function ChangesPage(): JSX.Element {
         if (back !== undefined) {
           const el = shown.find((e) => e.dataset.key === back);
           if (el !== undefined) {
-            cancel = focusEntry(el);
+            cancel = landAndFocus(el);
             return;
           }
           if (hash === "") return;
@@ -569,6 +658,9 @@ function ChangesPage(): JSX.Element {
                     ? changesTexts.empty
                     : summaryText(g().entries, g().modules)}
                 </p>
+                <Show when={g().total > 0}>
+                  <FollowBox />
+                </Show>
                 <For each={g().notices}>
                   {(n) => <Notice notice={n} moduleName={moduleName} />}
                 </For>
@@ -621,6 +713,32 @@ function ChangesPage(): JSX.Element {
 }
 
 type NameOf = (ref: string, side: MainSide) => string;
+
+// "Diff follows focus" (D-404): a saved preference. The docs toolbar's
+// look.
+function FollowBox(): JSX.Element {
+  const prefs = usePrefs();
+  const id = createUniqueId();
+  // Four actions: keyHint takes one, so the key line is built here.
+  const tip = () =>
+    prefs.singleKeyShortcuts()
+      ? `${changesTexts.followsTip}\n${changesTexts.followsKeys}`
+      : changesTexts.followsTip;
+  return (
+    <div class="docs-toolbar changes-toolbar">
+      <label class="docs-toolbar-checkbox" data-tip={tip()}>
+        <input
+          type="checkbox"
+          checked={prefs.diffFollowsFocus()}
+          aria-describedby={id}
+          onChange={(ev) => prefs.setDiffFollowsFocus(ev.currentTarget.checked)}
+        />{" "}
+        {changesTexts.follows}
+      </label>
+      <Reason id={id} why={changesTexts.followsTip} />
+    </div>
+  );
+}
 
 function Notice(props: {
   notice: ChangesNotice;
@@ -763,7 +881,7 @@ function Entry(props: {
       at.ref === r.modules[0] &&
       at.id === r.id;
     if (r !== undefined && !here) props.page.goHash(own() ?? "");
-    else if (section !== undefined) focusEntry(section);
+    else if (section !== undefined) props.page.landOn(section);
   };
   const flags = () => entryFlags(e(), props.moduleName);
   const twoHeads = () =>
@@ -771,7 +889,7 @@ function Entry(props: {
     !hasNoMarks(e()) &&
     e().base?.code != null &&
     e().head?.code != null;
-  const expanded = () => props.page.ui().expanded.includes(key());
+  const expanded = () => props.page.diffShown(key());
   const hint = useKeyHint("source", () =>
     expanded() ? changesTexts.hideDiff : changesTexts.showDiff,
   );
@@ -919,6 +1037,7 @@ function Entry(props: {
             title={title()}
             generation={props.page.generation()}
             sourceOf={props.page.sourceOf}
+            fetchDecl={props.page.fetchDecl}
           />
         </Show>
       </div>

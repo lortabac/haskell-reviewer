@@ -348,7 +348,8 @@ cases =
             singleKeyShortcuts = False,
             changedOnly = True,
             diffLayout = LayoutSplit,
-            sidebarHidden = True
+            sidebarHidden = True,
+            diffFollowsFocus = False
           }
         (Left HomeUnset)
     answering r =
