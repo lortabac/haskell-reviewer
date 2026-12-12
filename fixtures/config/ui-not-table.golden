@@ -5,6 +5,7 @@ single-key-shortcuts: true
 changed-only: false
 diff-layout: unified
 sidebar-hidden: false
+diff-follows-focus: true
 rename-threshold: 0.8
 == warnings
 config.toml:1:1: ui must be a table, got an integer

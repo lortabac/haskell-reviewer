@@ -728,6 +728,7 @@ describe("API fixtures", () => {
       changedOnly: false,
       diffLayout: "unified",
       sidebarHidden: false,
+      diffFollowsFocus: true,
     });
     // Every key off its default.
     const other = decodePrefs(fixture("prefs"));
@@ -737,6 +738,8 @@ describe("API fixtures", () => {
     expect(other.singleKeyShortcuts).toBe(false);
     expect(other.changedOnly).toBe(true);
     expect(other.diffLayout).toBe("split");
+    expect(other.sidebarHidden).toBe(true);
+    expect(other.diffFollowsFocus).toBe(false);
     expect(diffLayouts).toContain(other.diffLayout);
     expect(themes).toContain(other.theme);
     expect(sidebarViews).toContain(other.sidebar);
@@ -1212,6 +1215,7 @@ describe("decoders reject bad shapes", () => {
       changedOnly: true,
       diffLayout: "split",
       sidebarHidden: true,
+      diffFollowsFocus: false,
     };
     expect(decodePrefs(good)).toEqual(good);
     for (const bad of [
@@ -1229,6 +1233,9 @@ describe("decoders reject bad shapes", () => {
       { ...good, diffLayout: undefined },
       { ...good, diffLayout: "wide" },
       { ...good, diffLayout: true },
+      { ...good, sidebarHidden: undefined },
+      { ...good, diffFollowsFocus: undefined },
+      { ...good, diffFollowsFocus: "on" },
     ]) {
       expect(() => decodePrefs(bad), JSON.stringify(bad)).toThrow(DecodeError);
     }

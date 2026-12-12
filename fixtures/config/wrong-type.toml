@@ -6,3 +6,4 @@ single-key-shortcuts = "no"
 changed-only = 1
 diff-layout = 1
 sidebar-hidden = "no"
+diff-follows-focus = [true]

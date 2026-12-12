@@ -83,6 +83,7 @@ dump f = do
       "changed-only: " <> bool d.changedOnly,
       "diff-layout: " <> diffLayoutName d.diffLayout,
       "sidebar-hidden: " <> bool d.sidebarHidden,
+      "diff-follows-focus: " <> bool d.diffFollowsFocus,
       "rename-threshold: " <> threshold,
       "== warnings"
     ]

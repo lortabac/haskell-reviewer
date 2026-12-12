@@ -497,7 +497,7 @@ describe("Changes entries (D-389)", () => {
     expect(window.location.hash).toBe("#Body@val%3AbodyF");
     expect(entries(main)).toHaveLength(all);
     expect(main.querySelector(".changes-summary")?.textContent).toBe(summary);
-    expect(main.querySelector("input[type=checkbox]")).toBeNull();
+    expect(main.textContent).not.toContain("Movements only");
   });
 
   it("Show as removed + added, then Pair again", async () => {
@@ -1335,5 +1335,259 @@ describe("Affected (not modified) (D-393)", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(document.activeElement).toBe(link);
     expect(link.isConnected).toBe(true);
+  });
+});
+
+describe("Diff follows focus (D-404)", () => {
+  const shownIn = (e: HTMLElement) =>
+    e.querySelector(".change-diff-toggle")?.getAttribute("aria-expanded") ===
+    "true";
+  const visible = (main: HTMLElement) =>
+    entries(main).filter((e) => e.closest("details:not([open])") === null);
+  const decls = (calls: string[]) =>
+    calls.filter((c) => c.startsWith("/tok/api/changes/decl?"));
+  const expandedNow = () => readUi(window.history.state)?.expanded ?? [];
+  const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("j opens the entry's diff after a moment and closes the last one", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const [a, b, c] = visible(main);
+    a!.focus();
+    press("j");
+    expect(document.activeElement).toBe(b);
+    // Not at once: a held j opens only where it stops.
+    expect(shownIn(b!)).toBe(false);
+    await vi.waitFor(() =>
+      expect(b!.querySelector(".decl-diff")).not.toBeNull(),
+    );
+    expect(shownIn(b!)).toBe(true);
+    press("j");
+    expect(document.activeElement).toBe(c);
+    // The last one closes before the scroll.
+    expect(shownIn(b!)).toBe(false);
+    expect(b!.querySelector(".decl-diff")).toBeNull();
+    await vi.waitFor(() => expect(shownIn(c!)).toBe(true));
+    // Not the reader's own: not saved.
+    expect(expandedNow()).toEqual([]);
+  });
+
+  it("a diff opened with s stays when j moves on", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const [a, b] = visible(main);
+    a!.focus();
+    press("s");
+    expect(shownIn(a!)).toBe(true);
+    press("j");
+    await vi.waitFor(() => expect(shownIn(b!)).toBe(true));
+    expect(shownIn(a!)).toBe(true);
+    press("k");
+    expect(shownIn(b!)).toBe(false);
+    expect(shownIn(a!)).toBe(true);
+    expect(expandedNow()).toEqual([a!.dataset.key]);
+  });
+
+  it("s on a followed diff hides it; s again keeps it open", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const [a, b, c] = visible(main);
+    a!.focus();
+    press("j");
+    await vi.waitFor(() => expect(shownIn(b!)).toBe(true));
+    press("s");
+    expect(shownIn(b!)).toBe(false);
+    expect(expandedNow()).toEqual([]);
+    await later(200);
+    expect(shownIn(b!)).toBe(false);
+    press("s");
+    expect(shownIn(b!)).toBe(true);
+    expect(expandedNow()).toEqual([b!.dataset.key]);
+    press("j");
+    await vi.waitFor(() => expect(shownIn(c!)).toBe(true));
+    expect(shownIn(b!)).toBe(true);
+  });
+
+  it("s before the diff opens makes it the reader's own", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const [a, b] = visible(main);
+    a!.focus();
+    press("j");
+    press("s");
+    expect(shownIn(b!)).toBe(true);
+    await later(200);
+    press("s");
+    // Hidden, and the timer doesn't bring it back.
+    expect(shownIn(b!)).toBe(false);
+    await later(200);
+    expect(shownIn(b!)).toBe(false);
+  });
+
+  it("the checkbox: off closes the followed diff, then j opens none", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const box = main.querySelector<HTMLInputElement>(
+      ".changes-toolbar input[type=checkbox]",
+    )!;
+    expect(box.checked).toBe(true);
+    expect(box.parentElement?.textContent?.trim()).toBe(changesTexts.follows);
+    expect(box.parentElement?.dataset.tip).toBe(
+      `${changesTexts.followsTip}\nKeys: j, k, n, p`,
+    );
+    expect(
+      document.getElementById(box.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(changesTexts.followsTip);
+    const [a, b, c] = visible(main);
+    a!.focus();
+    press("j");
+    await vi.waitFor(() => expect(shownIn(b!)).toBe(true));
+    box.click();
+    expect(box.checked).toBe(false);
+    expect(shownIn(b!)).toBe(false);
+    b!.focus();
+    press("j");
+    expect(document.activeElement).toBe(c);
+    await later(200);
+    expect(shownIn(c!)).toBe(false);
+    // On again: nothing opens until the next move.
+    box.click();
+    c!.focus();
+    await later(200);
+    expect(shownIn(c!)).toBe(false);
+  });
+
+  it("held j: one decl fetch, for the entry it stops on", async () => {
+    const { main, calls } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const all = visible(main);
+    all[0]!.focus();
+    for (let i = 0; i < 5; i++) press("j");
+    expect(document.activeElement).toBe(all[5]);
+    await vi.waitFor(() =>
+      expect(all[5]!.querySelector(".decl-diff")).not.toBeNull(),
+    );
+    await later(200);
+    expect(decls(calls)).toHaveLength(1);
+  });
+
+  it("k back to an entry: no second fetch", async () => {
+    const { main, calls } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const body = entryOf(main, "bodyF");
+    const next = visible(main)[visible(main).indexOf(body) + 1]!;
+    body.focus();
+    press("k");
+    press("j");
+    await vi.waitFor(() =>
+      expect(body.querySelectorAll("tr.dd-row")).toHaveLength(3),
+    );
+    press("j");
+    expect(document.activeElement).toBe(next);
+    await vi.waitFor(() => expect(shownIn(next)).toBe(true));
+    press("k");
+    await vi.waitFor(() =>
+      expect(body.querySelectorAll("tr.dd-row")).toHaveLength(3),
+    );
+    const bodyUrl = (c: string) => c.includes("decl=val%3AbodyF");
+    expect(decls(calls).filter(bodyUrl)).toHaveLength(1);
+  });
+
+  it("a hash landing opens the entry's diff", async () => {
+    const { main } = openWith("/tok/changes#Body@val%3AbodyF", readyWith());
+    await loaded(main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
+    await vi.waitFor(() => expect(shownIn(entryOf(main, "bodyF"))).toBe(true));
+    expect(expandedNow()).toEqual([]);
+  });
+
+  it("+ on a followed diff hides it; + again keeps it open", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const [a, b] = visible(main);
+    a!.focus();
+    press("j");
+    await vi.waitFor(() => expect(shownIn(b!)).toBe(true));
+    const plus = b!.querySelector<HTMLElement>(".change-diff-toggle")!;
+    plus.click();
+    expect(shownIn(b!)).toBe(false);
+    expect(expandedNow()).toEqual([]);
+    plus.click();
+    expect(shownIn(b!)).toBe(true);
+    expect(expandedNow()).toEqual([b!.dataset.key]);
+  });
+
+  it("turned off while the diff waits: it never opens", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const [a, b] = visible(main);
+    a!.focus();
+    press("j");
+    main
+      .querySelector<HTMLInputElement>(".changes-toolbar input[type=checkbox]")!
+      .click();
+    await later(200);
+    expect(shownIn(b!)).toBe(false);
+  });
+
+  it("a click on the title the URL already names opens its diff", async () => {
+    const { main } = openWith("/tok/changes#Fmt@val%3AfmtF", readyWith());
+    await loaded(main);
+    await vi.waitFor(() => expect(shownIn(entryOf(main, "fmtF"))).toBe(true));
+    // Hidden by s: no longer followed.
+    press("s");
+    const fmt = entryOf(main, "fmtF");
+    expect(shownIn(fmt)).toBe(false);
+    main.querySelector<HTMLElement>("h1")!.focus();
+    fmt.querySelector<HTMLAnchorElement>(".change-title a")!.click();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("fmtF"));
+    await vi.waitFor(() => expect(shownIn(fmt)).toBe(true));
+    expect(window.location.hash).toBe("#Fmt@val%3AfmtF");
+  });
+
+  it("a landing dropped before its frame opens no diff", async () => {
+    // Frames run by hand, so the landing can be dropped between them.
+    let frames = new Map<number, FrameRequestCallback>();
+    let next = 1;
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => {
+      frames.set(next, f);
+      return next++;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (n: number) => frames.delete(n));
+    const runFrames = () => {
+      const now = frames;
+      frames = new Map();
+      for (const f of now.values()) f(0);
+    };
+    const { main } = openWith("/tok/changes#Body@val%3AbodyF", readyWith());
+    await loaded(main);
+    await later(50);
+    // The hash effect's frame: it starts the landing (one more frame).
+    runFrames();
+    expect(focusedTitle()).toBeUndefined();
+    // A new hash before the landing's frame: dropped.
+    window.history.pushState(null, "", "/tok/changes#Nope@val:x");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await later(20);
+    for (let i = 0; i < 5; i++) runFrames();
+    await later(200);
+    expect(focusedTitle()).toBeUndefined();
+    expect(shownIn(entryOf(main, "bodyF"))).toBe(false);
+  });
+
+  it("Back opens the diff of the entry it focuses again", async () => {
+    const { main } = openWith("/tok/changes", readyWith());
+    await loaded(main);
+    const body = entryOf(main, "bodyF");
+    body.focus();
+    body.querySelector<HTMLAnchorElement>("a.change-source")!.click();
+    await vi.waitFor(() =>
+      expect(window.location.pathname).toBe("/tok/src/head/sem/src/Body.hs"),
+    );
+    window.history.back();
+    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
+    await vi.waitFor(() => expect(shownIn(entryOf(main, "bodyF"))).toBe(true));
+    expect(expandedNow()).toEqual([]);
   });
 });

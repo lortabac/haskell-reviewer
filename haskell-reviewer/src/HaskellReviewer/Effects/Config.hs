@@ -95,11 +95,11 @@ warmUpConfig =
     (\t -> let p = parseConfig t in void (evaluate (sum (map size p.warnings))))
     [ "[ui]\ntheme = \"dark\"\nexported-only = true\nsidebar = \"files\"\n\
       \single-key-shortcuts = false\nchanged-only = true\ndiff-layout = \"split\"\n\
-      \sidebar-hidden = true\n\
+      \sidebar-hidden = true\ndiff-follows-focus = false\n\
       \x = 1\n[ui.y]\n[llm]\nz = 2\n",
       "[ui]\ntheme = 1\nsidebar = \"nope\"\nexported-only = \"x\"\n\
       \single-key-shortcuts = 1\nchanged-only = \"x\"\ndiff-layout = \"wide\"\n\
-      \sidebar-hidden = 1\n",
+      \sidebar-hidden = 1\ndiff-follows-focus = \"x\"\n",
       "[diff]\nrename-threshold = 0.7\nx = 1\n[diff.y]\n",
       "[diff]\nrename-threshold = 1\n",
       "[diff]\nrename-threshold = 2\n",

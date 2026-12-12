@@ -931,8 +931,19 @@ Layout:
   lines on a side (or 400 rows), too slow or with no lines: a link to
   the file diff instead ("Too long to show here (n lines).", "Too
   long to show here (n lines in the diff).", "Diff too slow.").
-  States: "Loading diff…", "Couldn't load the diff.", "Entry not
-  found. Reload to see the latest changes.".
+  States: "Loading diff…" (only after 150 ms), "Couldn't load the
+  diff.", "Entry not found. Reload to see the latest changes.".
+- A checkbox "Diff follows focus" under the summary (a preference,
+  `diffFollowsFocus`, on by default; D-404): `j`/`k`/`n`/`p` and
+  landings (a hash: an entry title, a docs badge, an Affected "uses"
+  link; `3`; Back) open the diff of the entry they reach, a moment
+  later (120 ms: a held key opens only where it stops), and close the
+  one opened that way before. Tab and mouse focus don't. A diff
+  opened with + or `s` stays. + or `s` on a followed diff hides it,
+  until the reader moves to that entry again; pressed again, the diff
+  is the reader's own and stays. Turning it off closes the followed
+  diff; turning it on opens nothing until the next move. Each diff is
+  fetched once per page and answer.
 - "Show as removed + added" (only for inferred pairs): the entry
   becomes a removed half (base) and an added half (head), in the
   Removed and Added groups, each with a pill "was paired with <name>"
@@ -944,7 +955,8 @@ Layout:
   followed (saved before leaving the page) are kept in the history
   entry (a reload keeps them too, D-394): Back to the page gets them
   back and focuses that entry, or that user once Affected's answer
-  shows it (D-403). An old `?only=movements` URL shows everything and
+  shows it (D-403). The followed diff is not saved: Back focuses the
+  entry again, and its diff follows. An old `?only=movements` URL shows everything and
   drops the parameter (D-402). A hash focuses its entry
   once (a
   new answer after a reload doesn't), and only when focus is nowhere
@@ -1166,13 +1178,13 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | Key | Action |
 |-----|--------|
 | `/` | Focus global search (`"text"` in quotes searches file contents) |
-| `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff) |
-| `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`). Docs (diff mode, D-391): the next / previous badged declaration or method; a closed instance list with changed ones opens and its first (`p`: last) changed instance gets focus; the "Removed in this change" summary is the last stop. "No more changes." at the ends ("No more changes (2 hidden by Exported only)." when the toggle hides some), "No changed declarations in this module." with none, the loading words while the changes load. Tab reaches the badges too |
+| `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff). On `/changes`, with "Diff follows focus" on, the entry reached shows its diff (D-404) |
+| `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`, its diff following too). Docs (diff mode, D-391): the next / previous badged declaration or method; a closed instance list with changed ones opens and its first (`p`: last) changed instance gets focus; the "Removed in this change" summary is the last stop. "No more changes." at the ends ("No more changes (2 hidden by Exported only)." when the toggle hides some), "No changed declarations in this module." with none, the loading words while the changes load. Tab reaches the badges too |
 | `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
-| `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389) |
+| `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389); on a diff opened by following focus, hides it (D-404) |
 | `f` | Find in file (source and diff views) |
 | `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `1`, `2` and `4` act on the focused entry: the docs, the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. `3` lands on the entry (M4/T10, D-392): docs: the focused item's (a constructor or field: its parent's; a Removed item: its own); source and diff: the entry with the smallest span around the cursor's line on its side. No entry there: the top, and "No changed declaration here.". On `/changes`, with no entry focused, `1`, `2` and `4` say "No entry here." |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
@@ -1621,10 +1633,11 @@ as not configured (§8), with the reason.
   the same XDG path, defaulting to `~/.config`). It holds the LLM provider,
   endpoint, model, key source, the deny-list and UI defaults (`[ui]`:
   `theme`, `exported-only`, `sidebar`, `single-key-shortcuts`,
-  `changed-only`, `diff-layout`, `sidebar-hidden`; D-199, D-297, D-336,
-  D-345, D-363) and the diff defaults (`[diff]`: `rename-threshold`, a
-  number in (0, 1] (`1` may be an integer), default 0.8; a bad value is
-  a warning and keeps 0.8; D-380, D-382). A bad file is never fatal:
+  `changed-only`, `diff-layout`, `sidebar-hidden`,
+  `diff-follows-focus`; D-199, D-297, D-336, D-345, D-363, D-404) and
+  the diff defaults (`[diff]`: `rename-threshold`, a number in (0, 1]
+  (`1` may be an integer), default 0.8; a bad value is a warning and
+  keeps 0.8; D-380, D-382). A bad file is never fatal:
   each problem is a warning on stderr with line and column.
 - Highlighting rules for other languages are next to it, in
   `highlight/*.toml` (§5.6, D-330). They are read once at start, in name
@@ -1635,7 +1648,8 @@ as not configured (§8), with the reason.
   read. The tool never writes there.
 - UI choices made in the page and "remembered across sessions" (theme
   override, diff layout, "exported only", single-key shortcuts,
-  "changed only", sidebar hidden) are stored by the tool in
+  "changed only", sidebar hidden, "diff follows focus") are stored by
+  the tool in
   `$XDG_STATE_HOME/haskell-reviewer/ui.json` (D-68, D-200;
   default `~/.local/state`), written atomically. They take precedence over
   the config's UI defaults. The tool never rewrites `config.toml`. With no
@@ -2580,7 +2594,7 @@ a framework would cost more than it saves.
   stacks only. No inline styles; one helper may set custom properties from
   code (row positions, D-275).
 - **Preferences** (theme, diff layout, "exported only", shortcuts, "changed
-  only") are read from
+  only", sidebar hidden, "diff follows focus") are read from
   and written to the server (D-68). The port changes on every run, so
   `localStorage` would forget them.
 - **Bundle**: the CI checks that the bundle contains no `eval` or `new

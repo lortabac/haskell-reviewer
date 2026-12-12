@@ -83,6 +83,14 @@ tests =
           BS.readFile path >>= (@?= "{\"version\":1,\"sidebarHidden\":true}\n")
           (b, _) <- fileStore path
           b.current >>= (@?= sidebarHiddenOn (effectiveOf config)),
+      testCase "diff follows focus: saved, read back by another store" $
+        withState $ \_ path -> do
+          (a, _) <- fileStore path
+          r <- a.update =<< patch "{\"diffFollowsFocus\":false}"
+          r @?= followsOff (effectiveOf config)
+          BS.readFile path >>= (@?= "{\"version\":1,\"diffFollowsFocus\":false}\n")
+          (b, _) <- fileStore path
+          b.current >>= (@?= followsOff (effectiveOf config)),
       testCase "two stores on one file: both keys survive, each sees the other" $
         withState $ \_ path -> do
           (a, _) <- fileStore path
@@ -350,7 +358,8 @@ config =
       singleKeyShortcuts = True,
       changedOnly = False,
       diffLayout = LayoutUnified,
-      sidebarHidden = False
+      sidebarHidden = False,
+      diffFollowsFocus = True
     }
 
 effectiveOf :: UiDefaults -> Effective
@@ -362,11 +371,12 @@ effectiveOf d =
       singleKeyShortcuts = d.singleKeyShortcuts,
       changedOnly = d.changedOnly,
       diffLayout = d.diffLayout,
-      sidebarHidden = d.sidebarHidden
+      sidebarHidden = d.sidebarHidden,
+      diffFollowsFocus = d.diffFollowsFocus
     }
 
--- | Shortcuts on, changed only off, layout unified, sidebar shown: the
--- defaults.
+-- | Shortcuts on, changed only off, layout unified, sidebar shown, diff
+-- follows focus: the defaults.
 eff :: Theme -> Bool -> SidebarView -> Effective
 eff t e s =
   Effective
@@ -376,7 +386,8 @@ eff t e s =
       singleKeyShortcuts = True,
       changedOnly = False,
       diffLayout = LayoutUnified,
-      sidebarHidden = False
+      sidebarHidden = False,
+      diffFollowsFocus = True
     }
 
 shortcutsOff :: Effective -> Effective
@@ -388,7 +399,8 @@ shortcutsOff e =
       singleKeyShortcuts = False,
       changedOnly = e.changedOnly,
       diffLayout = e.diffLayout,
-      sidebarHidden = e.sidebarHidden
+      sidebarHidden = e.sidebarHidden,
+      diffFollowsFocus = e.diffFollowsFocus
     }
 
 changedOnlyOn :: Effective -> Effective
@@ -400,7 +412,8 @@ changedOnlyOn e =
       singleKeyShortcuts = e.singleKeyShortcuts,
       changedOnly = True,
       diffLayout = e.diffLayout,
-      sidebarHidden = e.sidebarHidden
+      sidebarHidden = e.sidebarHidden,
+      diffFollowsFocus = e.diffFollowsFocus
     }
 
 layoutSplit :: Effective -> Effective
@@ -412,7 +425,8 @@ layoutSplit e =
       singleKeyShortcuts = e.singleKeyShortcuts,
       changedOnly = e.changedOnly,
       diffLayout = LayoutSplit,
-      sidebarHidden = e.sidebarHidden
+      sidebarHidden = e.sidebarHidden,
+      diffFollowsFocus = e.diffFollowsFocus
     }
 
 sidebarHiddenOn :: Effective -> Effective
@@ -424,7 +438,21 @@ sidebarHiddenOn e =
       singleKeyShortcuts = e.singleKeyShortcuts,
       changedOnly = e.changedOnly,
       diffLayout = e.diffLayout,
-      sidebarHidden = True
+      sidebarHidden = True,
+      diffFollowsFocus = e.diffFollowsFocus
+    }
+
+followsOff :: Effective -> Effective
+followsOff e =
+  Effective
+    { theme = e.theme,
+      exportedOnly = e.exportedOnly,
+      sidebar = e.sidebar,
+      singleKeyShortcuts = e.singleKeyShortcuts,
+      changedOnly = e.changedOnly,
+      diffLayout = e.diffLayout,
+      sidebarHidden = e.sidebarHidden,
+      diffFollowsFocus = False
     }
 
 -- | A temp state dir and where ui.json goes in it.

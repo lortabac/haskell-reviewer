@@ -23,6 +23,8 @@ export type Prefs = {
   diffLayout: DiffLayout;
   // The sidebar is hidden (D-363).
   sidebarHidden: boolean;
+  // Changes view: moving to an entry shows its diff (D-404).
+  diffFollowsFocus: boolean;
 };
 
 // Before the first GET answers (or if it's slow or fails): same as the
@@ -35,6 +37,7 @@ export const defaultPrefs: Prefs = {
   changedOnly: false,
   diffLayout: "unified",
   sidebarHidden: false,
+  diffFollowsFocus: true,
 };
 
 export function decodePrefs(value: unknown, path = "$"): Prefs {
@@ -47,5 +50,6 @@ export function decodePrefs(value: unknown, path = "$"): Prefs {
     changedOnly: field(o, "changedOnly", path, bool),
     diffLayout: field(o, "diffLayout", path, oneOf(diffLayouts)),
     sidebarHidden: field(o, "sidebarHidden", path, bool),
+    diffFollowsFocus: field(o, "diffFollowsFocus", path, bool),
   };
 }

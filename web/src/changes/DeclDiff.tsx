@@ -16,17 +16,14 @@ import {
   Show,
   Switch,
 } from "solid-js";
-import { getCbor } from "../api/client";
-import {
-  changesDeclUrl,
-  type DeclAnswer,
-  decodeDeclAnswer,
-} from "../api/changes";
+import { changesDeclUrl, type DeclAnswer } from "../api/changes";
+import type { Result } from "../api/client";
 import type { LexedSource } from "../api/source";
 import { useDiffLink } from "../diff/link";
 import { createHoverCard } from "../source/createHoverCard";
 import { plainPieces, styledPieces } from "../source/display";
 import { type Highlight, highlightOf } from "../source/highlight";
+import { createDelay } from "../ui/focus";
 import { type DeclRow, declTable, lineCount, maxDeclLines } from "./declRows";
 import { mainRef, mainSide, type MainSide, type ShownEntry } from "./entries";
 import { markedNodes, markPieces } from "./marks";
@@ -44,6 +41,12 @@ export type SourceOf = (
   path: string,
 ) => Accessor<LexedSource | undefined>;
 
+// Get an entry's diff: the page keeps the answers (D-404).
+export type FetchDecl = (
+  url: string,
+  generation: number,
+) => Promise<Result<DeclAnswer>>;
+
 type Ready = Extract<DeclAnswer, { kind: "ready" }>;
 
 export function DeclDiff(props: {
@@ -53,6 +56,7 @@ export function DeclDiff(props: {
   // The Changes answer's: a new one fetches again.
   generation: number;
   sourceOf: SourceOf;
+  fetchDecl: FetchDecl;
 }): JSX.Element {
   const ref = () => mainRef(props.entry);
   const side = () => mainSide(props.entry);
@@ -84,8 +88,10 @@ export function DeclDiff(props: {
     };
   };
   const [answer] = createResource(query, (q) =>
-    getCbor(q.url, decodeDeclAnswer),
+    props.fetchDecl(q.url, q.generation),
   );
+  // A quick answer shows no "Loading" first (D-404).
+  const slow = createDelay(() => answer.loading, 150);
   const ready = (): Ready | undefined => {
     const a = answer.latest;
     return a?.kind === "ok" && a.value.kind === "ready" ? a.value : undefined;
@@ -104,7 +110,13 @@ export function DeclDiff(props: {
   );
   return (
     <div class="decl-diff">
-      <Switch fallback={<p class="dd-note">{changesTexts.loadingDiff}</p>}>
+      <Switch
+        fallback={
+          <Show when={slow()}>
+            <p class="dd-note">{changesTexts.loadingDiff}</p>
+          </Show>
+        }
+      >
         <Match when={long()}>{(n) => link(longText(n()))}</Match>
         <Match when={answer.latest?.kind === "not-found"}>
           <p class="dd-note">{changesTexts.diffGone}</p>

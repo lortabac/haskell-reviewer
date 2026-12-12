@@ -74,6 +74,7 @@ two tables:
   changed-only = false    # diff mode: only changed entries in the sidebar
   diff-layout = "unified" # unified or split (side by side)
   sidebar-hidden = false  # hide the sidebar
+  diff-follows-focus = true # Changes view: moving to an entry opens its diff
 
   [diff]
   rename-threshold = 0.8  # in (0, 1]; 1 may be written as an integer
@@ -131,7 +132,9 @@ data UiDefaults = UiDefaults
     -- | Diff view layout. D-345.
     diffLayout :: !DiffLayout,
     -- | The sidebar is hidden. D-363.
-    sidebarHidden :: !Bool
+    sidebarHidden :: !Bool,
+    -- | Changes view: moving to an entry shows its diff. D-404.
+    diffFollowsFocus :: !Bool
   }
   deriving (Eq, Show)
 
@@ -176,7 +179,8 @@ builtinDefaults =
       singleKeyShortcuts = True,
       changedOnly = False,
       diffLayout = LayoutUnified,
-      sidebarHidden = False
+      sidebarHidden = False,
+      diffFollowsFocus = True
     }
 
 -- | The @[diff]@ table with no config file.
@@ -314,6 +318,7 @@ uiKey acc@(found, ws) key (keyPos, value) = case key of
   "diff-layout" ->
     enum diffLayoutFromName "unified or split" (\l -> d {diffLayout = l})
   "sidebar-hidden" -> bool (\b -> d {sidebarHidden = b})
+  "diff-follows-focus" -> bool (\b -> d {diffFollowsFocus = b})
   _ -> case value of
     Table' _ _ -> warn acc keyPos ("unknown table [ui." <> key <> "]")
     _ -> warn acc keyPos ("unknown key " <> quoted ("ui." <> key))

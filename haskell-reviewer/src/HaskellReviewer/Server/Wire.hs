@@ -544,7 +544,7 @@ encodeReloaded (Generation g) =
 --
 -- > {"theme":"system","exportedOnly":false,"sidebar":"auto",
 -- >  "singleKeyShortcuts":true,"changedOnly":false,
--- >  "diffLayout":"unified","sidebarHidden":false}
+-- >  "diffLayout":"unified","sidebarHidden":false,"diffFollowsFocus":true}
 --
 -- No generation: preferences don't belong to a snapshot (D-197).
 encodePrefs :: Effective -> LBS.ByteString
@@ -557,6 +557,7 @@ encodePrefs e =
       <> ("changedOnly" .= e.changedOnly)
       <> ("diffLayout" .= diffLayoutName e.diffLayout)
       <> ("sidebarHidden" .= e.sidebarHidden)
+      <> ("diffFollowsFocus" .= e.diffFollowsFocus)
 
 -- | GET api\/search\/\<side>?q=…:
 --
