@@ -27,6 +27,7 @@ module HaskellReviewer.Core.SemanticDiff
     UnitKind (..),
     kindRank,
     FormKey (..),
+    FamFlavour (..),
     StrategyKey (..),
     Notice (..),
     SharedKey (..),
@@ -131,6 +132,7 @@ import HaskellReviewer.Core.SemanticDiff.Other
 import HaskellReviewer.Core.SemanticDiff.Units
   ( Change (..),
     DocsAlso (..),
+    FamFlavour (..),
     FormKey (..),
     NameMode (..),
     SideSource (..),
@@ -758,7 +760,7 @@ renamePass t pools =
       Set.toAscList (Set.fromList [kindRank p.ref.kind | p <- pools.base, renamable p])
     renamable p = case p.ref.kind of
       InstanceUnit _ -> False
-      FamInstUnit -> False
+      FamInstUnit _ -> False
       _ -> True
     ofKind k ps = [p | p <- ps, renamable p, kindRank p.ref.kind == k]
     perKind = [kindPass (ofKind k pools.base) (ofKind k pools.head) | k <- kinds]
@@ -992,7 +994,7 @@ followLink f h =
 isInstanceKind :: UnitKind -> Bool
 isInstanceKind = \case
   InstanceUnit _ -> True
-  FamInstUnit -> True
+  FamInstUnit _ -> True
   _ -> False
 
 -- | Step 4 of Note [Moves and renames]: whole modules moved.
@@ -1059,6 +1061,7 @@ forceDeclRef r =
 forceKind :: UnitKind -> ()
 forceKind = \case
   InstanceUnit f -> form f
+  FamInstUnit f -> f `seq` ()
   _ -> ()
   where
     form = \case

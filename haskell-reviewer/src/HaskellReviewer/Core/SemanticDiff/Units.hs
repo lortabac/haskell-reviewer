@@ -9,6 +9,7 @@ module HaskellReviewer.Core.SemanticDiff.Units
     kindRank,
     Unit (..),
     FormKey (..),
+    FamFlavour (..),
     StrategyKey (..),
     SideSource (..),
     moduleUnits,
@@ -46,6 +47,7 @@ import HaskellReviewer.Core.Decls
     Derived (..),
     Extent (..),
     FamInstDecl (..),
+    FamInstForm (..),
     InstanceDecl (..),
     InstanceForm (..),
     MethodDecl (..),
@@ -68,12 +70,13 @@ import HaskellReviewer.Core.Tokens (Token (..), TokenClass (..), Tokens, tokensI
 
 -- * Units
 
--- | What a unit is. An instance also says how it is written.
+-- | What a unit is. An instance also says how it is written. A family
+-- instance says if it is a type or a data instance.
 data UnitKind
   = TypeUnit
   | ClassUnit
   | MethodUnit
-  | FamInstUnit
+  | FamInstUnit FamFlavour
   | InstanceUnit FormKey
   | PatSynUnit
   | ValueUnit
@@ -85,7 +88,7 @@ kindRank = \case
   TypeUnit -> 0
   ClassUnit -> 1
   MethodUnit -> 2
-  FamInstUnit -> 3
+  FamInstUnit _ -> 3
   InstanceUnit _ -> 4
   PatSynUnit -> 5
   ValueUnit -> 6
@@ -100,6 +103,13 @@ data Unit = Unit
     -- | Where its @WARNING@ or @DEPRECATED@ pragma is.
     warning :: Maybe Span
   }
+  deriving (Eq, Show)
+
+-- | A type family instance, or a data family instance. A @newtype
+-- instance@ is a data family instance too.
+data FamFlavour
+  = TypeFamilyInst
+  | DataFamilyInst
   deriving (Eq, Show)
 
 -- | How an instance is written. Another form is a signature change.
@@ -139,8 +149,12 @@ moduleUnits side = concatMap units side.parsed.declarations
       ValueD v -> [plain ValueUnit v.info]
       PatSynD p -> [plain PatSynUnit p.info]
       InstanceD i -> [plain (InstanceUnit (formKey side i.form)) i.info]
-      FamInstD f -> [plain FamInstUnit f.info]
+      FamInstD f -> [plain (FamInstUnit (flavour f.form)) f.info]
       SpliceD _ -> []
+    flavour = \case
+      TypeInstance -> TypeFamilyInst
+      DataInstance _ -> DataFamilyInst
+      NewtypeInstance _ -> DataFamilyInst
     plain k info = unit k info info.extent
     unit k (info :: DeclInfo) e =
       Unit

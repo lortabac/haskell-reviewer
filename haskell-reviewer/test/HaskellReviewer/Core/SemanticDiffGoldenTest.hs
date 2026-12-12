@@ -107,6 +107,8 @@ cases =
     "assoc-instance-only",
     "type-family-instance",
     "data-instance",
+    "newtype-instance",
+    "family-kind-change",
     "duplicate-keys",
     -- Added and removed.
     "added",
