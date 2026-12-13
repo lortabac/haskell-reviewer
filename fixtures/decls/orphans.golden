@@ -50,7 +50,7 @@ inst:Show:Maybe Int instance orphan name@18:10-18:14 exported
     head @18:1-18:26
   head: instance Show ( Maybe Int )
   mentions:
-inst:Show:Local instance orphan name@19:10-19:14 exported
+inst:Show:Other.Local instance orphan name@19:10-19:14 exported
   extent:
     head @19:1-19:26
   head: instance Show Other.Local
@@ -82,8 +82,8 @@ type:X data name@28:6-28:7 exported
     head: X
     prefix
   deriving @28:12-28:33
-    class Other.Show inst:Show:X
-inst:Show:X derived on type:X name@28:22-28:32 exported
+    class Other.Show inst:Other.Show:X
+inst:Other.Show:X derived on type:X name@28:22-28:32 exported
   extent:
     head @28:22-28:32
   head: Other.Show

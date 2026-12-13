@@ -18,8 +18,18 @@ module HaskellReviewer.Core.Parser.InstanceKey
     binderParams,
     plainName,
 
+    -- * Qualifiers
+    Quals,
+    ImportAs (..),
+    qualifiers,
+    requalify,
+    requalifyHead,
+    requalifyTypes,
+
     -- * Keys
     instanceKey,
+    familyKey,
+    unqualifiedKey,
     Derivable,
     derivable,
     derivableInstance,
@@ -50,12 +60,13 @@ import Data.Char
     isDigit,
     isPunctuation,
     isSymbol,
+    isUpper,
   )
 import Data.Containers.ListUtils (nubOrd)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -72,9 +83,10 @@ import HaskellReviewer.Core.Names
     headText,
     keyHead,
     keyHeadChunks,
+    keyHeadParts,
   )
 import HaskellReviewer.Core.Parser.Helpers (moduleName, occText)
-import HaskellReviewer.Core.Project (ModuleName)
+import HaskellReviewer.Core.Project (ModuleName (..))
 
 {- Note [Instance keys]
 
@@ -87,20 +99,34 @@ from the AST, so layout and comments don't count:
 - type variables are renamed a, b, ..., z, a1, ..., in order of first
   appearance, left to right, over all the arguments. So @Maybe a@ and
   @Maybe b@ are the same key;
-- qualifiers are dropped (@M.T@ is @T@). Two classes or types with the
-  same name from different modules then clash; that's rare;
+- a qualified name keeps its module (D-407): the qualifier becomes the
+  module of the import with that alias, so @S.ToSchema@ with
+  @import Data.OpenApi as S@ is @Data.OpenApi.ToSchema@. A name written
+  bare stays bare, and so does one qualified with this module's own
+  name. A qualifier no import has (CPP, a typo), or one that several
+  imports share, stays as written ('Quals');
 - one argument is printed as is; with several, each is in argument
   position (in parens if it's an application, an operator, ...);
 - parens are ours, not the source's: @(Maybe a)@ written with extra
   parens is the same key. Nested operator applications always get
   parens, as we don't know fixities;
 - an operator applied to two arguments is printed infix, so @(:+:) a b@
-  and @a :+: b@ are the same key. Built-ins written prefix are
+  and @a :+: b@ are the same key (@a M.:+: b@ when qualified, and
+  @(M.:+:)@ prefix). Built-ins written prefix are
   printed like the usual form: @(->) a b@ is @a -> b@, @(,) a b@ is
   @(a, b)@, @[] a@ is @[a]@. Unsaturated, they are @(->)@, @(,)@, @[]@.
 
 A family instance has the same kind of key: the family and its
 arguments, @inst:F:[a]@.
+
+Keys only use the module's own imports, never other modules: so a key
+is known at parse time and doesn't change while indexing runs. The
+cost: a re-export gives the module named in the import, not the one
+that defines the name, and the two spellings @S.ToSchema@ and
+@ToSchema@ of one class are two keys. Matching pairs two such
+instances, one on each side, when their keys are equal without modules
+('unqualifiedKey', Note [Moves and renames] in
+"HaskellReviewer.Core.SemanticDiff").
 
 A class in a deriving clause gives an instance too. Its head is the
 class's own arguments, then the type applied to its parameters, minus
@@ -127,13 +153,14 @@ turn 20 KB of source into a 9 MB page (the parse time limit caps it
 near 2000 by 2000). T13 looks at it.
 
 The outline shows a label for people ('headLabel'): the keyword, the
-class or family, then every argument in argument position, variables as
-written (not renamed), literals decoded (@0x10@ is @16@, non-ASCII
-kept, control characters escaped). @instance MonadState s
-(State s)@, @type instance F [a]@. A class in a deriving clause shows
-the type's name: @instance Show T@; a data instance shows the family and
-its arguments, cut like the key: @instance Show (F (Maybe a))@. Same printer as the keys,
-so the same limits: operator chains use our grouping.
+class or family, then every argument in argument position, variables
+and qualifiers as written (not renamed), literals decoded (@0x10@ is
+@16@, non-ASCII kept, control characters escaped).
+@instance MonadState s (State s)@, @type instance F [a]@. A class in a
+deriving clause shows the type's name: @instance Show T@; a data
+instance shows the family and its arguments, cut like the key:
+@instance Show (F (Maybe a))@. Same printer as the keys, so the same
+limits: operator chains use our grouping.
 -}
 
 {- Note [Orphans]
@@ -422,18 +449,125 @@ kname prom n =
         Ghc.NotPromoted -> False
     }
 
+-- * Qualifiers
+
+-- | What each qualifier in a module stands for. See Note [Instance
+-- keys].
+newtype Quals = Quals (Map ModuleName Target)
+
+-- | Where a qualifier points.
+data Target
+  = -- | This module: the name is bare.
+    Bare
+  | -- | Another module.
+    ToModule ModuleName
+  | -- | Several modules: kept as written.
+    Shared
+  deriving (Eq)
+
+-- | One import, as far as qualifiers care.
+data ImportAs = ImportAs
+  { -- | The @as@ name, or the module's name.
+    alias :: ModuleName,
+    module_ :: ModuleName
+  }
+
+-- | The qualifiers of a module with this name and these imports.
+qualifiers :: ModuleName -> [ImportAs] -> Quals
+qualifiers self imports =
+  Quals
+    (Map.fromListWith both ((self, Bare) : [(i.alias, ToModule i.module_) | i <- imports]))
+  where
+    both a b = if a == b then a else Shared
+
+-- | A name with its qualifier mapped.
+requalify :: Quals -> KName -> KName
+requalify (Quals qs) n = case n.qualifier of
+  Nothing -> n
+  Just q -> case Map.lookup q qs of
+    Just Bare -> n {qualifier = Nothing}
+    Just (ToModule m) -> n {qualifier = Just m}
+    Just Shared -> n
+    -- Unknown: as written.
+    Nothing -> n
+
+-- | 'requalify' every name. The same list when none is qualified.
+requalifyTypes :: Quals -> [KeyType] -> [KeyType]
+requalifyTypes qs ts
+  | all (isNothing . (.qualifier)) (headNames ts) = ts
+  | otherwise = map (mapNames (requalify qs)) ts
+
+-- | 'requalify' the class and the arguments.
+requalifyHead :: Quals -> Head -> Head
+requalifyHead qs h =
+  h {className = requalify qs h.className, args = requalifyTypes qs h.args}
+
+-- | Change every name in a type.
+mapNames :: (KName -> KName) -> KeyType -> KeyType
+mapNames f = go
+  where
+    go = \case
+      KCon n -> KCon (f n)
+      KApp g as -> KApp (go g) (map go as)
+      KFun a x y -> KFun (arrow a) (go x) (go y)
+      KList x -> KList (go x)
+      KTuple s xs -> KTuple s (map go xs)
+      KSum xs -> KSum (map go xs)
+      KPromotedList xs -> KPromotedList (map go xs)
+      KKindSig x k -> KKindSig (go x) (go k)
+      KForall bs v x -> KForall (map go bs) v (go x)
+      KQual cs x -> KQual (map go cs) (go x)
+      KIParam n x -> KIParam n (go x)
+      t@(KVar _) -> t
+      t@(KLit _ _) -> t
+      KWild -> KWild
+      KStar -> KStar
+      KSplice -> KSplice
+    arrow = \case
+      MultArrow m -> MultArrow (go m)
+      a -> a
+
 -- * Keys
 
--- | The key of an instance with this head. See Note [Instance keys].
+-- | The key of an instance with this head, already 'requalifyHead'ed.
+-- See Note [Instance keys].
 instanceKey :: Head -> InstanceKey
-instanceKey h = InstanceKey {name = h.className.occ, head = keyHead (renderArgs h.args)}
+instanceKey h =
+  InstanceKey
+    { name = h.className.occ,
+      module_ = h.className.qualifier,
+      head = keyHead (renderArgs h.args)
+    }
+
+-- | A family instance's key: the family and its arguments, already
+-- requalified.
+familyKey :: KName -> [KeyType] -> InstanceKey
+familyKey fam args =
+  InstanceKey {name = fam.occ, module_ = fam.qualifier, head = keyHead (renderArgs args)}
+
+-- | The key without modules. Matching pairs leftovers by it (Note
+-- [Instance keys]).
+unqualifiedKey :: InstanceKey -> InstanceKey
+unqualifiedKey k = k {module_ = Nothing, head = h}
+  where
+    h
+      | any (Text.any (== '.')) (keyHeadParts k.head) =
+          let (out, _) = scanHead (const Nothing) DropQualifiers (headText k.head)
+           in keyHead (Text.concat out)
+      | otherwise = k.head
 
 -- | A type (or data instance) with its parameters, ready for the keys
 -- of its deriving clauses. Build it once per type: the heads of classes
 -- without arguments are shared (Note [Instance keys]).
 data Derivable = Derivable
-  { name :: Text,
+  { -- | The type or family, requalified, for keys.
+    name :: KName,
+    -- | Its parameters, requalified, for keys.
     params :: [KeyType],
+    -- | The type or family as written, for labels.
+    labelName :: KName,
+    -- | The parameters as written, for labels.
+    labelParams :: [KeyType],
     count :: Int,
     -- | The head for a class without arguments, by how many parameters
     -- it drops (0 to 2). Lazy: each is printed when first used.
@@ -446,36 +580,41 @@ data Derivable = Derivable
     showsParams :: Bool
   }
 
--- | See 'Derivable'.
-derivable :: Text -> [KeyType] -> Derivable
-derivable n ps =
+-- | See 'Derivable'. The name and the parameters as written.
+derivable :: Quals -> KName -> [KeyType] -> Derivable
+derivable qs n0 ps0 =
   Derivable
     { name = n,
       params = ps,
+      labelName = n0,
+      labelParams = ps0,
       count = c,
       plainHeads = [renderArgs [t] | t <- kept],
       argHeads = [piece (renaming [t]) AppArg t | t <- kept],
       showsParams = False
     }
   where
+    n = requalify qs n0
+    ps = requalifyTypes qs ps0
     c = length ps
     kept = [applied n (take (c - d) ps) | d <- [0 .. 2]]
 
 -- | Like 'derivable', for a data instance: the arguments are the
 -- parameters, and labels show them.
-derivableInstance :: Text -> [KeyType] -> Derivable
-derivableInstance n args = (derivable n args) {showsParams = True}
+derivableInstance :: Quals -> KName -> [KeyType] -> Derivable
+derivableInstance qs n args = (derivable qs n args) {showsParams = True}
 
 -- | The type applied to these parameters.
-applied :: Text -> [KeyType] -> KeyType
+applied :: KName -> [KeyType] -> KeyType
 applied n ps = if null ps then con else KApp con ps
   where
-    con = KCon KName {qualifier = Nothing, occ = n, promoted = False}
+    con = KCon n {promoted = False}
 
--- | The key of a class in a deriving clause (its head, as written). See
--- Note [Instance keys].
+-- | The key of a class in a deriving clause (its head, already
+-- 'requalifyHead'ed). See Note [Instance keys].
 derivedKey :: Derivable -> Head -> InstanceKey
-derivedKey ty cls = InstanceKey {name = cls.className.occ, head = h}
+derivedKey ty cls =
+  InstanceKey {name = cls.className.occ, module_ = cls.className.qualifier, head = h}
   where
     d = min (derivedArity cls.className.occ) ty.count
     kept = take (ty.count - d) ty.params
@@ -488,15 +627,19 @@ derivedKey ty cls = InstanceKey {name = cls.className.occ, head = h}
       (_, _, shared : _) | null (varsOf cls.args) -> keyHeadChunks [closed, " ", shared]
       _ -> keyHead own
 
--- | The label of a class in a deriving clause: @instance Show T@. The
--- type's name only (so n classes on n parameters stay linear), but a
--- data instance shows the family and its arguments.
+-- | The label of a class in a deriving clause (its head as written):
+-- @instance Show T@. The type's name only (so n classes on n
+-- parameters stay linear), but a data instance shows the family and
+-- its arguments.
 derivedLabel :: Derivable -> Head -> Text
 derivedLabel ty cls = headLabel "instance" cls.className (cls.args <> [shown])
   where
     -- Same cut as the key.
     d = min (derivedArity cls.className.occ) ty.count
-    shown = applied ty.name (if ty.showsParams then take (ty.count - d) ty.params else [])
+    shown =
+      applied
+        ty.labelName
+        (if ty.showsParams then take (ty.count - d) ty.labelParams else [])
 
 -- | How many of the type's last parameters a derivable class takes.
 -- Only well-known classes; others take none. See Note [Instance keys].
@@ -568,15 +711,15 @@ renderArgs ts = Text.intercalate " " $ case ts of
     names = renaming ts
 
 -- | A head for people: the keyword, the class (or family) and every
--- argument in argument position, variables as written. See Note
--- [Instance keys].
+-- argument in argument position, variables and qualifiers as written.
+-- See Note [Instance keys].
 headLabel :: Text -> KName -> [KeyType] -> Text
 headLabel keyword n as = Text.unwords (keyword : name : map label as)
   where
     -- A splice standing for the class has no parens.
     name
       | "$(" `Text.isPrefixOf` n.occ = n.occ
-      | otherwise = label (KCon n {qualifier = Nothing, promoted = False})
+      | otherwise = label (KCon n {promoted = False})
     label t = Text.concat (render ForLabel Map.empty AppArg t [])
 
 -- | One type, printed with these names.
@@ -632,7 +775,7 @@ render out names = go
       KVar v -> txt (Map.findWithDefault v v names)
       KCon n -> prefixName n
       KApp (KCon n) [a, b]
-        | isSym n.occ -> parens (p >= OpArg) (infixApp (tick n <> n.occ) a b)
+        | isSym n.occ -> parens (p >= OpArg) (infixApp (tick n <> qual n <> n.occ) a b)
       KApp f as -> parens (p >= AppArg) (go AppArg f . foldr (\a r -> spaced a . r) id as)
       KFun a x y -> parens (p >= FunLeft) (go FunLeft x . arrow a . go Top y)
       KList x -> txt "[" . go Top x . txt "]"
@@ -671,9 +814,12 @@ render out names = go
     parens b q = if b then txt "(" . q . txt ")" else q
     txt t = (t :)
     prefixName n
-      | isSym n.occ = txt (tick n <> "(" <> n.occ <> ")")
-      | otherwise = txt (tick n <> n.occ)
+      | isSym n.occ = txt (tick n <> "(" <> qual n <> n.occ <> ")")
+      | otherwise = txt (tick n <> qual n <> n.occ)
     tick n = if n.promoted then "'" else ""
+    qual n = case n.qualifier of
+      Just (ModuleName m) -> m <> "."
+      Nothing -> ""
 
 -- | An operator name, like @:+:@ or @~@ (not @(,)@ or @[]@).
 isSym :: Text -> Bool
@@ -694,6 +840,10 @@ text, once, left to right:
 - a name (letters, digits, @_@, @'@, then any @#@) or an operator (a
   run of symbols) is looked up, and replaced if found. Ticked names
   too: the tick is copied, the name after it is looked up;
+- a qualifier (an upper-case name followed straight by @.@ and a name
+  or an operator: @Data.Map.Map@, @M.:+:@) is copied, not looked up.
+  The name after it is looked up by its spelling, as any other. So a
+  module named like a renamed type is left alone;
 - string and char literals are copied as they are (D-382);
 - everything else is copied.
 
@@ -731,18 +881,31 @@ renameKeyNames names h
       [] -> Nothing
       x : xs -> Just RenamedHead {head = keyHead (Text.concat out), hits = x :| xs}
   where
-    (out, hits) = scan (headText h)
+    (out, hits) = scanHead (`Map.lookup` names) KeepQualifiers (headText h)
+
+-- | What 'scanHead' does with qualifiers.
+data QualMode = KeepQualifiers | DropQualifiers
+
+-- | Scan a head's text once (Note [Renamed keys]): each name or
+-- operator goes through the lookup. The pieces of the new text, and
+-- the names found.
+scanHead :: (Text -> Maybe Text) -> QualMode -> Text -> ([Text], [Text])
+scanHead look mode = scan
+  where
     scan t = case Text.uncons t of
       Nothing -> ([], [])
       Just (c, rest)
         | c == '"' -> keep (quoted '"' t)
         | c == '\'' -> keep (charOrTick t rest)
         | isDigit c -> keep (Text.span isAlphaNum t)
+        | Just (q, r) <- qualifierSpan t -> case mode of
+            KeepQualifiers -> keep (q, r)
+            DropQualifiers -> scan r
         | c == '_' || isAlpha c -> name (nameSpan t)
         | operatorChar c -> name (Text.span operatorChar t)
         | otherwise -> keep (Text.splitAt 1 t)
     keep (a, b) = let (xs, hs) = scan b in (a : xs, hs)
-    name (a, b) = case Map.lookup a names of
+    name (a, b) = case look a of
       Just n -> let (xs, hs) = scan b in (n : xs, a : hs)
       Nothing -> keep (a, b)
     nameSpan t =
@@ -756,6 +919,18 @@ renameKeyNames names h
         | c `notElem` ['(', '['] || closes (Text.drop 3 t) -> Text.splitAt 3 t
       _ -> Text.splitAt 1 t
     closes r = maybe True (\(c, _) -> c `elem` [' ', ',', ')', ']']) (Text.uncons r)
+
+-- | A qualifier at the start of a text (@M.@ in @M.T@), and the rest:
+-- an upper-case name, then @.@, then a name or an operator.
+qualifierSpan :: Text -> Maybe (Text, Text)
+qualifierSpan t = do
+  (c, _) <- Text.uncons t
+  let (a, b) = Text.span (\x -> isAlphaNum x || x == '_' || x == '\'') t
+  ('.', b') <- Text.uncons b
+  (d, _) <- Text.uncons b'
+  if isUpper c && (d == '_' || isAlpha d || operatorChar d)
+    then Just (Text.splitAt (Text.length a + 1) t)
+    else Nothing
 
 -- | A quoted literal at the start of a text, and the rest. A backslash
 -- escapes the next character.

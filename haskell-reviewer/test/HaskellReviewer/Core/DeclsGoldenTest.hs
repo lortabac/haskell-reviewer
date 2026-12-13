@@ -90,6 +90,8 @@ cases =
     plain "orphans.hs",
     -- Local and external families, data instance field parents.
     plain "family-instances.hs",
+    -- Qualified names in keys (D-407).
+    plain "qualified-keys.hs",
     -- RULES, COMPLETE, warnings, ANN, default, splices, foreign, roles.
     plain "pragmas.hs",
     (plain "tokens.hs") {dumper = dumpTokens},

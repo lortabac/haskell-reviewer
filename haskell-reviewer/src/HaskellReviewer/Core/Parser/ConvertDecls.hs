@@ -16,7 +16,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe, maybeToList)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -81,7 +81,6 @@ import HaskellReviewer.Core.Names
     DeclNs (..),
     InstanceKey (..),
     declName,
-    keyHead,
   )
 import HaskellReviewer.Core.Parser.Helpers
   ( SpanMap,
@@ -98,18 +97,22 @@ import HaskellReviewer.Core.Parser.InstanceKey
     KName (..),
     KeyType,
     Locals (..),
+    Quals,
     binderParams,
     derivable,
     derivableInstance,
     derivedKey,
     derivedLabel,
+    familyKey,
     headLabel,
     instanceHead,
     instanceKey,
     isOrphan,
     localMentions,
     plainName,
-    renderArgs,
+    requalify,
+    requalifyHead,
+    requalifyTypes,
     typeArgs,
   )
 import HaskellReviewer.Core.Project (ModuleName (..))
@@ -264,7 +267,9 @@ data Attached = Attached
     defaults :: Map Text [Span],
     -- | Family instance ids by family.
     famInstances :: Map Text [DeclId],
-    locals :: Locals
+    locals :: Locals,
+    -- | For instance keys.
+    quals :: Quals
   }
 
 -- | Whether doc comments count here. GHC drops them in instance bodies
@@ -302,16 +307,17 @@ data Converted = Converted
   }
 
 -- | Our declarations, doc items and Pragmas block, for a module with
--- this name (for orphans).
-convertDecls :: SpanMap -> Maybe ModuleName -> [Ghc.LHsDecl GhcPs] -> Converted
-convertDecls spans self ds =
+-- this name (for orphans) and these qualifiers (for instance keys).
+convertDecls ::
+  SpanMap -> Maybe ModuleName -> Quals -> [Ghc.LHsDecl GhcPs] -> Converted
+convertDecls spans self quals ds =
   Converted
     { decls = sortOn declStart decls,
       docItems = [d | WithDocs (DocOnlyItem d) _ <- paired],
       pragmas = [p | PragmaDeclItem p <- items]
     }
   where
-    paired = pairDocs (concatMap (topItem spans) ds)
+    paired = pairDocs (concatMap (topItem spans quals) ds)
     items = map (.value) paired
     famInsts = [f | FamInstItem f <- items] <> [f | InstItem i <- items, f <- i.famInsts]
     at =
@@ -322,13 +328,17 @@ convertDecls spans self ds =
           kindSigs = byName [(n, s) | KindSigItem n s <- items],
           roleAnnots = byName [(n, s) | RolesItem n s <- items],
           defaults = Map.empty,
-          famInstances = byName [(f.familyName.occ, Inst f.key) | f <- famInsts],
+          -- A family with a module is not ours.
+          famInstances =
+            byName
+              [(f.familyName.occ, Inst f.key) | f <- famInsts, isNothing f.key.module_],
           locals =
             Locals
               { self = fromMaybe (ModuleName "Main") self,
                 types = Set.fromList (concatMap localTypes items),
                 constructors = Set.fromList (concatMap localCons items)
-              }
+              },
+          quals = quals
         }
     built =
       [TypeD (buildType spans at docs t) | WithDocs (TypeItem t) docs <- paired]
@@ -350,8 +360,8 @@ convertDecls spans self ds =
         <> [SpliceD (mkExtent (Part s HeadPart :| [])) | SpliceItem s <- items]
 
 -- | The items of one top-level declaration.
-topItem :: SpanMap -> Ghc.LHsDecl GhcPs -> [Slot Item]
-topItem spans ld@(L _ d) = case d of
+topItem :: SpanMap -> Quals -> Ghc.LHsDecl GhcPs -> [Slot Item]
+topItem spans quals ld@(L _ d) = case d of
   Ghc.DocD _ doc -> docSlot spans s doc
   Ghc.TyClD _ t -> [Slot (tyClItem s t)]
   Ghc.ValD _ b -> [Slot (bindItem spans s b)]
@@ -359,7 +369,7 @@ topItem spans ld@(L _ d) = case d of
     | userSig sig -> [Slot (sigItem spans s sig)]
     | otherwise -> [Unpaired (sigItem spans s sig)]
   Ghc.KindSigD _ (Ghc.StandaloneKindSig _ n _) -> [Unpaired (KindSigItem (occ n) s)]
-  Ghc.InstD _ i -> [Slot (instItem spans s i)]
+  Ghc.InstD _ i -> [Slot (instItem spans quals s i)]
   Ghc.DerivD _ x -> [Slot (DerivItem DerivSyntax {span = s, decl = x})]
   Ghc.DefD _ x -> [Slot (PragmaDeclItem (defaultPragma s x))]
   Ghc.ForD _ f -> [Slot (foreignItem spans s f)]
@@ -646,6 +656,8 @@ buildType spans at docs t =
     }
   where
     o = occ t.name
+    ty = derivable at.quals ownName t.params
+    ownName = KName {qualifier = Nothing, occ = o, promoted = False}
     fixity = scopedFor at.fixities TypeLevel o
     kind = safeHead (Map.findWithDefault [] o at.kindSigs)
     roles = safeHead (Map.findWithDefault [] o at.roleAnnots)
@@ -658,7 +670,7 @@ buildType spans at docs t =
         OpenFamily OpenFamilyBody {defaults = defaults, instances = instances}
       FamilyShape (Ghc.ClosedTypeFamily eqs) ->
         ClosedFamily (maybe [] (map (locatedSpan spans)) eqs)
-      DataShape defn -> case dataDefn spans at KeepDocs (derivable o t.params) o defn of
+      DataShape defn -> case dataDefn spans at KeepDocs ty o defn of
         NewtypeDefn b -> Newtype b
         DataDefn b -> DataType b
         TypeDataDefn b -> TypeData b
@@ -683,7 +695,7 @@ dataDefn spans at here ty parent defn = case cs of
   where
     cs = Ghc.dd_cons defn
     conDecls = concatMap (conDecl spans at here parent) . toList
-    derivs = map (derivingClause spans ty) (Ghc.dd_derivs defn)
+    derivs = map (derivingClause spans at.quals ty) (Ghc.dd_derivs defn)
 
 -- | The names of a constructor declaration (a GADT line can have
 -- several).
@@ -779,8 +791,9 @@ conDecl spans at here parent lc@(L _ c) = case c of
 
 -- | A @deriving@ clause on this type, each class with its instance
 -- key.
-derivingClause :: SpanMap -> Derivable -> Ghc.LHsDerivingClause GhcPs -> DerivingClause
-derivingClause spans ty lc@(L _ (Ghc.HsDerivingClause _ strategy tys)) =
+derivingClause ::
+  SpanMap -> Quals -> Derivable -> Ghc.LHsDerivingClause GhcPs -> DerivingClause
+derivingClause spans quals ty lc@(L _ (Ghc.HsDerivingClause _ strategy tys)) =
   DerivingClause
     { span = locatedSpan spans lc,
       strategy = strategyOf spans strategy,
@@ -788,12 +801,13 @@ derivingClause spans ty lc@(L _ (Ghc.HsDerivingClause _ strategy tys)) =
       classes =
         [ DerivedClass
             { span = locatedSpan spans t,
-              id = Inst (derivedKey ty (instanceHead t)),
-              label = derivedLabel ty (instanceHead t)
+              id = Inst (derivedKey ty (requalifyHead quals h)),
+              label = derivedLabel ty h
             }
         | t <- case unLoc tys of
             Ghc.DctSingle _ t -> [t]
-            Ghc.DctMulti _ ts -> ts
+            Ghc.DctMulti _ ts -> ts,
+          let h = instanceHead t
         ]
     }
 
@@ -900,7 +914,8 @@ buildClass spans top docs c =
           roleAnnots = Map.empty,
           defaults = byName [(n, sp) | AssocDefaultItem n sp <- items],
           famInstances = top.famInstances,
-          locals = top.locals
+          locals = top.locals,
+          quals = top.quals
         }
     defaultSigs = byName [(n.value, d) | DefaultSigItem d <- items, n <- toList d.names]
     assocDefault :: Span -> Ghc.TyFamInstDecl GhcPs -> Item
@@ -1146,8 +1161,8 @@ data FamInstSyntax = FamInstSyntax
     family :: Ghc.LIdP GhcPs,
     familyName :: KName,
     args :: [KeyType],
-    -- | 'famKey', printed once: the family's list of instances and the
-    -- instance itself share it.
+    -- | 'familyKey', printed once: the family's list of instances and
+    -- the instance itself share it.
     key :: InstanceKey,
     rhs :: FamRhs
   }
@@ -1155,13 +1170,9 @@ data FamInstSyntax = FamInstSyntax
 -- | What a family instance defines.
 data FamRhs = TypeRhs | DataRhs (Ghc.HsDataDefn GhcPs)
 
--- | A family instance's key: the family and its arguments.
-famKey :: KName -> [KeyType] -> InstanceKey
-famKey fam args = InstanceKey {name = fam.occ, head = keyHead (renderArgs args)}
-
 -- | A class, type or data instance.
-instItem :: SpanMap -> Span -> Ghc.InstDecl GhcPs -> Item
-instItem spans s = \case
+instItem :: SpanMap -> Quals -> Span -> Ghc.InstDecl GhcPs -> Item
+instItem spans quals s = \case
   Ghc.ClsInstD {Ghc.cid_inst = i} -> case i of
     Ghc.ClsInstDecl
       { Ghc.cid_poly_ty = poly,
@@ -1201,7 +1212,7 @@ instItem spans s = \case
                 family = n,
                 familyName = fam,
                 args = args,
-                key = famKey fam args,
+                key = familyKey (requalify quals fam) (requalifyTypes quals args),
                 rhs = rhs
               }
 
@@ -1214,7 +1225,7 @@ buildInstance spans at docs i =
     { info =
         info
           NewInfo
-            { id = Inst (instanceKey h),
+            { id = Inst (instanceKey (requalifyHead at.quals h)),
               nameSpan = headNameSpan spans h i.poly,
               parts = carve i.span (sortOn (.span) (bodyParts items <> specs)),
               docs = docs,
@@ -1255,7 +1266,7 @@ buildDeriving spans at docs d = case d.decl of
           { info =
               info
                 NewInfo
-                  { id = Inst (instanceKey h),
+                  { id = Inst (instanceKey (requalifyHead at.quals h)),
                     nameSpan = headNameSpan spans h poly,
                     parts = [Part d.span HeadPart],
                     docs = docs,
@@ -1303,7 +1314,7 @@ buildFamInst spans at here docs f =
       DataRhs defn ->
         let firstCon = safeHead (concatMap conNames (toList (Ghc.dd_cons defn)))
             parent = maybe f.familyName.occ occ firstCon
-            ty = derivableInstance f.familyName.occ f.args
+            ty = derivableInstance at.quals f.familyName f.args
          in case dataDefn spans at here ty parent defn of
               NewtypeDefn b -> NewtypeInstance b
               DataDefn b -> DataInstance b
@@ -1349,14 +1360,14 @@ derivedInstances locals = \case
         c <- d.classes
       ]
     -- The class if it's from here, then the type, or the data family
-    -- if it's from here.
+    -- if it's from here. A key with a module isn't from here.
     derivedMentions clsId tyId =
       nubOrd (filter local (keyName clsId) <> typeName tyId)
     typeName = \case
-      Inst k -> filter local [k.name]
+      i@(Inst _) -> filter local (keyName i)
       i -> toList (declName i)
     keyName = \case
-      Inst k -> [k.name]
+      Inst k | isNothing k.module_ -> [k.name]
       _ -> []
     local n = Set.member n locals.types
 

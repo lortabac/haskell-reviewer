@@ -1,0 +1,113 @@
+type:User data name@14:6-14:10 exported
+  extent:
+    head @14:1-15:21
+  head: data User = User deriving ( Generic )
+  con:User constructor name@14:13-14:17 exported
+    extent:
+      head @14:13-14:17
+    head: User
+    prefix
+  deriving @15:3-15:21
+    class Generic inst:Generic:User
+inst:Generic:User derived on type:User name@15:13-15:20 exported
+  extent:
+    head @15:13-15:20
+  head: Generic
+  mentions: User
+inst:Data.OpenApi.ToSchema:User instance name@18:10-18:20 exported
+  extent:
+    head @18:1-18:25
+  head: instance S.ToSchema User
+  mentions: User
+inst:ToSchema:User instance name@20:10-20:18 exported
+  extent:
+    head @20:1-20:23
+  head: instance ToSchema User
+  mentions: User
+inst:D.Thing:User instance name@23:10-23:17 exported
+  extent:
+    head @23:1-23:22
+  head: instance D.Thing User
+  mentions: User
+inst:Generics.SOP.Generic:User instance name@26:10-26:22 exported
+  extent:
+    head @26:1-26:27
+  head: instance GSOP.Generic User
+  mentions: User
+type:Other data name@28:6-28:11 exported
+  extent:
+    head @28:1-29:35
+  head: data Other = Other deriving ( GSOP.Generic , Generic )
+  con:Other constructor name@28:14-28:19 exported
+    extent:
+      head @28:14-28:19
+    head: Other
+    prefix
+  deriving @29:3-29:35
+    class GSOP.Generic inst:Generics.SOP.Generic:Other
+    class Generic inst:Generic:Other
+inst:Generics.SOP.Generic:Other derived on type:Other name@29:13-29:25 exported
+  extent:
+    head @29:13-29:25
+  head: GSOP.Generic
+  mentions: Other
+inst:Generic:Other derived on type:Other name@29:27-29:34 exported
+  extent:
+    head @29:27-29:34
+  head: Generic
+  mentions: Other
+inst:Show:User instance name@32:10-32:14 exported
+  extent:
+    head @32:1-32:26
+  head: instance Show Q.Keys.User
+  mentions: User
+inst:Show:X.Y instance orphan name@35:10-35:14 exported
+  extent:
+    head @35:1-35:18
+  head: instance Show X.Y
+  mentions:
+inst:C:a Ops.:+: b instance orphan name@38:10-38:11 exported
+  extent:
+    head @38:1-38:23
+  head: instance C ( a O.:+: b )
+  mentions:
+inst:C:(Ops.:+:) a instance orphan name@40:10-40:11 exported
+  extent:
+    head @40:1-40:23
+  head: instance C ( ( O.:+: ) a )
+  mentions:
+inst:Ops.~~:a b instance orphan name@42:12-42:16 exported
+  extent:
+    head @42:1-42:18
+  head: instance a O.~~ b
+  mentions:
+inst:C:P 'Ops.Z instance orphan name@44:10-44:11 exported
+  extent:
+    head @44:1-44:20
+  head: instance C ( P ' O.Z )
+  mentions:
+inst:Fam.Elem:User type instance of Elem name@47:15-47:21 exported
+  extent:
+    head @47:1-47:32
+  head: type instance F.Elem User = Int
+inst:Fam.Key:Data.OpenApi.Schema a data instance of Key orphan name@49:15-49:20 exported
+  extent:
+    head @49:1-50:18
+  head: data instance F.Key ( S.Schema a ) = Key deriving ( Show )
+  con:Key constructor name@49:36-49:39 exported
+    extent:
+      head @49:36-49:39
+    head: Key
+    prefix
+  deriving @50:3-50:18
+    class Show inst:Show:Fam.Key (Data.OpenApi.Schema a)
+inst:Show:Fam.Key (Data.OpenApi.Schema a) derived on inst:Fam.Key:Data.OpenApi.Schema a name@50:13-50:17 exported
+  extent:
+    head @50:13-50:17
+  head: Show
+  mentions:
+inst:Eq:Fam.Key (Data.OpenApi.Schema a) standalone deriving orphan name@52:19-52:21 exported
+  extent:
+    head @52:1-52:42
+  head: deriving instance Eq ( F.Key ( S.Schema a ) )
+  mentions:

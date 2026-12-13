@@ -160,7 +160,8 @@ coveringAffected =
             { side = ScanBase,
               modules = modB :| [],
               path = Nothing,
-              id = Inst InstanceKey {name = "Show", head = keyHead "T"},
+              id =
+                Inst InstanceKey {name = "Show", module_ = Nothing, head = keyHead "T"},
               kind = InstanceUnit WrittenForm,
               extent = extent 9 11,
               line = Line 10,

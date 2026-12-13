@@ -1,11 +1,10 @@
 module A where
 
-import qualified S
-import qualified T
+import Data.Kind (Type)
 
-data Foo = Foo Int Int String
+data Foo (a :: k) = Foo Int Int String
 
-instance S.ToSchema Foo
+instance ToSchema (Foo @Bool a)
 
-instance T.ToSchema Foo where
+instance ToSchema (Foo @Type a) where
   declareNamedSchema _ = pure "foo"

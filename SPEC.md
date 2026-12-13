@@ -405,7 +405,9 @@ constructor `Foo`. Fields always use `field:<Parent>.<name>`, where the
 parent is the field's type (e.g. `field:Config.port`), the pattern synonym
 for pattern synonym record fields, or the instance's first constructor
 for data instance fields. So duplicate record fields never clash (D-88). Instances use `inst:<Class>:<Head>`, with the head
-printed as in §4.6 and percent-encoded. Haddock's anchors (`#v:<name>`,
+printed as in §4.6 and percent-encoded. A class (or family, or type in
+the head) written qualified keeps its module there:
+`inst:Data.OpenApi.ToSchema:T` (D-407). Haddock's anchors (`#v:<name>`,
 `#t:<Name>`) work too: the page finds the declaration by namespace and
 name and puts its `<decl>` in the URL instead (D-182). `/changes` has no
 side: its hash names an entry by its main side's module ref (§2.3; head,
@@ -703,9 +705,17 @@ file is one moved entry listing every module of that side, when those
 modules are still there on the other side; a component that no longer
 lists the file (or newly lists it) shows its declarations as removed
 (or added). A key seen
-twice in one module side pairs by order. When such a key gives an entry,
-the view shows a notice ("n instances share a key; paired in order"); a
-shared key whose instances are all untouched gives none. Instances that
+twice in one module side pairs by order. Keys keep modules (below), so
+this is rare: kind applications (`Proxy @Bool a` and `Proxy @Int a`),
+an alias two imports share, or broken code. When such a key gives an
+entry, the view shows a notice ("n instances share a key; paired in
+order"); a shared key whose instances are all untouched gives none.
+Then the instances left in a module pair also pair when their keys are
+equal without modules: one on each side, both instances or both family
+instances (an import edit changes a key but not the instance). This
+comes after moves by key, so an exact move to another module wins.
+Such a pair is not *renamed*: no entry if its text is the same, else as
+any pair (D-407). Instances that
 follow a renamed type (below) give one notice, on the new key, with the
 count of each side (when they hold every instance the old notices
 counted).
@@ -802,7 +812,15 @@ declaration, whether written as an `instance`, a standalone `deriving`, or a
 `deriving` clause. The **instance key** is the class name plus the instance
 head, printed with type variables α-renamed in order of appearance (so
 `Maybe a` and `Maybe b` are equal), and with every class parameter for
-multi-parameter classes. Like other declarations, an instance can be
+multi-parameter classes. A name written qualified (the class, the family
+or a type in the head) keeps a module: the module of the import with that
+alias (`S.ToSchema` with `import Data.OpenApi as S` is
+`Data.OpenApi.ToSchema`). A name written bare stays bare, and so does one
+qualified with the module's own name. An alias no import has, or one
+that several imports share, stays as written. Only the module's own
+imports count, so a key never depends on other modules (D-407). Titles
+on `/changes` show the full key; the source outline shows the head as
+written (`instance S.ToSchema T`). Like other declarations, an instance can be
 flagged *moved* when its module changes. Turning a `deriving` clause into
 a standalone `deriving` (or the reverse) counts as a strategy change. Adding or
 removing a derived class therefore produces (a) a *signature changed* entry
@@ -816,7 +834,10 @@ When a type or class is paired as *renamed*, its instances follow it
 name, as the class, the family or anywhere in the head, gets the key with
 the new name; it pairs with an added one of that key, in the same module
 (by order, if several share it) or, when that key is removed once and
-added once over the whole diff, in another. The pair is flagged
+added once over the whole diff, in another. Still left, it pairs with
+an added one whose key is the same without modules, one of each over
+the whole diff (a type moved and renamed, named qualified elsewhere:
+`P.Qux` becomes `Q.Quux`; D-407). The pair is flagged
 *renamed* (and *moved* if the module changed) and linked to the rename it
 follows. It is classified with the old and the new name as one
 placeholder, as for a renamed pair: in code, comments and Haddock (also
@@ -824,9 +845,11 @@ as `Foo's`), never in strings. A qualified name matches either name on
 either side: `M.Foo` and `M.Bar` match, and so does an unchanged
 `Api.Foo` (the cost: a real change `Api.Foo` → `Api.Bar` is missed).
 Names match by spelling, whatever the namespace: a constructor spelled
-like the type is replaced too. So an instance that only follows the
-rename lands in "Moved or renamed only", and one whose body also changed
-is *body changed*. Not followed (keys have no module, so these are
+like the type is replaced too. A module in the key is kept, and the
+name after it matches by spelling (`A.Foo` becomes `A.Bar`); a class or
+family with a module is never renamed. So an instance that only
+follows the rename lands in "Moved or renamed only", and one whose body
+also changed is *body changed*. Not followed (names match by spelling, so these are
 ambiguous): a name renamed twice in the diff, or two names renamed to
 one; also an operator renamed to a plain name or back.
 
@@ -918,7 +941,9 @@ Layout:
   App"), the one other instances in the section are about wins, then
   the one with its own entry there, else the first (so `Convert A B`
   with neither gives A). A symbolic class is its run of symbols
-  (`:<:`). The bundle comes
+  (`:<:`), after its module if any (`M.:<:`). The type can carry a
+  module too ("instances of Data.Map.Map (2)"), and the labels show the
+  class's module ("Data.OpenApi.ToSchema, ToSchema", D-407). The bundle comes
   right after the type's own entry if that is in the same group and
   module, else where its first instance was. Its members are the usual
   entries, inside. Group counts and the summary count the members.

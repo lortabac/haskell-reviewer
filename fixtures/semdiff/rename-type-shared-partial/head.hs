@@ -1,9 +1,8 @@
 module A where
 
-import qualified S
-import qualified T
+import Data.Kind (Type)
 
-data Bar = Bar Int Int String
+data Bar (a :: k) = Bar Int Int String
 
-instance T.ToSchema Bar where
+instance ToSchema (Bar @Type a) where
   declareNamedSchema _ = pure "foo"

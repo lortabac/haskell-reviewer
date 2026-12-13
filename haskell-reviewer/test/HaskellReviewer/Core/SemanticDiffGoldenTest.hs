@@ -110,6 +110,14 @@ cases =
     "newtype-instance",
     "family-kind-change",
     "duplicate-keys",
+    -- Qualified keys (D-407).
+    "qualified-classes",
+    "qualified-head-types",
+    "qualified-families",
+    "qualified-alias-rename",
+    "qualified-import-retarget",
+    "qualified-spelling",
+    "qualified-move-wins",
     -- Added and removed.
     "added",
     "removed",
@@ -157,6 +165,8 @@ cases =
     "rename-qualified-call",
     "rename-type-possessive",
     "rename-type-shared-partial",
+    "rename-type-qualified-classes",
+    "rename-type-moved-qualified",
     "rename-type-and-class",
     "rename-type-operator",
     -- No entry: unchanged, or moved in its file.

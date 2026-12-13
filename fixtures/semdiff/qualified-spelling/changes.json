@@ -1,0 +1,8 @@
+{"entries": [
+{"class":"signature","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:Data.OpenApi.ToSchema:T","kind":"instance written","parts":["head 7:1-7:22"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:ToSchema:T","kind":"instance written","parts":["head 7:1-7:20"]}}
+],
+"notices": [
+],
+"others": [
+{"other":"area","module":"A.hs","path":"A.hs","area":"imports","at":"head 3"}
+]}

@@ -7,7 +7,7 @@ module HaskellReviewer.Core.Parser.Convert
   )
 where
 
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text qualified as Text
 import GHC.Data.FastString (unpackFS)
 import GHC.Hs
@@ -66,6 +66,8 @@ import HaskellReviewer.Core.Parser.Helpers
     occText,
   )
 import HaskellReviewer.Core.Parser.Helpers qualified as Helpers (spanOf, warningText)
+import HaskellReviewer.Core.Parser.InstanceKey (ImportAs (..), qualifiers)
+import HaskellReviewer.Core.Project (ModuleName (..))
 import HaskellReviewer.Core.RichText (Doc)
 import HaskellReviewer.Core.Tokens (Tokens)
 import Language.Haskell.Syntax.ImpExp.IsBoot (IsBootInterface (..))
@@ -85,7 +87,7 @@ convertModule spans exts warnings tokens regions (L _ m) =
   ParsedModule
     { header = header,
       exports = exports,
-      imports = map importDecl (hsmodImports m),
+      imports = imports,
       extensions = exts,
       warnings = warnings,
       declarations = declarations,
@@ -105,7 +107,14 @@ convertModule spans exts warnings tokens regions (L _ m) =
         }
     exports = map export . unLoc <$> hsmodExports m
     self = (.value) <$> header.name
-    converted = convertDecls spans self (hsmodDecls m)
+    imports = map importDecl (hsmodImports m)
+    quals =
+      qualifiers
+        (fromMaybe (ModuleName "Main") self)
+        [ ImportAs {alias = maybe i.name.value (.value) i.as, module_ = i.name.value}
+        | i <- imports
+        ]
+    converted = convertDecls spans self quals (hsmodDecls m)
     declarations = markExported self exports converted.decls
 
     spanOf = Helpers.spanOf spans

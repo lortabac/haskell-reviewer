@@ -146,6 +146,7 @@ import HaskellReviewer.Core.Names
   ( DeclId (..),
     InstanceKey (..),
     declName,
+    keyClass,
     keyHeadParts,
     renderDeclId,
   )
@@ -679,7 +680,8 @@ handle: in sharedWith, in instance lists, in onType, in links of code
 and docs. Each id is sent once, on its declaration. Long parts of ids
 go in a page-level table, idParts: a field id is {field: name, parent:
 part}, an instance or family instance id {inst: name, head: [part]}
-(its text is the parts joined). Other ids are text.
+(name: the class with its module, if any, 'keyClass'; the head's text
+is the parts joined). Other ids are text.
 
 Handles go up in page order but can have gaps: the fields of a
 constructor that shares its line with another (Note [Sent once]) have
@@ -786,7 +788,10 @@ wireId :: Env -> DeclId -> Encoding
 wireId env = \case
   Field parent n -> Cbor.obj [("field", Cbor.text n), ("parent", part parent)]
   Inst k ->
-    Cbor.obj [("inst", Cbor.text k.name), ("head", Cbor.list part (keyHeadParts k.head))]
+    Cbor.obj
+      [ ("inst", Cbor.text (keyClass k)),
+        ("head", Cbor.list part (keyHeadParts k.head))
+      ]
   i -> Cbor.text (renderDeclId i)
   where
     part t = Cbor.int (Map.findWithDefault 0 t env.objects.parts)

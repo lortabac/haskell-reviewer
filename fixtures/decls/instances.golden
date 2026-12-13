@@ -167,7 +167,7 @@ inst:C:(Proxy '[Int, Bool]) ([a], (a, b), ()) instance name@55:10-55:11 exported
     head @55:1-55:50
   head: instance C ( Proxy ' [ Int , Bool ] ) ( [ a ] , ( a , b ) , ( ) )
   mentions: C
-inst:C:(Map a b) (a -> b) instance name@56:10-56:11 exported
+inst:C:(Data.Map.Map a b) (a -> b) instance name@56:10-56:11 exported
   extent:
     head @56:1-56:32
   head: instance C ( M.Map k v ) ( k -> v )

@@ -435,7 +435,7 @@ coveringChanges =
     score = similarity (map Word ["a", "b", "c", "d", "e"]) (map Word ["a", "b", "c"])
     libW = ComponentRef {package = PackageName "w", component = Lib}
     modifiedA = Renames.ModifiedFile {path = pathA, note = Nothing}
-    instId = Inst InstanceKey {name = "Show", head = keyHead "T a"}
+    instId = Inst InstanceKey {name = "Show", module_ = Nothing, head = keyHead "T a"}
     typeT = Named DType "T"
     classC = Named DClass "C"
     counts b h = Pair {base = b, head = h}

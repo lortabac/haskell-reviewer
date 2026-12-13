@@ -1,0 +1,5 @@
+{"entries": [
+{"class":"body","docsAlso":false,"base":{"module":"A.hs","path":"A.hs","id":"inst:C.ToSchema:T","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:23"]},"head":{"module":"A.hs","path":"A.hs","id":"inst:C.ToSchema:T","kind":"instance written","parts":["head 6:1-7:3","body 7:3-7:23"]}}
+],
+"notices": [
+]}

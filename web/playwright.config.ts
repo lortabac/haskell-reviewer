@@ -25,6 +25,7 @@ const engineOnly = [
   "docsChanges.spec.ts",
   "headerLayout.spec.ts",
   "hover.spec.ts",
+  "instanceKeys.spec.ts",
   "keys.spec.ts",
   "links.spec.ts",
   "source.spec.ts",

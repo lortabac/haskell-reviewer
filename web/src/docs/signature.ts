@@ -1,6 +1,7 @@
 // Signatures: where they may wrap (SPEC §5.5) and one name's own
 // signature out of a shared one.
 import type { Code, CodeToken } from "../api/code";
+import { unqualified } from "./instId";
 
 // Tokens that never count as syntax: text inside them is just text.
 const notSyntax = new Set(["str", "chr", "com", "doc", "prag", "mac"]);
@@ -53,9 +54,10 @@ function firstColons(code: Code): number {
   );
 }
 
-// An operator name: not a letter or "_" first.
+// An operator name: not a letter or "_" first, after any module
+// ("M.:+:").
 export function isOperator(name: string): boolean {
-  return !/^[\p{L}_]/u.test(name);
+  return !/^[\p{L}_]/u.test(unqualified(name));
 }
 
 // The name as it starts a signature: (<+>) for an operator.
