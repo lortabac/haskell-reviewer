@@ -349,7 +349,7 @@ cases =
             changedOnly = True,
             diffLayout = LayoutSplit,
             sidebarHidden = True,
-            diffFollowsFocus = False
+            diffFollowsFocus = True
           }
         (Left HomeUnset)
     answering r =

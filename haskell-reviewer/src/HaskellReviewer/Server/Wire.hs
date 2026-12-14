@@ -544,7 +544,10 @@ encodeReloaded (Generation g) =
 --
 -- > {"theme":"system","exportedOnly":false,"sidebar":"auto",
 -- >  "singleKeyShortcuts":true,"changedOnly":false,
--- >  "diffLayout":"unified","sidebarHidden":false,"diffFollowsFocus":true}
+-- >  "diffLayout":"unified","sidebarHidden":false,"diffFollowsFocus":false}
+--
+-- @diffFollowsFocus@ comes from config.toml, not ui.json, so a POST can't
+-- set it (D-409).
 --
 -- No generation: preferences don't belong to a snapshot (D-197).
 encodePrefs :: Effective -> LBS.ByteString

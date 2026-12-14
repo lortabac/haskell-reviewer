@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createRoot, createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Indexing } from "../api/events";
-import { defaultPrefs } from "../api/prefs";
+import { defaultPrefs, type Prefs } from "../api/prefs";
 import { changesFixture } from "../../test/changes";
 import { cbor, stubFetch } from "../../test/fixtures";
 import { mountAppAt, unmountApp } from "../../test/mount";
@@ -330,6 +330,7 @@ function openWith(
   decl: (url: string) => [number, unknown] = () => [200, bodyDecl],
   generation?: GenerationState,
   state: unknown = null,
+  prefs: Prefs = defaultPrefs,
 ) {
   const calls: string[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL): Promise<Response> => {
@@ -362,7 +363,7 @@ function openWith(
   vi.stubGlobal("fetch", fetchMock);
   const root = mountAppAt(
     url,
-    undefined,
+    prefs,
     undefined,
     state,
     diffSession,
@@ -372,6 +373,19 @@ function openWith(
   if (main === null) throw new Error("no main");
   return { root, main, calls };
 }
+
+// config.toml has diff-follows-focus on (D-409).
+const openOn = (
+  url: string,
+  changes: Uint8Array | (() => Uint8Array),
+  decl?: (url: string) => [number, unknown],
+  generation?: GenerationState,
+  state: unknown = null,
+) =>
+  openWith(url, changes, decl, generation, state, {
+    ...defaultPrefs,
+    diffFollowsFocus: true,
+  });
 
 const entryOf = (main: HTMLElement, title: string) => {
   const e = entries(main).find(
@@ -1365,7 +1379,7 @@ describe("Diff follows focus (D-404)", () => {
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   it("j opens the entry's diff after a moment and closes the last one", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+    const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const [a, b, c] = visible(main);
     a!.focus();
@@ -1388,7 +1402,7 @@ describe("Diff follows focus (D-404)", () => {
   });
 
   it("a diff opened with s stays when j moves on", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+    const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const [a, b] = visible(main);
     a!.focus();
@@ -1404,7 +1418,7 @@ describe("Diff follows focus (D-404)", () => {
   });
 
   it("s on a followed diff hides it; s again keeps it open", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+    const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const [a, b, c] = visible(main);
     a!.focus();
@@ -1424,7 +1438,7 @@ describe("Diff follows focus (D-404)", () => {
   });
 
   it("s before the diff opens makes it the reader's own", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+    const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const [a, b] = visible(main);
     a!.focus();
@@ -1439,42 +1453,27 @@ describe("Diff follows focus (D-404)", () => {
     expect(shownIn(b!)).toBe(false);
   });
 
-  it("the checkbox: off closes the followed diff, then j opens none", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+  it("off by default: j and a hash landing open no diff, fetch no decl", async () => {
+    const { main, calls } = openWith("/tok/changes", readyWith());
     await loaded(main);
-    const box = main.querySelector<HTMLInputElement>(
-      ".changes-toolbar input[type=checkbox]",
-    )!;
-    expect(box.checked).toBe(true);
-    expect(box.parentElement?.textContent?.trim()).toBe(changesTexts.follows);
-    expect(box.parentElement?.dataset.tip).toBe(
-      `${changesTexts.followsTip}\nKeys: j, k, n, p`,
-    );
-    expect(
-      document.getElementById(box.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe(changesTexts.followsTip);
-    const [a, b, c] = visible(main);
+    const [a, b] = visible(main);
     a!.focus();
     press("j");
-    await vi.waitFor(() => expect(shownIn(b!)).toBe(true));
-    box.click();
-    expect(box.checked).toBe(false);
+    expect(document.activeElement).toBe(b);
+    await later(300);
     expect(shownIn(b!)).toBe(false);
-    b!.focus();
-    press("j");
-    expect(document.activeElement).toBe(c);
-    await later(200);
-    expect(shownIn(c!)).toBe(false);
-    // On again: nothing opens until the next move.
-    box.click();
-    c!.focus();
-    await later(200);
-    expect(shownIn(c!)).toBe(false);
+    unmountApp();
+    const second = openWith("/tok/changes#Body@val%3AbodyF", readyWith());
+    await loaded(second.main);
+    await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
+    await later(300);
+    expect(shownIn(entryOf(second.main, "bodyF"))).toBe(false);
+    expect(decls(calls)).toEqual([]);
+    expect(decls(second.calls)).toEqual([]);
   });
 
   it("held j: one decl fetch, for the entry it stops on", async () => {
-    const { main, calls } = openWith("/tok/changes", readyWith());
+    const { main, calls } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const all = visible(main);
     all[0]!.focus();
@@ -1488,7 +1487,7 @@ describe("Diff follows focus (D-404)", () => {
   });
 
   it("k back to an entry: no second fetch", async () => {
-    const { main, calls } = openWith("/tok/changes", readyWith());
+    const { main, calls } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const body = entryOf(main, "bodyF");
     const next = visible(main)[visible(main).indexOf(body) + 1]!;
@@ -1510,7 +1509,7 @@ describe("Diff follows focus (D-404)", () => {
   });
 
   it("a hash landing opens the entry's diff", async () => {
-    const { main } = openWith("/tok/changes#Body@val%3AbodyF", readyWith());
+    const { main } = openOn("/tok/changes#Body@val%3AbodyF", readyWith());
     await loaded(main);
     await vi.waitFor(() => expect(focusedTitle()).toBe("bodyF"));
     await vi.waitFor(() => expect(shownIn(entryOf(main, "bodyF"))).toBe(true));
@@ -1518,7 +1517,7 @@ describe("Diff follows focus (D-404)", () => {
   });
 
   it("+ on a followed diff hides it; + again keeps it open", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+    const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const [a, b] = visible(main);
     a!.focus();
@@ -1533,21 +1532,8 @@ describe("Diff follows focus (D-404)", () => {
     expect(expandedNow()).toEqual([b!.dataset.key]);
   });
 
-  it("turned off while the diff waits: it never opens", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
-    await loaded(main);
-    const [a, b] = visible(main);
-    a!.focus();
-    press("j");
-    main
-      .querySelector<HTMLInputElement>(".changes-toolbar input[type=checkbox]")!
-      .click();
-    await later(200);
-    expect(shownIn(b!)).toBe(false);
-  });
-
   it("a click on the title the URL already names opens its diff", async () => {
-    const { main } = openWith("/tok/changes#Fmt@val%3AfmtF", readyWith());
+    const { main } = openOn("/tok/changes#Fmt@val%3AfmtF", readyWith());
     await loaded(main);
     await vi.waitFor(() => expect(shownIn(entryOf(main, "fmtF"))).toBe(true));
     // Hidden by s: no longer followed.
@@ -1575,7 +1561,7 @@ describe("Diff follows focus (D-404)", () => {
       frames = new Map();
       for (const f of now.values()) f(0);
     };
-    const { main } = openWith("/tok/changes#Body@val%3AbodyF", readyWith());
+    const { main } = openOn("/tok/changes#Body@val%3AbodyF", readyWith());
     await loaded(main);
     await later(50);
     // The hash effect's frame: it starts the landing (one more frame).
@@ -1592,7 +1578,7 @@ describe("Diff follows focus (D-404)", () => {
   });
 
   it("Back opens the diff of the entry it focuses again", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+    const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const body = entryOf(main, "bodyF");
     body.focus();
@@ -1752,7 +1738,7 @@ describe("instance bundles (D-405)", () => {
   });
 
   it("following focus never opens a bundle, and closes the last diff", async () => {
-    const { main } = openWith("/tok/changes", readyWith());
+    const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
     const fresh = entryOf(main, "type Fresh");
     const vs = visible(main);

@@ -74,13 +74,15 @@ two tables:
   changed-only = false    # diff mode: only changed entries in the sidebar
   diff-layout = "unified" # unified or split (side by side)
   sidebar-hidden = false  # hide the sidebar
-  diff-follows-focus = true # Changes view: moving to an entry opens its diff
+  diff-follows-focus = false # Changes view: j/k and landings open the
+                             # entry's diff (only here, not in the page)
 
   [diff]
   rename-threshold = 0.8  # in (0, 1]; 1 may be written as an integer
 
 The [ui] keys are defaults: what the user picks in the page (ui.json)
-wins. [diff] is for the Changes view (SPEC §4.6.1, D-382).
+wins. The exception is diff-follows-focus: only config.toml sets it
+(D-409). [diff] is for the Changes view (SPEC §4.6.1, D-382).
 
 A bad file is never fatal. Each problem is a warning with line and
 column, and the program goes on:
@@ -133,7 +135,8 @@ data UiDefaults = UiDefaults
     diffLayout :: !DiffLayout,
     -- | The sidebar is hidden. D-363.
     sidebarHidden :: !Bool,
-    -- | Changes view: moving to an entry shows its diff. D-404.
+    -- | Changes view: moving to an entry shows its diff. Only here, not in
+    -- ui.json. D-404, D-409.
     diffFollowsFocus :: !Bool
   }
   deriving (Eq, Show)
@@ -180,7 +183,7 @@ builtinDefaults =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
-      diffFollowsFocus = True
+      diffFollowsFocus = False
     }
 
 -- | The @[diff]@ table with no config file.

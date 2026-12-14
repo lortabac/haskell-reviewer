@@ -64,8 +64,6 @@ test("changes: one entry, no notice; the hash lands on it", async ({
   await expect(e).toBeFocused();
   await expect(entries(page)).toHaveCount(1);
   await expect(main(page).getByText(/share a key/)).toHaveCount(0);
-  // Its diff follows (D-404): wait for it before leaving.
-  await expect(e.locator(".decl-diff .dd-box")).toBeVisible();
 });
 
 test("3 from docs and 1 back land on the same instance", async ({
@@ -83,7 +81,6 @@ test("3 from docs and 1 back land on the same instance", async ({
   await expect(page).toHaveURL(/\/changes#A@inst%3AC2\.C%3AT$/);
   const e = entry(page, "instance C2.C T");
   await expect(e).toBeFocused();
-  await expect(e.locator(".decl-diff .dd-box")).toBeVisible();
   await page.keyboard.press("1");
   await expect(page).toHaveURL(/\/docs\/head\/A#inst%3AC2\.C%3AT$/);
   await expect(inst(page, "C2.C")).toBeFocused();
@@ -104,6 +101,7 @@ for (const t of themes) {
     await page.goto(server.base + "changes#A@inst%3AC2.C%3AT");
     const e = entry(page, "instance C2.C T");
     await expect(e).toBeFocused();
+    await page.keyboard.press("s");
     await expect(e.locator(".decl-diff .dd-box")).toBeVisible();
     await expectNoAxeViolations(page, `changes, qualified (${t.scheme})`);
   });

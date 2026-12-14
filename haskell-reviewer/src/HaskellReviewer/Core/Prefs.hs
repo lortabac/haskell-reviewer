@@ -65,14 +65,17 @@ picked in the page, and only that:
 
   {"version":1,"theme":"dark","exportedOnly":true}
 
-A key that is there wins over config.toml; a missing key takes the
-config's default.
+A key that is there wins over config.toml (except diff-follows-focus,
+see below); a missing key takes the config's default.
 
 A newer version of the tool may add keys, or values to our keys (a
 "high-contrast" theme). So we keep what we don't understand: unknown
 keys, and known keys with a value we can't use, are written back as
 they are (sorted, after ours), unless a change sets that key. Such a
 value counts as not set.
+
+diff-follows-focus is not a ui.json key (D-409): only config.toml sets
+it. If an old file has it, it is an unknown key: kept, never used.
 
 The file is bad if it isn't JSON, isn't an object, or its version is
 missing, not a number or below 1. A version above 1 is from a newer
@@ -91,8 +94,7 @@ data Prefs = Prefs
     singleKeyShortcuts :: !(Maybe Bool),
     changedOnly :: !(Maybe Bool),
     diffLayout :: !(Maybe DiffLayout),
-    sidebarHidden :: !(Maybe Bool),
-    diffFollowsFocus :: !(Maybe Bool)
+    sidebarHidden :: !(Maybe Bool)
   }
   deriving (Eq, Show)
 
@@ -112,6 +114,7 @@ data Effective = Effective
     changedOnly :: !Bool,
     diffLayout :: !DiffLayout,
     sidebarHidden :: !Bool,
+    -- | From the config only (D-409): not in 'Prefs'.
     diffFollowsFocus :: !Bool
   }
   deriving (Eq, Show)
@@ -179,15 +182,15 @@ noPrefs =
       singleKeyShortcuts = Nothing,
       changedOnly = Nothing,
       diffLayout = Nothing,
-      sidebarHidden = Nothing,
-      diffFollowsFocus = Nothing
+      sidebarHidden = Nothing
     }
 
 -- | No ui.json yet.
 emptyPrefsFile :: PrefsFile
 emptyPrefsFile = PrefsFile {prefs = noPrefs, others = KeyMap.empty}
 
--- | The user's picks over the defaults.
+-- | The user's picks over the defaults. @diffFollowsFocus@ is the
+-- config's: ui.json has no say (D-409).
 effective :: UiDefaults -> Prefs -> Effective
 effective d p =
   Effective
@@ -198,7 +201,7 @@ effective d p =
       changedOnly = fromMaybe d.changedOnly p.changedOnly,
       diffLayout = fromMaybe d.diffLayout p.diffLayout,
       sidebarHidden = fromMaybe d.sidebarHidden p.sidebarHidden,
-      diffFollowsFocus = fromMaybe d.diffFollowsFocus p.diffFollowsFocus
+      diffFollowsFocus = d.diffFollowsFocus
     }
 
 -- | The keys of the patch win.
@@ -215,8 +218,7 @@ overridePrefs new old =
       singleKeyShortcuts = orElse new.singleKeyShortcuts old.singleKeyShortcuts,
       changedOnly = orElse new.changedOnly old.changedOnly,
       diffLayout = orElse new.diffLayout old.diffLayout,
-      sidebarHidden = orElse new.sidebarHidden old.sidebarHidden,
-      diffFollowsFocus = orElse new.diffFollowsFocus old.diffFollowsFocus
+      sidebarHidden = orElse new.sidebarHidden old.sidebarHidden
     }
   where
     orElse a b = maybe b Just a
@@ -240,7 +242,6 @@ patchKeys (PrefsPatch new) =
     <> ["changedOnly" | Just _ <- [new.changedOnly]]
     <> ["diffLayout" | Just _ <- [new.diffLayout]]
     <> ["sidebarHidden" | Just _ <- [new.sidebarHidden]]
-    <> ["diffFollowsFocus" | Just _ <- [new.diffFollowsFocus]]
 
 -- | The keys a patch sets.
 patchPrefs :: PrefsPatch -> Prefs
@@ -285,10 +286,6 @@ encodePrefsFile file =
         (Encoding.pair "diffLayout" . Encoding.text . diffLayoutName)
         p.diffLayout
       <> maybe mempty (Encoding.pair "sidebarHidden" . Encoding.bool) p.sidebarHidden
-      <> maybe
-        mempty
-        (Encoding.pair "diffFollowsFocus" . Encoding.bool)
-        p.diffFollowsFocus
       <> foldMap
         (\(k, v) -> Encoding.pair k (Aeson.toEncoding v))
         (KeyMap.toAscList file.others)
@@ -346,7 +343,6 @@ readKey key v = case key of
   "changedOnly" -> Just (bool setChangedOnly)
   "diffLayout" -> Just (enum diffLayoutFromName ["unified", "split"] setDiffLayout)
   "sidebarHidden" -> Just (bool setSidebarHidden)
-  "diffFollowsFocus" -> Just (bool setDiffFollowsFocus)
   _ -> Nothing
   where
     bool :: (Bool -> Prefs -> Prefs) -> Either BadValue (Prefs -> Prefs)
@@ -379,8 +375,7 @@ setTheme x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing,
-        diffFollowsFocus = Nothing
+        sidebarHidden = Nothing
       }
 
 setExportedOnly :: Bool -> Prefs -> Prefs
@@ -393,8 +388,7 @@ setExportedOnly x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing,
-        diffFollowsFocus = Nothing
+        sidebarHidden = Nothing
       }
 
 setSidebar :: SidebarView -> Prefs -> Prefs
@@ -407,8 +401,7 @@ setSidebar x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing,
-        diffFollowsFocus = Nothing
+        sidebarHidden = Nothing
       }
 
 setSingleKeyShortcuts :: Bool -> Prefs -> Prefs
@@ -421,8 +414,7 @@ setSingleKeyShortcuts x =
         singleKeyShortcuts = Just x,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing,
-        diffFollowsFocus = Nothing
+        sidebarHidden = Nothing
       }
 
 setChangedOnly :: Bool -> Prefs -> Prefs
@@ -435,8 +427,7 @@ setChangedOnly x =
         singleKeyShortcuts = Nothing,
         changedOnly = Just x,
         diffLayout = Nothing,
-        sidebarHidden = Nothing,
-        diffFollowsFocus = Nothing
+        sidebarHidden = Nothing
       }
 
 setDiffLayout :: DiffLayout -> Prefs -> Prefs
@@ -449,8 +440,7 @@ setDiffLayout x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Just x,
-        sidebarHidden = Nothing,
-        diffFollowsFocus = Nothing
+        sidebarHidden = Nothing
       }
 
 setSidebarHidden :: Bool -> Prefs -> Prefs
@@ -463,22 +453,7 @@ setSidebarHidden x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Just x,
-        diffFollowsFocus = Nothing
-      }
-
-setDiffFollowsFocus :: Bool -> Prefs -> Prefs
-setDiffFollowsFocus x =
-  overridePrefs
-    Prefs
-      { theme = Nothing,
-        exportedOnly = Nothing,
-        sidebar = Nothing,
-        singleKeyShortcuts = Nothing,
-        changedOnly = Nothing,
-        diffLayout = Nothing,
-        sidebarHidden = Nothing,
-        diffFollowsFocus = Just x
+        sidebarHidden = Just x
       }
 
 quoted :: Text -> Text

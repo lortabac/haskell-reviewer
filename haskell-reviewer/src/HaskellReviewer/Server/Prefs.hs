@@ -119,7 +119,7 @@ warmUpPrefs = do
         json,
         "{\"theme\":\"light\",\"exportedOnly\":true,\"sidebar\":\"files\",\
         \\"singleKeyShortcuts\":false,\"changedOnly\":true,\"diffLayout\":\"split\",\
-        \\"sidebarHidden\":true,\"diffFollowsFocus\":false}"
+        \\"sidebarHidden\":true}"
       ),
       ("POST", json, "{"),
       ("POST", json, "[]"),
@@ -131,7 +131,7 @@ warmUpPrefs = do
       ("POST", json, "{\"changedOnly\":1}"),
       ("POST", json, "{\"diffLayout\":\"wide\"}"),
       ("POST", json, "{\"sidebarHidden\":1}"),
-      ("POST", json, "{\"diffFollowsFocus\":\"x\"}"),
+      ("POST", json, "{\"diffFollowsFocus\":true}"),
       ("POST", json, BS.replicate (bodyLimit + 1) 32),
       ("POST", [], "{}"),
       ("PUT", json, "{}")

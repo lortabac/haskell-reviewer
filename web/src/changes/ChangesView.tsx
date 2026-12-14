@@ -295,7 +295,8 @@ function ChangesPage(): JSX.Element {
     return s;
   };
 
-  // Diff follows focus (D-404). The followed entry's diff: not the
+  // Diff follows focus (D-404): only when config.toml turns it on
+  // (D-409). The followed entry's diff: not the
   // reader's own (that's ui.expanded), not saved. shown is false for a
   // short time first, so a held j opens only where it stops.
   const [follow, setFollow] = createSignal<
@@ -331,19 +332,6 @@ function ChangesPage(): JSX.Element {
       setFollow((f) => (f?.key === key ? { key, shown: true } : f));
     }, followDelay);
   };
-  // Turned off: the followed diff closes. Turned on: nothing until the
-  // next move.
-  createEffect(
-    on(
-      prefs.diffFollowsFocus,
-      (v) => {
-        if (v) return;
-        stopTimer();
-        setFollow(undefined);
-      },
-      { defer: true },
-    ),
-  );
   // A landing: the diff follows in focusEntry's frame, so a cancelled
   // landing follows nothing, and the last diff closes just before the
   // scroll.
@@ -693,9 +681,6 @@ function ChangesPage(): JSX.Element {
                     ? changesTexts.empty
                     : summaryText(g().entries, g().modules)}
                 </p>
-                <Show when={g().total > 0}>
-                  <FollowBox />
-                </Show>
                 <For each={g().notices}>
                   {(n) => <Notice notice={n} moduleName={moduleName} />}
                 </For>
@@ -748,32 +733,6 @@ function ChangesPage(): JSX.Element {
 }
 
 type NameOf = (ref: string, side: MainSide) => string;
-
-// "Diff follows focus" (D-404): a saved preference. The docs toolbar's
-// look.
-function FollowBox(): JSX.Element {
-  const prefs = usePrefs();
-  const id = createUniqueId();
-  // Four actions: keyHint takes one, so the key line is built here.
-  const tip = () =>
-    prefs.singleKeyShortcuts()
-      ? `${changesTexts.followsTip}\n${changesTexts.followsKeys}`
-      : changesTexts.followsTip;
-  return (
-    <div class="docs-toolbar changes-toolbar">
-      <label class="docs-toolbar-checkbox" data-tip={tip()}>
-        <input
-          type="checkbox"
-          checked={prefs.diffFollowsFocus()}
-          aria-describedby={id}
-          onChange={(ev) => prefs.setDiffFollowsFocus(ev.currentTarget.checked)}
-        />{" "}
-        {changesTexts.follows}
-      </label>
-      <Reason id={id} why={changesTexts.followsTip} />
-    </div>
-  );
-}
 
 function Notice(props: {
   notice: ChangesNotice;
