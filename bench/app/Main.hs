@@ -292,7 +292,7 @@ optionsParser =
           <$> Opt.strOption
             ( Opt.long "label"
                 <> Opt.metavar "TEXT"
-                <> Opt.help "A short label, in the JSON report"
+                <> Opt.help "A short label, in the reports (make: BENCH_LABEL)"
             )
       )
     <*> Opt.many
@@ -663,7 +663,7 @@ changesWarnings (Just pk) runs =
       <> "): the renames time is not the pass's cost"
   | r <- pk.answer.renamesSkipped
   ]
-    <> [ "no changed entry with a line diff: no changes/decl numbers"
+    <> [ "no changed entry with a line diff: no changes/decl numbers or target"
        | null pk.picked
        ]
     <> [ "only "
@@ -799,7 +799,7 @@ listModules cfg mode project sizes = fmap fst <$> withSession cfg steps
       (_, answer) <- getDiffFiles s
       let cands = largestChanged blobs answer.files
       (picked, asked) <- pickFiles (worth s) cands
-      pure
+      pure $!
         DiffPick
           { answer = answer,
             candidates = length cands,
@@ -813,7 +813,7 @@ listModules cfg mode project sizes = fmap fst <$> withSession cfg steps
       (t, answer) <- getChangesReady s
       let cands = declCandidates answer
       (picked, asked) <- pickFiles (\c -> worthTiming . (.kind) <$> timeDecl s c) cands
-      pure
+      pure $!
         ChangesPick
           { answer = answer,
             bodyBytes = BS.length t.response.body,

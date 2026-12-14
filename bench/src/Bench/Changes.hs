@@ -79,8 +79,8 @@ data ChangesReady = ChangesReady
     entries :: [ChangeEntry],
     -- | The entries of the @module-moved@ notices.
     moveEntries :: [ChangeEntry],
-    notices :: Int,
-    others :: Int,
+    notices :: !Int,
+    others :: !Int,
     renamesSkipped :: [RenamesSkipped]
   }
   deriving (Eq, Show)
@@ -120,12 +120,12 @@ data DeclCandidate = DeclCandidate
 data ChangesPick = ChangesPick
   { answer :: ChangesReady,
     -- | Of the answer: as it is, and on the wire (gzip).
-    bodyBytes :: Int,
-    wireBytes :: Int,
+    bodyBytes :: !Int,
+    wireBytes :: !Int,
     -- | 'declCandidates'.
-    candidates :: Int,
+    candidates :: !Int,
     -- | How many @api\/changes\/decl@ requests the pick took.
-    asked :: Int,
+    asked :: !Int,
     -- | Largest first; up to 'Bench.DiffFiles.pickCount'.
     picked :: [DeclCandidate]
   }
@@ -133,10 +133,10 @@ data ChangesPick = ChangesPick
 
 -- | The parts of a ready Affected answer the bench keeps.
 data AffectedReady = AffectedReady
-  { partial :: Bool,
-    total :: Int,
+  { partial :: !Bool,
+    total :: !Int,
     -- | Users in the answer (it has a limit).
-    shown :: Int
+    shown :: !Int
   }
   deriving (Eq, Show)
 
@@ -229,8 +229,10 @@ parseAffectedAnswer body = do
           p <- o .: "partial"
           t <- o .: "total"
           us <- o .: "users" :: Aeson.Types.Parser [Aeson.Value]
+          -- Forced: a lazy count would keep the users list alive.
+          let !n = length us
           pure . AffectedReadyAnswer $
-            AffectedReady {partial = p, total = t, shown = length us}
+            AffectedReady {partial = p, total = t, shown = n}
         other -> fail ("unknown kind: " <> Text.unpack other)
 
 -- | Entries marked renamed, over the list and the module moves.

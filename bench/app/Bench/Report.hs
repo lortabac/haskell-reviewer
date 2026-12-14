@@ -51,7 +51,7 @@ module Bench.Report
 where
 
 import Bench.Changes (ChangesPick)
-import Bench.ChangesRun (ChangesRun (..))
+import Bench.ChangesRun (ChangesRun (..), DeclTime (..))
 import Bench.DiffAnswer (DiffKind (..))
 import Bench.DiffFiles
   ( Candidate (..),
@@ -101,7 +101,12 @@ import Bench.Refs
     startedBefore,
   )
 import Bench.RefsDuring (RefsDuringRun (..))
-import Bench.Report.Changes (changesRunLines, startupChangesLines)
+import Bench.Report.Changes
+  ( changesAfter,
+    changesRunLines,
+    declAfter,
+    startupChangesLines,
+  )
 import Bench.Report.Format
   ( fmt1,
     fmtDouble,
@@ -134,6 +139,8 @@ import Bench.Steady
 import Bench.Targets
   ( Target (..),
     Verdict (..),
+    changesAfterP95,
+    changesDeclAfterP95,
     diffAfterP95,
     memoryBudget,
     navigation,
@@ -325,6 +332,10 @@ projectVerdicts pr =
     <> bySide textSearchAfterP95 (map (.us) . (.text))
     -- A diff has both sides in it: no side.
     <> catMaybes [verdictOf diffAfterP95 (map (.us) (diffAfter pr))]
+    -- The Changes view's requests, both sides in one answer (D-399).
+    <> catMaybes [verdictOf changesAfterP95 (changesAfter pr.changesRuns)]
+    <> catMaybes
+      [verdictOf changesDeclAfterP95 (map (.us) (declAfter pr.changesRuns))]
     <> catMaybes [memoryBudget pr.project.role >>= (`verdictOf` budgetPeaks pr)]
   where
     uiVerdict = case uiUsableGroups pr of
@@ -479,7 +490,7 @@ renderTable report =
       [] -> []
       ls ->
         [ "",
-          "Targets (SPEC §10.1, §10.2, D-208, D-303, D-308, D-357, D-358, D-395; \
+          "Targets (SPEC §10.1, §10.2, D-208, D-303, D-308, D-357, D-358, D-395, D-399; \
           \a MISS never fails the bench, §10.3):"
         ]
           <> ls

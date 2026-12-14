@@ -5,6 +5,8 @@
 -- then text search (D-308). With @+RTS -S@, for the GC pauses. The
 -- first run also does the fallback census, in a pass of its own before
 -- the timed one. In diff mode (D-357) each phase does head, then base.
+-- Results are forced as they are made: see Note [Keep no bodies] in
+-- "Bench.Run".
 module Bench.Steady
   ( -- * Types
     SteadyPlan (..),
@@ -69,6 +71,7 @@ import Bench.Run
     awaitDone,
     elapsedUs,
     failWith,
+    forceList,
     getApi,
     procMemory,
     requireRts,
@@ -139,8 +142,8 @@ data PageTime = PageTime
     -- | The module's ref, also for a source page.
     ref :: Text,
     -- | From request to the last byte.
-    us :: Integer,
-    wireBytes :: Int
+    us :: !Integer,
+    wireBytes :: !Int
   }
 
 -- | One text search request.
@@ -148,22 +151,22 @@ data TextTime = TextTime
   { side :: Side,
     query :: Text,
     -- | From request to the last byte.
-    us :: Integer,
-    stopped :: Bool,
-    total :: Int,
-    files :: Int,
-    sent :: Int,
-    wireBytes :: Int
+    us :: !Integer,
+    stopped :: !Bool,
+    total :: !Int,
+    files :: !Int,
+    sent :: !Int,
+    wireBytes :: !Int
   }
 
 -- | One @api\/diff@ request.
 data DiffTime = DiffTime
   { path :: Text,
     -- | From request to the last byte.
-    us :: Integer,
-    wireBytes :: Int,
+    us :: !Integer,
+    wireBytes :: !Int,
     -- | Too-slow (D-331) is the one to look at.
-    kind :: DiffKind
+    kind :: !DiffKind
   }
 
 -- | Everything one steady run measures.
@@ -264,7 +267,7 @@ steps trees plan s = do
     Nothing -> pure ([], [], [])
     Just d -> do
       m <- mark "diff"
-      fs <- replicateM d.filesRounds ((.us) . fst <$> getDiffFiles s)
+      fs <- forceList =<< replicateM d.filesRounds ((.us) . fst <$> getDiffFiles s)
       ds <- concat <$> replicateM d.rounds (mapM (timeDiff s . (.file.path)) d.files)
       pure ([m], fs, ds)
   -- Last: the store it loads would change the memory of the phases
@@ -317,7 +320,7 @@ steps trees plan s = do
 timePage :: Session -> Queued -> IO PageTime
 timePage s m = do
   t <- getApi s Gzip (modulePath m.side m.ref)
-  pure
+  pure $!
     PageTime
       { side = m.side,
         route = ModuleRoute,
@@ -342,7 +345,7 @@ timeSource s m = do
             <> show t.response.status
         )
     else
-      pure
+      pure $!
         PageTime
           { side = m.side,
             route = SourceRoute,
@@ -374,7 +377,7 @@ timeDiff s p = do
     else case parseDiffAnswer t.response.body of
       Left e -> failWith (what <> ": " <> show e)
       Right k ->
-        pure
+        pure $!
           DiffTime
             { path = p,
               us = t.us,
@@ -393,7 +396,7 @@ timeText s side limit q = do
     else case parseTextAnswer t.response.body of
       Left e -> failWith (what <> ": " <> show e)
       Right a ->
-        pure
+        pure $!
           TextTime
             { side = side,
               query = q,
@@ -409,8 +412,10 @@ timeText s side limit q = do
 -- module page; anything else is 'Failed', with the body as the detail.
 classify :: ModuleItem -> Timed -> IO (Maybe (Category, Hit))
 classify m t
-  | t.response.status /= 200 =
-      pure (Just (Failed, Hit {ref = m.ref, detail = statusDetail}))
+  | t.response.status /= 200 = do
+      -- A strict 'Hit': the detail must not keep the body.
+      let !hit = Hit {ref = m.ref, detail = statusDetail}
+      pure (Just (Failed, hit))
   | otherwise = case cborToJson (LBS.fromStrict t.response.body) of
       Left e -> failWith (what <> Text.unpack (renderCborJsonError e))
       Right json -> case Aeson.eitherDecode json of

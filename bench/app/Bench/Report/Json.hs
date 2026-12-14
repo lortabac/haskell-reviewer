@@ -1,7 +1,9 @@
--- | The bench's JSON report, schema 6 (D-395; schema 5 was D-357,
--- D-358). One entry per project and mode. Schema-5 keys keep their
--- meaning, except @memory.budget_met@ (the changes runs count too) and
--- the @ui_usable@ target (head's runs, side head, in diff mode). The new
+-- | The bench's JSON report, schema 7 (D-410; schema 6 was D-395,
+-- schema 5 was D-357, D-358). One entry per project and mode. Schema-5
+-- keys keep their meaning, except @memory.budget_met@ (the changes runs
+-- count too) and the @ui_usable@ target (head's runs, side head, in diff
+-- mode). Schema 7 adds the keys @cold_span.request@ and @.encode@, the
+-- per-run @affected_*_span_us@ keys, and two targets (D-410). The new
 -- keys are null or empty in browse mode.
 module Bench.Report.Json
   ( encodeReportJson,
@@ -154,7 +156,7 @@ nullable = maybe Aeson.Encoding.null_
 reportEncoding :: Report -> Encoding
 reportEncoding report =
   Aeson.Encoding.pairs $
-    ("schema" .= (6 :: Int))
+    ("schema" .= (7 :: Int))
       <> ("started" .= iso8601Show report.started)
       <> ("label" .= report.label)
       <> Aeson.Encoding.pair "settings" (settingsEncoding report.settings)
@@ -805,6 +807,8 @@ affectedEncoding runs =
             Aeson.Encoding.pair "total" (summ (mapMaybe (.spanUs) colds))
               <> Aeson.Encoding.pair "head" (summ (mapMaybe (.headSpanUs) colds))
               <> Aeson.Encoding.pair "base" (summ (mapMaybe (.baseSpanUs) colds))
+              <> Aeson.Encoding.pair "request" (summ (mapMaybe (.requestSpanUs) colds))
+              <> Aeson.Encoding.pair "encode" (summ (mapMaybe (.encodeSpanUs) colds))
         )
       <> Aeson.Encoding.pair
         "cached"
@@ -826,6 +830,11 @@ changesRunEncoding r =
       <> ("changes_wire_bytes" .= r.changesWireBytes)
       <> ("affected_cold_us" .= r.affectedCold.us)
       <> ("affected_wire_bytes" .= r.affectedCold.wireBytes)
+      <> ("affected_span_us" .= r.affectedCold.spanUs)
+      <> ("affected_head_span_us" .= r.affectedCold.headSpanUs)
+      <> ("affected_base_span_us" .= r.affectedCold.baseSpanUs)
+      <> ("affected_request_span_us" .= r.affectedCold.requestSpanUs)
+      <> ("affected_encode_span_us" .= r.affectedCold.encodeSpanUs)
       <> ("peak_mem_bytes" .= r.rts.peakMemBytes)
       <> ("max_live_bytes" .= r.rts.maxLiveBytes)
       <> ("idle_rss_bytes" .= r.idleRssBytes)

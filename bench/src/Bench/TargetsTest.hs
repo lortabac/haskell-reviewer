@@ -8,6 +8,8 @@ import Bench.Targets
     Target (..),
     Unit (..),
     Verdict (..),
+    changesAfterP95,
+    changesDeclAfterP95,
     diffAfterP95,
     memoryBudget,
     navigation,
@@ -89,6 +91,18 @@ tests =
         (diffAfterP95.stat, diffAfterP95.bound) @?= (P95, Below)
         (verdict diffAfterP95 99_999 Nothing).met @?= True
         (verdict diffAfterP95 100_000 Nothing).met @?= False,
+      testCase "changes and changes/decl after the answer: p95 < 100 ms" $
+        mapM_
+          ( \t -> do
+              (t.stat, t.bound, t.unit, t.limit) @?= (P95, Below, Micros, 100_000)
+              (verdict t 99_999 Nothing).met @?= True
+              (verdict t 100_000 Nothing).met @?= False
+          )
+          [changesAfterP95, changesDeclAfterP95],
+      testCase "a changes line" $
+        renderVerdict "wire-server range" (verdict changesAfterP95 6_300 (Just 7_100))
+          @?= "§10.1 changes after the answer < 100 ms (p95): wire-server range: \
+              \ok (6.3 ms; max 7.1)",
       testCase "memory budget: large only, max < 2 GiB" $ do
         let gib = 1024 * 1024 * 1024
         t <- maybe (assertFailure "no budget") pure (memoryBudget Large)

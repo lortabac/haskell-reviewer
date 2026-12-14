@@ -1,6 +1,6 @@
 -- | The SPEC §10.1 targets (and D-208's search, D-303's refs, D-308's
--- text search and D-358's diff targets), the §10.2 memory budget
--- (D-395), and whether a run met them.
+-- text search, D-358's diff targets and D-399's changes targets), the
+-- §10.2 memory budget (D-395), and whether a run met them.
 -- Missing one never fails the bench (§10.3): the table says MISS and
 -- the human decides.
 module Bench.Targets
@@ -25,6 +25,8 @@ module Bench.Targets
     textSearchAfterMedian,
     textSearchAfterP95,
     diffAfterP95,
+    changesAfterP95,
+    changesDeclAfterP95,
     memoryBudget,
 
     -- * Verdicts
@@ -247,6 +249,31 @@ diffAfterP95 =
   Target
     { key = "diff_after_p95",
       label = "§10.1 diff after indexing < 100 ms",
+      stat = P95,
+      bound = Below,
+      unit = Micros,
+      limit = 100_000
+    }
+
+-- | The Changes answer's request after the answer is there (D-399):
+-- opening the view is navigation too.
+changesAfterP95 :: Target
+changesAfterP95 =
+  Target
+    { key = "changes_after_p95",
+      label = "§10.1 changes after the answer < 100 ms",
+      stat = P95,
+      bound = Below,
+      unit = Micros,
+      limit = 100_000
+    }
+
+-- | One entry's diff, as the client asks it (D-399).
+changesDeclAfterP95 :: Target
+changesDeclAfterP95 =
+  Target
+    { key = "changes_decl_after_p95",
+      label = "§10.1 changes/decl after the answer < 100 ms",
       stat = P95,
       bound = Below,
       unit = Micros,

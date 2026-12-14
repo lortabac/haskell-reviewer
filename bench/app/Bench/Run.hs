@@ -30,6 +30,9 @@ module Bench.Run
     procMemory,
     traceSpans,
     traceSpansNow,
+
+    -- * Forcing
+    forceList,
   )
 where
 
@@ -61,6 +64,7 @@ import Control.Exception
     SomeException,
     bracket,
     displayException,
+    evaluate,
     fromException,
     throwIO,
     try,
@@ -210,11 +214,11 @@ renderRunError (RunError s) = s
 
 -- | One timed request.
 data Timed = Timed
-  { response :: HttpResponse,
+  { response :: !HttpResponse,
     -- | From just before the connect to the last byte read.
-    us :: Integer,
+    us :: !Integer,
     -- | When it ended, since start.
-    endUs :: Integer
+    endUs :: !Integer
   }
 
 -- | From @\/proc\/\<pid\>\/status@: Linux only, 'Nothing' elsewhere.
@@ -450,9 +454,17 @@ traceSpansNow :: Session -> [Text] -> IO [Maybe Integer]
 traceSpansNow s names = do
   result <- try @IOException (lines <$> readFile' s.traceFile)
   let ls = either (const []) id result
-  pure (map (\nm -> firstJust (map (spanDuration nm) ls)) names)
+  -- Forced here: a lazy result would keep all the trace lines alive
+  -- (Note [Keep no bodies]).
+  mapM (\nm -> strictMaybe (firstJust (map (spanDuration nm) ls))) names
   where
     firstJust = foldr (\x acc -> maybe acc Just x) Nothing
+    strictMaybe = maybe (pure Nothing) (fmap Just . evaluate)
+
+-- | Evaluate the spine and every element to WHNF now. For times kept
+-- until the report. See Note [Keep no bodies].
+forceList :: [a] -> IO [a]
+forceList = mapM evaluate
 
 -- * Internal
 
@@ -646,6 +658,21 @@ lastLines s = show . reverse <$> readIORef s.seen
 
 urlPrefix :: String
 urlPrefix = "haskell-reviewer: serving at "
+
+{- Note [Keep no bodies]
+A lazy result can hold the response body it was made from: a thunk like
+@t.response.wireBytes@ points to the whole 'Timed', and with it to the
+body. Main keeps every project's report until the end, so the bodies pile up (about
+1 GiB on wire-server, D-400). That big heap also makes the bench's idle GC
+slow, and it ran inside timed requests.
+
+So the result of a timed request is forced when we make it: strict
+fields in the record, @pure $!@ or a bang. Lists of times go through
+'forceList'. Don't add a lazy field from a response without doing the same.
+
+The strict 'HttpResponse' has a side effect: a chunked answer that is
+not gzipped is joined inside the timer now (a few µs).
+-}
 
 {- Note [Polling for exit, not waitForProcess]
 

@@ -1847,7 +1847,7 @@ benchmarks that are part of the project.
 | Find references after indexing (p95 over the bench's refs queries, D-303) | < 300 ms |
 | Text search after indexing, store loaded (limit 8; median / p95 over the bench's text queries, D-308) | ≤ 50 ms / ≤ 150 ms |
 | Opening a changed file's diff after indexing (diff mode; p95 over the bench's 10 largest changed files with a line diff, D-358) | < 100 ms |
-| Changes view after its answer: `api/changes`, and an entry's diff (`api/changes/decl`, p95 over the bench's 10 largest entries; D-399, checked from the next bench task) | < 100 ms |
+| Changes view after its answer: `api/changes`, and an entry's diff (`api/changes/decl`, p95 over the bench's 10 largest entries; D-399; checked by the bench since D-410) | < 100 ms |
 | Large project, precise tier, **cold** HIE cache (first run, all `.hie` converted) | Syntactic UI within the 10 s target; precise tier fills in progressively, with no fixed bound in v1 (to be set from benchmarks) |
 
 Diff-mode targets cover **both sides**. Except where marked *cold*,
@@ -2708,9 +2708,10 @@ a framework would cost more than it saves.
   small one, a typical one and a 2,000-module one, in browse mode and in
   diff mode against a pinned base commit (D-357). They measure the §10
   targets and memory. In diff mode they also report the Changes view,
-  rename detection and Affected, with no targets (D-395). They are run
-  by hand and before each release, not in CI, because shared runners are
-  too noisy. CI only does a smoke run on the small project: it checks
+  rename detection and Affected. Only `api/changes` and
+  `api/changes/decl` have targets (D-399, D-410); the rest is report only
+  (D-395). They are run by hand and before each release, not in CI,
+  because shared runners are too noisy. CI only does a smoke run on the small project: it checks
   that the harness works, with no timing checks (D-76). Results feed the
   D-36 decisions.
 - **Diagnostics**: `--verbose` and `--debug` raise the stderr log level.

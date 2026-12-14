@@ -2,7 +2,8 @@
 -- on-demand module page while indexing, the end of indexing, idle
 -- memory, stop. In diff mode (D-357) the UI's first page is on head,
 -- and @api\/session@ is part of "UI usable". Diff mode also waits for
--- the Changes answer (D-395).
+-- the Changes answer (D-395). Results are forced as they are made: see
+-- Note [Keep no bodies] in "Bench.Run".
 module Bench.Startup
   ( -- * Types
     StartupRun (..),
@@ -139,13 +140,13 @@ data StartupChanges = StartupChanges
     -- it was ready already, else how far the changed modules were.
     atUi :: Maybe Pending,
     -- | When the line came, since start.
-    lineUs :: Integer,
+    lineUs :: !Integer,
     -- | The end of the fetch after it, since start.
-    readyUs :: Integer,
+    readyUs :: !Integer,
     -- | The fetch, from request to the last byte.
-    requestUs :: Integer,
-    wireBytes :: Int,
-    spans :: ChangesSpans
+    requestUs :: !Integer,
+    wireBytes :: !Int,
+    spans :: !ChangesSpans
   }
 
 -- | The changes job's trace spans (D-386).
@@ -163,38 +164,38 @@ data ChangesSpans = ChangesSpans
 -- after the shell; the API requests after a look at @api\/indexing@,
 -- all at once, like a browser's requests.
 data UiParts = UiParts
-  { assetsUs :: Integer,
-    prefsUs :: Integer,
+  { assetsUs :: !Integer,
+    prefsUs :: !Integer,
     -- | Diff mode only: the client waits for it (D-332).
-    sessionUs :: Maybe Integer,
-    modulesUs :: Integer,
-    searchUs :: Integer,
-    moduleUs :: Maybe Integer,
+    sessionUs :: !(Maybe Integer),
+    modulesUs :: !Integer,
+    searchUs :: !Integer,
+    moduleUs :: !(Maybe Integer),
     -- | Diff mode only. Sent with the others (the client asks at once),
     -- but not part of "UI usable".
-    diffFilesUs :: Maybe Integer,
+    diffFilesUs :: !(Maybe Integer),
     -- | Its own request time, from request to the last byte.
-    diffFilesRequestUs :: Maybe Integer,
+    diffFilesRequestUs :: !(Maybe Integer),
     -- | The side of the module page; 'Nothing' in browse mode or with
     -- no page. In diff mode UI usable is over head's runs (D-395).
-    moduleSide :: Maybe Side
+    moduleSide :: !(Maybe Side)
   }
 
 -- | The module page asked for while indexing.
 data OnDemand = OnDemand
-  { sample :: Sample,
+  { sample :: !Sample,
     -- | From request to the last byte (not since start).
-    us :: Integer,
-    status :: OnDemandStatus,
+    us :: !Integer,
+    status :: !OnDemandStatus,
     -- | ready + failed from @api\/indexing@ just before, of total. Both
     -- sides summed in diff mode.
-    doneBefore :: Int,
-    total :: Int
+    doneBefore :: !Int,
+    total :: !Int
   }
 
 -- | @api\/files@ of the first side: how many entries, and where from.
 data FileList = FileList
-  { count :: Int,
+  { count :: !Int,
     source :: FileSource
   }
 
@@ -270,16 +271,16 @@ steps mode sample s = do
           <> maybe [] pure api.modulePage
           <> maybe [] pure api.session
       assetsUs = maximum (map (.endUs) assetTs)
-      parts =
+      !parts =
         UiParts
           { assetsUs = assetsUs,
             prefsUs = api.prefs.endUs,
-            sessionUs = (.endUs) <$> api.session,
+            sessionUs = fmapStrict (.endUs) api.session,
             modulesUs = api.modules.endUs,
             searchUs = api.search.endUs,
-            moduleUs = (.endUs) <$> api.modulePage,
-            diffFilesUs = (.endUs) <$> api.diffFiles,
-            diffFilesRequestUs = (.us) <$> api.diffFiles,
+            moduleUs = fmapStrict (.endUs) api.modulePage,
+            diffFilesUs = fmapStrict (.endUs) api.diffFiles,
+            diffFilesRequestUs = fmapStrict (.us) api.diffFiles,
             moduleSide = do
               m <- sample
               _ <- api.modulePage
@@ -300,14 +301,14 @@ steps mode sample s = do
         _ -> Just fetchChanges
   withMaybeAsync later $ \fetch -> do
     doneAt <- awaitDone s
-    let onDemand = do
+    let !onDemand = do
           m <- sample
           t <- api.modulePage
           let status =
                 onDemandStatus
                   api.progress.finished
                   OnDemandTimes {startUs = t.endUs - t.us, doneUs = doneAt.atUs}
-          Just
+          Just $!
             OnDemand
               { sample = m,
                 us = t.us,
@@ -333,15 +334,23 @@ steps mode sample s = do
     diffLog <- readDiffLog s
     changes <- traverse (changesOf api.changes) fetch
 
+    -- Forced now: the closure below must not read a 'Timed'. See
+    -- Note [Keep no bodies] in "Bench.Run".
+    let !serveUs = shell.endUs
+        !filesUs = api.files.endUs
+        !uiUsable = maximum (map (.endUs) uiSet)
+        !uiWire = sum (map (.response.wireBytes) uiSet)
+        !searchPartial = answer.partial
+        !urlUs = s.urlUs
     pure $ \ended rts ->
       StartupRun
-        { urlUs = s.urlUs,
-          serveUs = shell.endUs,
-          filesUs = api.files.endUs,
-          uiUsableUs = maximum (map (.endUs) uiSet),
+        { urlUs = urlUs,
+          serveUs = serveUs,
+          filesUs = filesUs,
+          uiUsableUs = uiUsable,
           parts = parts,
-          uiWireBytes = sum (map (.response.wireBytes) uiSet),
-          searchPartial = answer.partial,
+          uiWireBytes = uiWire,
+          searchPartial = searchPartial,
           onDemand = onDemand,
           doneUs = doneAt.atUs,
           done = doneAt.line,
@@ -384,7 +393,7 @@ steps mode sample s = do
                   encode = g
                 }
           _ -> failWith "changes spans: wrong count"
-      pure
+      pure $!
         StartupChanges
           { atUi = atUi,
             lineUs = c.atUs,
@@ -441,6 +450,11 @@ changesSpanNames =
     "changes-other",
     "changes-encode"
   ]
+
+-- | 'fmap' that forces the result inside the 'Just'. A strict field
+-- forces only the 'Just', so 'UiParts' needs this.
+fmapStrict :: (a -> b) -> Maybe a -> Maybe b
+fmapStrict f = maybe Nothing (\x -> Just $! f x)
 
 -- | 'withAsync' if there is something to run.
 withMaybeAsync :: Maybe (IO a) -> (Maybe (Async a) -> IO b) -> IO b
@@ -507,4 +521,7 @@ checkFilesBody body = case Aeson.eitherDecodeStrict body of
         else
           if truncated
             then fail "truncated is true"
-            else pure FileList {count = length entries, source = src}
+            else do
+              -- Forced: a lazy count would keep the entries alive.
+              let !n = length entries
+              pure FileList {count = n, source = src}

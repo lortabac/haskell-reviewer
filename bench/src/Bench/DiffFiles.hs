@@ -93,9 +93,9 @@ data Candidate = Candidate
 data DiffPick = DiffPick
   { answer :: DiffFilesAnswer,
     -- | Modified and renamed files.
-    candidates :: Int,
+    candidates :: !Int,
     -- | How many @api\/diff@ requests the pick took.
-    asked :: Int,
+    asked :: !Int,
     -- | Largest first; up to 'pickCount'.
     picked :: [Candidate]
   }

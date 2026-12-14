@@ -29,13 +29,13 @@ data RefsTime = RefsTime
   { side :: Side,
     query :: RefsQuery,
     -- | From request to the last byte.
-    us :: Integer,
+    us :: !Integer,
     -- | When the request started, since the session started.
-    startUs :: Integer,
-    partial :: Bool,
-    total :: Int,
-    sent :: Int,
-    wireBytes :: Int
+    startUs :: !Integer,
+    partial :: !Bool,
+    total :: !Int,
+    sent :: !Int,
+    wireBytes :: !Int
   }
   deriving (Eq, Show)
 
