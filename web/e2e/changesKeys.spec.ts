@@ -4,6 +4,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { decode } from "cbor-x";
 import { expectNoAxeViolations, noSideways, themes } from "./support/a11y";
+import { followOn, writeConfig } from "./support/config";
 import { grantClipboard, nextWrite, stubWriteText } from "./support/copy";
 import { expect, tabKey, test } from "./support/fixtures";
 import type { Server } from "./support/server";
@@ -117,11 +118,6 @@ test("3 from base source: a removed entry, and a moved one's base lines", async 
   await page.keyboard.press("3");
   await expect(page).toHaveURL(/\/changes#Removed@val%3AremovedT$/);
   await expect(entry(page, "removedT")).toBeFocused();
-  // Its diff follows (D-404): wait for it before the next page load,
-  // else WebKit reports the cut fetch as a page error.
-  await expect(
-    entry(page, "removedT").locator(".decl-diff .dd-box"),
-  ).toBeVisible();
   await openSource(page, server, "src/base/sem/src/MoveFrom.hs", 9);
   await expect(
     main(page).locator('[role="rowheader"][aria-label*=","]').first(),
@@ -357,7 +353,7 @@ for (const t of themes) {
   });
 }
 
-// Diff follows focus (D-404).
+// Diff follows focus (D-404): on in config.toml (D-409).
 const openEntries = (page: Page): Locator =>
   main(page).locator(
     'section.change-group:has(> h2 > button[aria-expanded="true"]) section.change-entry',
@@ -365,8 +361,6 @@ const openEntries = (page: Page): Locator =>
 const toggleOf = (e: Locator): Locator => e.locator(".change-diff-toggle");
 // The diff box has something in it: rows, or a note.
 const diffIn = (e: Locator): Locator => e.locator(".decl-diff > *").first();
-const followBox = (page: Page): Locator =>
-  main(page).getByRole("checkbox", { name: "Diff follows focus" });
 // Its top, and where j puts it: its scroll margin.
 const placeOf = (e: Locator) =>
   e.evaluate((el) => ({
@@ -378,10 +372,11 @@ test("diff follows focus: j and k open the diff and close the last one", async (
   page,
   startServer,
   semanticProject,
+  xdg,
 }) => {
+  await writeConfig(xdg.configHome, followOn);
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
-  await expect(followBox(page)).toBeChecked();
   const [a, b, c] = [0, 1, 2].map((i) => openEntries(page).nth(i));
   await a!.focus();
   await expect(a!).toBeFocused();
@@ -413,7 +408,9 @@ test("diff follows focus: no jump, the entry stays at its scroll margin", async 
   page,
   startServer,
   semanticProject,
+  xdg,
 }) => {
+  await writeConfig(xdg.configHome, followOn);
   const server = await start(startServer, semanticProject.root);
   await page.setViewportSize({ width: 1024, height: 500 });
   await openChanges(page, server);
@@ -438,7 +435,9 @@ test("diff follows focus: a held j fetches only where it stops", async ({
   page,
   startServer,
   semanticProject,
+  xdg,
 }) => {
+  await writeConfig(xdg.configHome, followOn);
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
   const decls: string[] = [];
@@ -467,21 +466,18 @@ test("diff follows focus: a held j fetches only where it stops", async ({
   expect(decls).toHaveLength(1);
 });
 
-test("diff follows focus: off survives a reload; then j opens nothing", async ({
+test("diff follows focus: off by default; j opens no diff, sends no decl request", async ({
   page,
   startServer,
   semanticProject,
 }) => {
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
-  const saved = page.waitForResponse(
-    (r) => r.url().endsWith("/api/prefs") && r.request().method() === "POST",
-  );
-  await followBox(page).uncheck();
-  await saved;
-  await page.reload();
-  await expect(entries(page).first()).toBeVisible();
-  await expect(followBox(page)).not.toBeChecked();
+  const decls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/changes/decl")) decls.push(r.url());
+  });
+  await expect(main(page).getByRole("checkbox")).toHaveCount(0);
   const [a, b] = [0, 1].map((i) => openEntries(page).nth(i));
   await a!.focus();
   await expect(a!).toBeFocused();
@@ -489,33 +485,16 @@ test("diff follows focus: off survives a reload; then j opens nothing", async ({
   await expect(b!).toBeFocused();
   await page.waitForTimeout(400);
   await expect(toggleOf(b!)).toHaveAttribute("aria-expanded", "false");
-});
-
-test("diff follows focus: Tab to the box shows its tip", async ({
-  page,
-  browserName,
-  startServer,
-  semanticProject,
-}) => {
-  const server = await start(startServer, semanticProject.root);
-  await openChanges(page, server);
-  await page.mouse.move(0, 0);
-  const label = main(page).locator(".changes-toolbar label");
-  const tip = () =>
-    label.evaluate((el) => getComputedStyle(el, "::after").display);
-  expect(await tip()).toBe("none");
-  await main(page).locator("h1").focus();
-  await page.keyboard.press(tabKey(browserName));
-  await expect(followBox(page)).toBeFocused();
-  await expect.poll(tip).toBe("block");
-  await expect(label).toHaveAttribute("data-tip", /\nKeys: j, k, n, p$/);
+  expect(decls).toHaveLength(0);
 });
 
 test("diff follows focus: 3 from source opens the entry's diff", async ({
   page,
   startServer,
   semanticProject,
+  xdg,
 }) => {
+  await writeConfig(xdg.configHome, followOn);
   const server = await start(startServer, semanticProject.root);
   await openSource(page, server, "src/head/sem/src/Sig.hs", 4);
   await page.keyboard.press("3");
@@ -528,11 +507,13 @@ test("diff follows focus: 3 from source opens the entry's diff", async ({
 });
 
 for (const t of themes) {
-  test(`axe, ${t.scheme} theme: a followed diff and the checkbox tip`, async ({
+  test(`axe, ${t.scheme} theme: a followed diff`, async ({
     page,
     startServer,
     semanticProject,
+    xdg,
   }) => {
+    await writeConfig(xdg.configHome, followOn);
     const server = await start(startServer, semanticProject.root);
     await page.emulateMedia({ colorScheme: t.scheme });
     await openChanges(page, server);
@@ -542,7 +523,6 @@ for (const t of themes) {
     await page.keyboard.press("j");
     await expect(b!).toBeFocused();
     await expect(diffIn(b!)).toBeVisible();
-    await main(page).locator(".changes-toolbar label").hover();
     await expectNoAxeViolations(page, `changes follow (${t.scheme})`);
   });
 }

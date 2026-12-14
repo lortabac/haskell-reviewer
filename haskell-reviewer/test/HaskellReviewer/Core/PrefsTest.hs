@@ -42,7 +42,7 @@ tests =
                   changedOnly = False,
                   diffLayout = LayoutUnified,
                   sidebarHidden = False,
-                  diffFollowsFocus = True
+                  diffFollowsFocus = False
                 }
             configOff =
               UiDefaults
@@ -57,21 +57,15 @@ tests =
                 }
         effective builtinDefaults noPrefs @?= eff ThemeSystem False SidebarAuto
         let offEff =
-              followsEff False . hiddenEff True . layoutEff LayoutSplit $
+              hiddenEff True . layoutEff LayoutSplit $
                 changedEff True (shortcutsEff False (eff ThemeDark True SidebarFiles))
         effective configOff noPrefs @?= offEff
-        effective configOff (withFollows (Just True) noPrefs)
-          @?= followsEff True offEff
-        effective config (withFollows (Just False) noPrefs)
-          @?= followsEff False (eff ThemeDark True SidebarFiles)
         effective configOff (withHidden (Just False) noPrefs)
           @?= hiddenEff False offEff
         effective
           configOff
           (withChangedOnly (Just False) (withShortcuts (Just True) noPrefs))
-          @?= followsEff
-            False
-            (hiddenEff True (layoutEff LayoutSplit (eff ThemeDark True SidebarFiles)))
+          @?= hiddenEff True (layoutEff LayoutSplit (eff ThemeDark True SidebarFiles))
         effective config (withChangedOnly (Just True) noPrefs)
           @?= changedEff True (eff ThemeDark True SidebarFiles)
         effective config (withLayout (Just LayoutSplit) noPrefs)
@@ -89,6 +83,30 @@ tests =
           @?= eff ThemeDark False SidebarFiles
         effective config (prefsOf Nothing Nothing (Just SidebarModules))
           @?= eff ThemeDark True SidebarModules,
+      testCase "diff-follows-focus comes from the config only" $ do
+        let configOn =
+              UiDefaults
+                { theme = ThemeSystem,
+                  exportedOnly = False,
+                  sidebar = SidebarAuto,
+                  singleKeyShortcuts = True,
+                  changedOnly = False,
+                  diffLayout = LayoutUnified,
+                  sidebarHidden = False,
+                  diffFollowsFocus = True
+                }
+        (effective builtinDefaults noPrefs).diffFollowsFocus @?= False
+        (effective configOn noPrefs).diffFollowsFocus @?= True
+        current "{\"version\":1,\"diffFollowsFocus\":true}"
+          @?= Right
+            DecodedPrefs
+              { file =
+                  PrefsFile
+                    { prefs = noPrefs,
+                      others = KeyMap.fromList [("diffFollowsFocus", Aeson.Bool True)]
+                    },
+                oddValues = []
+              },
       testCase "applyPatch: the patch's keys win, the others stay" $ do
         patch <- decoded "{\"theme\":\"light\",\"sidebar\":\"files\"}"
         applyPatch patch (prefsOf (Just ThemeDark) (Just True) Nothing)
@@ -112,9 +130,9 @@ tests =
         p6 <- decoded "{\"sidebarHidden\":true}"
         patchPrefs p6 @?= withHidden (Just True) noPrefs
         patchKeys p6 @?= ["sidebarHidden"]
-        p7 <- decoded "{\"diffFollowsFocus\":false,\"sidebarHidden\":false}"
-        patchPrefs p7 @?= withFollows (Just False) (withHidden (Just False) noPrefs)
-        patchKeys p7 @?= ["sidebarHidden", "diffFollowsFocus"],
+        p7 <- decoded "{\"singleKeyShortcuts\":false,\"sidebarHidden\":false}"
+        patchPrefs p7 @?= withShortcuts (Just False) (withHidden (Just False) noPrefs)
+        patchKeys p7 @?= ["singleKeyShortcuts", "sidebarHidden"],
       testCase "decodePatch: bad ones, with a reason" $
         mapM_
           ( \(body, why) ->
@@ -143,8 +161,8 @@ tests =
             ("{\"diffLayout\":\"Split\"}", badLayout),
             ("{\"diffLayout\":true}", badLayout),
             ("{\"sidebarHidden\":\"yes\"}", "sidebarHidden: expected true or false"),
-            ("{\"diffFollowsFocus\":1}", "diffFollowsFocus: expected true or false"),
-            ("{\"diffFollowsFocus\":null}", "diffFollowsFocus: expected true or false")
+            ("{\"diffFollowsFocus\":true}", "unknown preference \"diffFollowsFocus\""),
+            ("{\"diffFollowsFocus\":1}", "unknown preference \"diffFollowsFocus\"")
           ],
       testCase "ui.json: unknown keys and values we don't understand are kept" $
         decodePrefsFile
@@ -215,7 +233,7 @@ goldens =
         ( "full",
           PrefsFile
             { prefs =
-                withFollows (Just False) . withHidden (Just True) $
+                withHidden (Just True) $
                   withLayout (Just LayoutSplit) . withChangedOnly (Just True) $
                     withShortcuts
                       (Just False)
@@ -255,7 +273,6 @@ genFile = do
   changed <- Gen.maybe Gen.bool
   layout <- Gen.maybe (Gen.element [LayoutUnified, LayoutSplit])
   hidden <- Gen.maybe Gen.bool
-  follows <- Gen.maybe Gen.bool
   others <- Gen.list (Range.linear 0 5) ((,) <$> genKey <*> genValue)
   pure
     PrefsFile
@@ -267,8 +284,7 @@ genFile = do
               singleKeyShortcuts = shortcuts,
               changedOnly = changed,
               diffLayout = layout,
-              sidebarHidden = hidden,
-              diffFollowsFocus = follows
+              sidebarHidden = hidden
             },
         others = KeyMap.fromList [(Key.fromText k, v) | (k, v) <- others]
       }
@@ -286,8 +302,7 @@ genFile = do
         "singleKeyShortcuts",
         "changedOnly",
         "diffLayout",
-        "sidebarHidden",
-        "diffFollowsFocus"
+        "sidebarHidden"
       ]
     genValue =
       Gen.choice
@@ -325,8 +340,8 @@ badShortcuts = "singleKeyShortcuts: expected true or false"
 nums :: [Maybe Int]
 nums = [Just 1, Nothing]
 
--- | Shortcuts on, changed only off, layout unified, sidebar shown, diff
--- follows focus: the defaults.
+-- | The defaults: shortcuts on, changed only off, layout unified, sidebar
+-- shown, diff follows focus off.
 eff :: Theme -> Bool -> SidebarView -> Effective
 eff t e s =
   Effective
@@ -337,7 +352,7 @@ eff t e s =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
-      diffFollowsFocus = True
+      diffFollowsFocus = False
     }
 
 shortcutsEff :: Bool -> Effective -> Effective
@@ -390,8 +405,7 @@ prefsOf t e s =
       singleKeyShortcuts = Nothing,
       changedOnly = Nothing,
       diffLayout = Nothing,
-      sidebarHidden = Nothing,
-      diffFollowsFocus = Nothing
+      sidebarHidden = Nothing
     }
 
 withShortcuts :: Maybe Bool -> Prefs -> Prefs
@@ -403,8 +417,7 @@ withShortcuts k p =
       singleKeyShortcuts = k,
       changedOnly = p.changedOnly,
       diffLayout = p.diffLayout,
-      sidebarHidden = p.sidebarHidden,
-      diffFollowsFocus = p.diffFollowsFocus
+      sidebarHidden = p.sidebarHidden
     }
 
 withChangedOnly :: Maybe Bool -> Prefs -> Prefs
@@ -416,8 +429,7 @@ withChangedOnly c p =
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = c,
       diffLayout = p.diffLayout,
-      sidebarHidden = p.sidebarHidden,
-      diffFollowsFocus = p.diffFollowsFocus
+      sidebarHidden = p.sidebarHidden
     }
 
 withLayout :: Maybe DiffLayout -> Prefs -> Prefs
@@ -429,8 +441,7 @@ withLayout l p =
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = p.changedOnly,
       diffLayout = l,
-      sidebarHidden = p.sidebarHidden,
-      diffFollowsFocus = p.diffFollowsFocus
+      sidebarHidden = p.sidebarHidden
     }
 
 hiddenEff :: Bool -> Effective -> Effective
@@ -455,32 +466,5 @@ withHidden h p =
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = p.changedOnly,
       diffLayout = p.diffLayout,
-      sidebarHidden = h,
-      diffFollowsFocus = p.diffFollowsFocus
-    }
-
-followsEff :: Bool -> Effective -> Effective
-followsEff f e =
-  Effective
-    { theme = e.theme,
-      exportedOnly = e.exportedOnly,
-      sidebar = e.sidebar,
-      singleKeyShortcuts = e.singleKeyShortcuts,
-      changedOnly = e.changedOnly,
-      diffLayout = e.diffLayout,
-      sidebarHidden = e.sidebarHidden,
-      diffFollowsFocus = f
-    }
-
-withFollows :: Maybe Bool -> Prefs -> Prefs
-withFollows f p =
-  Prefs
-    { theme = p.theme,
-      exportedOnly = p.exportedOnly,
-      sidebar = p.sidebar,
-      singleKeyShortcuts = p.singleKeyShortcuts,
-      changedOnly = p.changedOnly,
-      diffLayout = p.diffLayout,
-      sidebarHidden = p.sidebarHidden,
-      diffFollowsFocus = f
+      sidebarHidden = h
     }

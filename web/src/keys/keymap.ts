@@ -54,8 +54,7 @@ export const keymap: readonly KeyRow[] = [
     id: "next",
     bindings: ["j"],
     keys: ["j"],
-    label:
-      "Next declaration or hunk; on Changes, also opens its diff (Diff follows focus)",
+    label: "Next declaration or hunk",
     where: "Docs, source, Changes, diff",
     control:
       "Tab (docs, Changes), Outline list (source), Next change button (diff)",
@@ -64,8 +63,7 @@ export const keymap: readonly KeyRow[] = [
     id: "prev",
     bindings: ["k"],
     keys: ["k"],
-    label:
-      "Previous declaration or hunk; on Changes, also opens its diff (Diff follows focus)",
+    label: "Previous declaration or hunk",
     where: "Docs, source, Changes, diff",
     control:
       "Shift+Tab (docs, Changes), Outline list (source), Previous change button (diff)",
@@ -74,7 +72,7 @@ export const keymap: readonly KeyRow[] = [
     id: "nextChange",
     bindings: ["n"],
     keys: ["n"],
-    label: "Next change; on Changes, also opens its diff (Diff follows focus)",
+    label: "Next change",
     where: "Diff, source (diff mode), Changes, docs (diff mode)",
     control:
       "Next change button; Tab (Changes); Tab to the change badges (docs)",
@@ -83,8 +81,7 @@ export const keymap: readonly KeyRow[] = [
     id: "prevChange",
     bindings: ["p"],
     keys: ["p"],
-    label:
-      "Previous change; on Changes, also opens its diff (Diff follows focus)",
+    label: "Previous change",
     where: "Diff, source (diff mode), Changes, docs (diff mode)",
     control:
       "Previous change button; Shift+Tab (Changes); Shift+Tab to the change badges (docs)",

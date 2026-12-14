@@ -23,7 +23,8 @@ export type Prefs = {
   diffLayout: DiffLayout;
   // The sidebar is hidden (D-363).
   sidebarHidden: boolean;
-  // Changes view: moving to an entry shows its diff (D-404).
+  // Changes view: moving to an entry opens its diff (D-404). Only in
+  // config.toml, never saved from the page (D-409).
   diffFollowsFocus: boolean;
 };
 
@@ -37,7 +38,7 @@ export const defaultPrefs: Prefs = {
   changedOnly: false,
   diffLayout: "unified",
   sidebarHidden: false,
-  diffFollowsFocus: true,
+  diffFollowsFocus: false,
 };
 
 export function decodePrefs(value: unknown, path = "$"): Prefs {

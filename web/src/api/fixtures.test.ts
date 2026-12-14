@@ -728,7 +728,7 @@ describe("API fixtures", () => {
       changedOnly: false,
       diffLayout: "unified",
       sidebarHidden: false,
-      diffFollowsFocus: true,
+      diffFollowsFocus: false,
     });
     // Every key off its default.
     const other = decodePrefs(fixture("prefs"));
@@ -739,7 +739,7 @@ describe("API fixtures", () => {
     expect(other.changedOnly).toBe(true);
     expect(other.diffLayout).toBe("split");
     expect(other.sidebarHidden).toBe(true);
-    expect(other.diffFollowsFocus).toBe(false);
+    expect(other.diffFollowsFocus).toBe(true);
     expect(diffLayouts).toContain(other.diffLayout);
     expect(themes).toContain(other.theme);
     expect(sidebarViews).toContain(other.sidebar);

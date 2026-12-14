@@ -7,4 +7,4 @@ single-key-shortcuts = false
 changed-only = true
 diff-layout = "split"
 sidebar-hidden = true
-diff-follows-focus = false
+diff-follows-focus = true

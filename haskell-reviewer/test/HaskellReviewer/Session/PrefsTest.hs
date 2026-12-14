@@ -83,14 +83,15 @@ tests =
           BS.readFile path >>= (@?= "{\"version\":1,\"sidebarHidden\":true}\n")
           (b, _) <- fileStore path
           b.current >>= (@?= sidebarHiddenOn (effectiveOf config)),
-      testCase "diff follows focus: saved, read back by another store" $
+      testCase "diff follows focus: an old ui.json value is ignored and kept" $
         withState $ \_ path -> do
+          writeState path "{\"version\":1,\"diffFollowsFocus\":true}\n"
           (a, _) <- fileStore path
-          r <- a.update =<< patch "{\"diffFollowsFocus\":false}"
-          r @?= followsOff (effectiveOf config)
-          BS.readFile path >>= (@?= "{\"version\":1,\"diffFollowsFocus\":false}\n")
-          (b, _) <- fileStore path
-          b.current >>= (@?= followsOff (effectiveOf config)),
+          a.current >>= (@?= effectiveOf config)
+          r <- a.update =<< patch "{\"theme\":\"dark\"}"
+          r.diffFollowsFocus @?= False
+          BS.readFile path
+            >>= (@?= "{\"version\":1,\"theme\":\"dark\",\"diffFollowsFocus\":true}\n"),
       testCase "two stores on one file: both keys survive, each sees the other" $
         withState $ \_ path -> do
           (a, _) <- fileStore path
@@ -359,7 +360,7 @@ config =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
-      diffFollowsFocus = True
+      diffFollowsFocus = False
     }
 
 effectiveOf :: UiDefaults -> Effective
@@ -375,8 +376,8 @@ effectiveOf d =
       diffFollowsFocus = d.diffFollowsFocus
     }
 
--- | Shortcuts on, changed only off, layout unified, sidebar shown, diff
--- follows focus: the defaults.
+-- | The defaults: shortcuts on, changed only off, layout unified, sidebar
+-- shown, diff follows focus off.
 eff :: Theme -> Bool -> SidebarView -> Effective
 eff t e s =
   Effective
@@ -387,7 +388,7 @@ eff t e s =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
-      diffFollowsFocus = True
+      diffFollowsFocus = False
     }
 
 shortcutsOff :: Effective -> Effective
@@ -440,19 +441,6 @@ sidebarHiddenOn e =
       diffLayout = e.diffLayout,
       sidebarHidden = True,
       diffFollowsFocus = e.diffFollowsFocus
-    }
-
-followsOff :: Effective -> Effective
-followsOff e =
-  Effective
-    { theme = e.theme,
-      exportedOnly = e.exportedOnly,
-      sidebar = e.sidebar,
-      singleKeyShortcuts = e.singleKeyShortcuts,
-      changedOnly = e.changedOnly,
-      diffLayout = e.diffLayout,
-      sidebarHidden = e.sidebarHidden,
-      diffFollowsFocus = False
     }
 
 -- | A temp state dir and where ui.json goes in it.

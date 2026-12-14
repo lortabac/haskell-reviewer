@@ -132,16 +132,12 @@ describe("PrefsProvider", () => {
     expect(JSON.parse(init.body as string)).toEqual({ sidebarHidden: true });
   });
 
-  it("diff follows focus: on at first, a set posts only that key", () => {
+  it("diff follows focus: off at first, only read, never posted", () => {
     const fetch = stubFetch({});
     mount();
-    expect(current().diffFollowsFocus()).toBe(true);
-    current().setDiffFollowsFocus(false);
     expect(current().diffFollowsFocus()).toBe(false);
-    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toEqual({
-      diffFollowsFocus: false,
-    });
+    expect("setDiffFollowsFocus" in current()).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("a click that doesn't change the value is a no-op: no POST (round 2)", () => {
@@ -154,7 +150,6 @@ describe("PrefsProvider", () => {
     current().setChangedOnly(false); // already off
     current().setDiffLayout("unified"); // already unified
     current().setSidebarHidden(false); // already shown
-    current().setDiffFollowsFocus(true); // already on
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -265,7 +260,7 @@ describe("PrefsProvider", () => {
       changedOnly: true,
       diffLayout: "split",
       sidebarHidden: true,
-      diffFollowsFocus: false,
+      diffFollowsFocus: true,
     });
     await vi.waitFor(() => {
       expect(current().theme()).toBe("dark");
@@ -276,7 +271,8 @@ describe("PrefsProvider", () => {
     expect(current().changedOnly()).toBe(true);
     expect(current().diffLayout()).toBe("split");
     expect(current().sidebarHidden()).toBe(true);
-    expect(current().diffFollowsFocus()).toBe(false);
+    // Never saved from the page: the late GET's value is read.
+    expect(current().diffFollowsFocus()).toBe(true);
   });
 
   it("failure keeps the chosen value and shows a polite status", async () => {

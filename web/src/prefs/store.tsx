@@ -1,7 +1,8 @@
 // The UI preferences (theme, exported only, sidebar view, single-key
-// shortcuts, changed only, diff layout, sidebar hidden, diff follows
-// focus): kept in a signal each, changed optimistically, saved with
-// api/prefs (D-197, D-203). The first GET happens in main.tsx, before
+// shortcuts, changed only, diff layout, sidebar hidden): kept in a
+// signal each, changed optimistically, saved with api/prefs (D-197,
+// D-203). Diff follows focus is only read: it comes from config.toml
+// and is never saved (D-409). The first GET happens in main.tsx, before
 // render (so the theme is right from the first paint); this provider
 // only takes that value and keeps it in sync with the server from then
 // on.
@@ -42,13 +43,12 @@ export interface PrefsApi {
   sidebarHidden: Accessor<boolean>;
   setSidebarHidden: (v: boolean) => void;
   diffFollowsFocus: Accessor<boolean>;
-  setDiffFollowsFocus: (v: boolean) => void;
   // A save failed: a polite status for the header's live region. Clears
   // once every key's latest save has succeeded.
   status: Accessor<string | undefined>;
 }
 
-type Key = keyof Prefs;
+type Key = Exclude<keyof Prefs, "diffFollowsFocus">;
 const keys: readonly Key[] = [
   "theme",
   "exportedOnly",
@@ -57,7 +57,6 @@ const keys: readonly Key[] = [
   "changedOnly",
   "diffLayout",
   "sidebarHidden",
-  "diffFollowsFocus",
 ];
 
 const PrefsContext = createContext<PrefsApi>();
@@ -129,7 +128,6 @@ export function PrefsProvider(
     changedOnly: false,
     diffLayout: false,
     sidebarHidden: false,
-    diffFollowsFocus: false,
   };
   // A plain promise, read once (not a reactive value): no effect
   // needed, but onMount gives eslint-plugin-solid the "one-time" scope
@@ -143,8 +141,7 @@ export function PrefsProvider(
       if (!touched.changedOnly) setChangedOnlySignal(p.changedOnly);
       if (!touched.diffLayout) setDiffLayoutSignal(p.diffLayout);
       if (!touched.sidebarHidden) setSidebarHiddenSignal(p.sidebarHidden);
-      if (!touched.diffFollowsFocus)
-        setDiffFollowsFocusSignal(p.diffFollowsFocus);
+      setDiffFollowsFocusSignal(p.diffFollowsFocus);
     });
   });
 
@@ -163,7 +160,6 @@ export function PrefsProvider(
     changedOnly: 0,
     diffLayout: 0,
     sidebarHidden: 0,
-    diffFollowsFocus: 0,
   };
   const failed: Record<Key, boolean> = {
     theme: false,
@@ -173,7 +169,6 @@ export function PrefsProvider(
     changedOnly: false,
     diffLayout: false,
     sidebarHidden: false,
-    diffFollowsFocus: false,
   };
   const updateStatus = (): void => {
     setStatus(
@@ -188,7 +183,7 @@ export function PrefsProvider(
   // localhost; the window is a few ms (D-200's Note [Saving
   // preferences]), and the client's own value is never touched by
   // either answer (C2) either way.
-  const save = (key: Key, patch: Partial<Prefs>): void => {
+  const save = (key: Key, patch: Partial<Pick<Prefs, Key>>): void => {
     const mine = ++latest[key];
     postJson("/api/prefs", patch, decodePrefs).then(
       (r) => {
@@ -259,12 +254,6 @@ export function PrefsProvider(
       save("sidebarHidden", { sidebarHidden: v });
     },
     diffFollowsFocus,
-    setDiffFollowsFocus: (v) => {
-      if (v === diffFollowsFocus()) return;
-      touched.diffFollowsFocus = true;
-      setDiffFollowsFocusSignal(v);
-      save("diffFollowsFocus", { diffFollowsFocus: v });
-    },
     status,
   };
   return (

@@ -237,9 +237,6 @@ test("a hash URL focuses its entry, opening its group", async ({
     "aria-expanded",
     "true",
   );
-  // Its diff follows (D-404): wait for it before the next page load,
-  // else WebKit reports the cut fetch as a page error.
-  await expect(entry(page, "fmtF").locator(".decl-diff .dd-box")).toBeVisible();
   await openChanges(page, server, "#Nope@val%3Ax");
   await expect(status(page)).toHaveText("Entry not found.");
 });
@@ -409,9 +406,7 @@ test("an old ?only=movements URL shows everything, and drops it", async ({
   await expect(main(page).locator(".changes-summary")).toHaveText(
     "44 entries in 21 modules.",
   );
-  await expect(
-    main(page).getByRole("checkbox", { name: "Movements only" }),
-  ).toHaveCount(0);
+  await expect(main(page).getByRole("checkbox")).toHaveCount(0);
 });
 
 // Boxes of the open group's heading, a module's h3 and an entry.
@@ -769,9 +764,6 @@ test("instance bundles: one j stop; s opens, then members; Back keeps it open", 
   await focusedIs(page, "type Env");
   await page.keyboard.press("k");
   await expect(fresh).toBeFocused();
-  // Diff follows focus never opens it. It would open 120 ms after the
-  // move (followDelay): 300 ms is well past that.
-  await page.waitForTimeout(300);
   await expect(bundleButton(page, "Fresh")).toHaveAttribute(
     "aria-expanded",
     "false",

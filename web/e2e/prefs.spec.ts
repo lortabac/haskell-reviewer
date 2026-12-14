@@ -5,13 +5,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./support/fixtures";
 import { expectNoAxeViolations as axe } from "./support/a11y";
+import { followOn, writeConfig } from "./support/config";
 import { settle } from "./support/settle";
-
-async function writeConfig(configHome: string, toml: string): Promise<void> {
-  const dir = join(configHome, "haskell-reviewer");
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "config.toml"), toml);
-}
 
 // The theme is in the ⋯ menu (D-364).
 const settings = (page: Page) => page.getByRole("button", { name: "Settings" });
@@ -98,34 +93,54 @@ test("config default: Light wins over it, and survives a restart", async ({
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
-test("diff follows focus: config off; a click wins and survives a restart", async ({
+test("diff follows focus: config only; ui.json and POST can't turn it on", async ({
   page,
   startServer,
   semanticProject,
   xdg,
 }) => {
-  await writeConfig(xdg.configHome, "[ui]\ndiff-follows-focus = false\n");
+  // An old checkbox saved it in ui.json.
+  const state = join(xdg.stateHome, "haskell-reviewer");
+  await mkdir(state, { recursive: true });
+  await writeFile(
+    join(state, "ui.json"),
+    '{"version":1,"diffFollowsFocus":true}\n',
+  );
   const opts = { root: semanticProject.root, diff: "HEAD~1..HEAD" };
-  const box = page.getByRole("checkbox", { name: "Diff follows focus" });
+  const getFollow = () =>
+    page.evaluate(() =>
+      fetch("api/prefs")
+        .then((r) => r.json())
+        .then((p: { diffFollowsFocus: boolean }) => p.diffFollowsFocus),
+    );
   const a = await startServer(opts);
   await a.waitForLog(/indexing: done/, 20_000);
   await page.goto(a.base + "changes");
-  await expect(box).not.toBeChecked();
-  const saved = prefsPostSaved(page);
-  await box.check();
-  await saved;
-  await expect(box).toBeChecked();
-  await settle(page);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(await getFollow()).toBe(false);
+  await expect(page.locator("#main").getByRole("checkbox")).toHaveCount(0);
+  // Not from the page: the console would log the 400 as an error.
+  const post = await page.request.post(a.base + "api/prefs", {
+    headers: { Origin: new URL(a.base).origin },
+    data: { diffFollowsFocus: true },
+  });
+  const status = [post.status(), await post.text()];
+  expect(status).toEqual([400, 'unknown preference "diffFollowsFocus"']);
+  expect(await getFollow()).toBe(false);
   await a.stop();
 
+  await writeConfig(xdg.configHome, followOn);
   const b = await startServer(opts);
   await b.waitForLog(/indexing: done/, 20_000);
   await page.goto(b.base + "changes");
-  await expect(box).toBeChecked();
-  const prefs: unknown = await page.evaluate(() =>
-    fetch("api/prefs").then((r) => r.json()),
-  );
-  expect(prefs).toMatchObject({ diffFollowsFocus: true });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(await getFollow()).toBe(true);
+  const entry = page.locator("section.change-entry:visible").first();
+  await entry.focus();
+  await page.keyboard.press("j");
+  await expect(
+    page.locator("section.change-entry:focus .change-diff-toggle").first(),
+  ).toHaveAttribute("aria-expanded", "true");
 });
 
 test("System follows the OS live, no override", async ({

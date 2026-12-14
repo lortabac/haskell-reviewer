@@ -1,11 +1,10 @@
 // The diff layout pref (D-345): the View menu's Layout items (D-366),
 // `u`, ?layout= override, config default, restart. fixtures/repos/diffview.sh, --diff HEAD~1..HEAD.
 import type { Locator, Page } from "@playwright/test";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { expect, test } from "./support/fixtures";
 import { pickView, viewButton, viewItem, viewMenu } from "./support/menu";
 import type { Server } from "./support/server";
+import { writeConfig } from "./support/config";
 import { settle } from "./support/settle";
 
 const diff = "HEAD~1..HEAD";
@@ -49,12 +48,6 @@ const savedLayout = (page: Page, server: Server): Promise<unknown> =>
     const r = await fetch(url + "api/prefs");
     return ((await r.json()) as { diffLayout: string }).diffLayout;
   }, server.base);
-
-async function writeConfig(configHome: string, toml: string): Promise<void> {
-  const dir = join(configHome, "haskell-reviewer");
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "config.toml"), toml);
-}
 
 const status = (page: Page) => page.locator(".keys-status");
 
