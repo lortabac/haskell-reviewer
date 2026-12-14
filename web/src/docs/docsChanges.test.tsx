@@ -182,13 +182,12 @@ describe("docs change badges", () => {
     const { main } = open();
     await loaded(main);
     await vi.waitFor(() =>
-      expect(main.querySelector("details.docs-removed")).not.toBeNull(),
+      expect(main.querySelector("section.docs-removed")).not.toBeNull(),
     );
-    const d = main.querySelector<HTMLDetailsElement>("details.docs-removed");
-    expect(d?.open).toBe(false);
-    expect(d?.querySelector("summary h2")?.textContent).toBe(
-      "Removed in this change (1)",
-    );
+    const d = main.querySelector<HTMLElement>("section.docs-removed");
+    const button = d?.querySelector(":scope > h2 > button");
+    expect(button?.getAttribute("aria-expanded")).toBe("false");
+    expect(button?.textContent).toBe("Removed in this change (1)");
     const links = [...(d?.querySelectorAll("li a") ?? [])].map((a) => [
       a.textContent,
       a.getAttribute("href"),
@@ -206,7 +205,7 @@ describe("docs change badges", () => {
     await vi.waitFor(() =>
       expect(main.querySelector("a.decl-change")).not.toBeNull(),
     );
-    expect(main.querySelector("details.docs-removed")).toBeNull();
+    expect(main.querySelector("section.docs-removed")).toBeNull();
     expect(badges(main).map((b) => b[0])).toEqual([
       "signature changed",
       "body changed",
@@ -420,10 +419,10 @@ describe("docs change badges", () => {
     const { main } = open();
     await loaded(main);
     await vi.waitFor(() =>
-      expect(main.querySelector("details.docs-removed")).not.toBeNull(),
+      expect(main.querySelector("section.docs-removed")).not.toBeNull(),
     );
-    const d = main.querySelector<HTMLDetailsElement>("details.docs-removed")!;
-    d.open = true;
+    const d = main.querySelector<HTMLElement>("section.docs-removed")!;
+    d.querySelector<HTMLElement>(":scope > h2 > button")!.click();
     d.querySelector<HTMLElement>("li a")!.focus();
     press("3", "Digit3");
     await vi.waitFor(() =>

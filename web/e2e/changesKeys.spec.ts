@@ -359,7 +359,9 @@ for (const t of themes) {
 
 // Diff follows focus (D-404).
 const openEntries = (page: Page): Locator =>
-  main(page).locator("details.change-group[open] section.change-entry");
+  main(page).locator(
+    'section.change-group:has(> h2 > button[aria-expanded="true"]) section.change-entry',
+  );
 const toggleOf = (e: Locator): Locator => e.locator(".change-diff-toggle");
 // The diff box has something in it: rows, or a note.
 const diffIn = (e: Locator): Locator => e.locator(".decl-diff > *").first();
@@ -557,8 +559,13 @@ test("3 from a derived instance's line: its entry, its bundle open (D-405)", asy
   const b = main(page).locator(
     'section.change-bundle[data-key="bundle:head Bundle added instance Fresh"]',
   );
-  await expect(b.locator(":scope > details")).toHaveAttribute("open", "");
-  const focused = b.locator(":scope > details > section.change-entry:focus");
+  await expect(b.locator(":scope > h4 > button")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  const focused = b.locator(
+    ":scope > .disclosure-panel > section.change-entry:focus",
+  );
   await expect(focused).toHaveCount(1);
   await expect(focused.locator(".change-title")).toHaveText(
     /^instance \w+ Fresh$/,

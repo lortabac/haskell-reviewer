@@ -175,12 +175,8 @@
   margin: var(--space-3) 0;
 }
 
-.docs-removed > summary {
-  cursor: pointer;
-}
-
-.docs-removed > summary > h2 {
-  display: inline;
+.docs-removed > h2 {
+  margin: 0;
 }
 
 .docs-removed-list {

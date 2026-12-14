@@ -36,7 +36,8 @@ export function trackHeight(
 
 // A group closed from its stuck heading: the page shrinks above the
 // view and the heading goes off the top. Bring it back.
-export function keepClosedInView(d: HTMLDetailsElement): void {
-  if (!d.open && d.getBoundingClientRect().top < 0)
-    d.scrollIntoView({ block: "start" });
+// el: the section; open: its state now.
+export function keepClosedInView(el: HTMLElement, open: boolean): void {
+  if (!open && el.getBoundingClientRect().top < 0)
+    el.scrollIntoView({ block: "start" });
 }

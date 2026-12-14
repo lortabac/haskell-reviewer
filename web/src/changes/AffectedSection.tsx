@@ -26,6 +26,7 @@ import { docsHref } from "../api/module";
 import { useGeneration } from "../events/generation";
 import { type Answered, createRefetchLoop } from "../events/refetchLoop";
 import { lineHref } from "../files/paths";
+import { Disclosure } from "../ui/Disclosure";
 import { Reason } from "../ui/Reason";
 import { keepClosedInView, trackHeight } from "../ui/stickyHeight";
 import {
@@ -93,23 +94,23 @@ export function AffectedSection(props: AffectedProps): JSX.Element {
     setState({ kind: "ready", value: a });
     return { generation: a.generation, partial: a.partial };
   };
-  let details: HTMLDetailsElement | undefined;
-  let summary: HTMLElement | undefined;
+  let section: HTMLElement | undefined;
+  let h2: HTMLElement | undefined;
   onMount(() => {
-    if (details !== undefined && summary !== undefined)
-      onCleanup(trackHeight(summary, details, "--changes-sum-h"));
+    if (section !== undefined && h2 !== undefined)
+      onCleanup(trackHeight(h2, section, "--changes-sum-h"));
   });
   // Back to a followed user: wait for an answer that draws its row.
   let want = untrack(() => props.restoreUser);
   createEffect(
     on(ready, (a) => {
       if (want === undefined || a === undefined) return;
-      // Next frame: the rows are drawn and a just-opened details shows.
+      // Next frame: the rows are drawn and a just-opened panel shows.
       const f = requestAnimationFrame(() => {
         const k = want;
         if (k === undefined) return;
         const el = [
-          ...(details?.querySelectorAll<HTMLElement>("li.affected-user") ?? []),
+          ...(section?.querySelectorAll<HTMLElement>("li.affected-user") ?? []),
         ].find((x) => x.dataset.key === k);
         if (el === undefined && a.partial) return;
         want = undefined;
@@ -119,66 +120,68 @@ export function AffectedSection(props: AffectedProps): JSX.Element {
     }),
   );
   return (
-    <details
-      class="changes-affected"
-      open={untrack(open)}
-      ref={(el) => (details = el)}
-      on:toggle={(ev) => {
-        const o = ev.currentTarget.open;
-        keepClosedInView(ev.currentTarget);
-        if (o === untrack(open)) return;
-        // Asked again: say so, not the old failure.
-        if (o && untrack(state).kind === "failed")
-          setState({ kind: "loading" });
-        setOpen(o);
-        props.onToggle(o);
-      }}
-    >
-      {/* The tip on the summary: hover and keyboard focus show it, Esc
+    <section class="changes-affected" ref={(el) => (section = el)}>
+      {/* The tip on the button: hover and keyboard focus show it, Esc
           hides it (ui/tips.ts). */}
-      <summary
-        aria-describedby={tipId}
-        data-tip={affectedTexts.heuristicTip}
-        ref={(el) => (summary = el)}
+      <Disclosure
+        level={2}
+        open={untrack(open)}
+        headingRef={(el) => (h2 = el)}
+        buttonAttrs={{
+          "aria-describedby": tipId,
+          "data-tip": affectedTexts.heuristicTip,
+        }}
+        title={
+          <>
+            {affectedTexts.title}{" "}
+            <span class="change-flag changes-heuristic">
+              {affectedTexts.heuristic}
+            </span>
+          </>
+        }
+        onToggle={(o) => {
+          if (section !== undefined) keepClosedInView(section, o);
+          // Asked again: say so, not the old failure.
+          if (o && untrack(state).kind === "failed")
+            setState({ kind: "loading" });
+          setOpen(o);
+          props.onToggle(o);
+        }}
       >
-        <h2>{affectedTexts.title}</h2>{" "}
-        <span class="change-flag changes-heuristic">
-          {affectedTexts.heuristic}
-        </span>
-      </summary>
-      <Reason id={tipId} why={affectedTexts.heuristicTip} />
-      <Show when={asking()}>
-        <Fetcher take={take} />
-      </Show>
-      <Switch>
-        <Match when={state().kind === "failed" && ready() === undefined}>
-          <p>{affectedTexts.failed}</p>
-        </Match>
-        <Match when={ready()}>
-          {(a) => (
-            <>
-              <p class="changes-affected-summary">
-                {a().total === 0
-                  ? affectedTexts.none
-                  : affectedCountText(a().users.length, a().total)}
-              </p>
-              <Show when={a().partial}>
-                <p class="refs-partial">
-                  <span class="refs-badge">{affectedTexts.partial}</span>{" "}
-                  {affectedTexts.stillIndexing}
+        <Reason id={tipId} why={affectedTexts.heuristicTip} />
+        <Show when={asking()}>
+          <Fetcher take={take} />
+        </Show>
+        <Switch>
+          <Match when={state().kind === "failed" && ready() === undefined}>
+            <p>{affectedTexts.failed}</p>
+          </Match>
+          <Match when={ready()}>
+            {(a) => (
+              <>
+                <p class="changes-affected-summary">
+                  {a().total === 0
+                    ? affectedTexts.none
+                    : affectedCountText(a().users.length, a().total)}
                 </p>
-              </Show>
-              <For each={rows.modules}>
-                {(m) => <ModuleView module={m} page={props} />}
-              </For>
-            </>
-          )}
-        </Match>
-        <Match when={true}>
-          <p>{affectedTexts.loading}</p>
-        </Match>
-      </Switch>
-    </details>
+                <Show when={a().partial}>
+                  <p class="refs-partial">
+                    <span class="refs-badge">{affectedTexts.partial}</span>{" "}
+                    {affectedTexts.stillIndexing}
+                  </p>
+                </Show>
+                <For each={rows.modules}>
+                  {(m) => <ModuleView module={m} page={props} />}
+                </For>
+              </>
+            )}
+          </Match>
+          <Match when={true}>
+            <p>{affectedTexts.loading}</p>
+          </Match>
+        </Switch>
+      </Disclosure>
+    </section>
   );
 }
 

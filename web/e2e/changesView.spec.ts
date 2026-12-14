@@ -39,15 +39,20 @@ async function openChanges(page: Page, server: Server, hash = "") {
   await expect(entries(page).first()).toBeVisible();
 }
 
-// An instance bundle (D-405) by its subject, and its details.
+// An instance bundle (D-405) by its subject, and its toggle (D-408).
 const bundle = (page: Page, subject: string): Locator =>
   entries(page).filter({
-    has: page.locator(":scope > details > summary .change-title", {
+    has: page.locator(":scope > h4 > button > .change-title", {
       hasText: new RegExp(`^instances of ${subject} \\(\\d+\\)$`),
     }),
   });
-const bundleDetails = (page: Page, subject: string): Locator =>
-  bundle(page, subject).locator(":scope > details");
+const bundleButton = (page: Page, subject: string): Locator =>
+  bundle(page, subject).locator(":scope > h4 > button");
+// A group by its change, and the button in a section's heading.
+const group = (page: Page, change: string): Locator =>
+  main(page).locator(`section.change-group[data-change="${change}"]`);
+const toggleOf = (section: Locator): Locator =>
+  section.locator(":scope > h2 > button");
 
 // The focused entry's title, once it has one.
 async function focusedIs(page: Page, title: string) {
@@ -62,7 +67,7 @@ test("groups in order, closed ones, heads with marks", async ({
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
   await expect(main(page).locator("h1")).toHaveText("Changes");
-  await expect(main(page).locator("details.change-group h2")).toHaveText([
+  await expect(main(page).locator("section.change-group > h2")).toHaveText([
     "Signature changes (14)",
     "Added (18)",
     "Removed (3)",
@@ -71,10 +76,10 @@ test("groups in order, closed ones, heads with marks", async ({
     "Moved or renamed only (2)",
     "Formatting only (2)",
   ]);
-  const groups = main(page).locator("details.change-group");
-  await expect(groups.nth(5)).not.toHaveAttribute("open", /.*/);
-  await expect(groups.nth(6)).not.toHaveAttribute("open", /.*/);
-  await expect(groups.nth(0)).toHaveAttribute("open", "");
+  const toggles = main(page).locator("section.change-group > h2 > button");
+  await expect(toggles.nth(5)).toHaveAttribute("aria-expanded", "false");
+  await expect(toggles.nth(6)).toHaveAttribute("aria-expanded", "false");
+  await expect(toggles.nth(0)).toHaveAttribute("aria-expanded", "true");
   await expect(main(page).locator(".changes-summary")).toHaveText(
     "44 entries in 21 modules.",
   );
@@ -228,9 +233,10 @@ test("a hash URL focuses its entry, opening its group", async ({
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server, "#Fmt@val%3AfmtF");
   await focusedIs(page, "fmtF");
-  await expect(
-    main(page).locator('details.change-group[data-change="formatting"]'),
-  ).toHaveAttribute("open", "");
+  await expect(toggleOf(group(page, "formatting"))).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   // Its diff follows (D-404): wait for it before the next page load,
   // else WebKit reports the cut fetch as a page error.
   await expect(entry(page, "fmtF").locator(".decl-diff .dd-box")).toBeVisible();
@@ -290,8 +296,11 @@ test("no sideways scroll: 1280, 1024, 768, 320, diffs open, wide font", async ({
   }
   // Open instance bundles too (D-405); App's has a long label list.
   for (const b of ["Kept", "App"]) {
-    await bundle(page, b).locator(":scope > details > summary").click();
-    await expect(bundleDetails(page, b)).toHaveAttribute("open", "");
+    await bundleButton(page, b).click();
+    await expect(bundleButton(page, b)).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   }
   await expect(bundle(page, "App").locator(".change-bundle-labels")).toHaveText(
     "Applicative, Functor, Monad, MonadReader Env App, MonadState S App",
@@ -361,7 +370,9 @@ test("Show as removed + added, Pair again; Back keeps the split", async ({
   await expect(status(page)).toHaveText("Shown as removed + added.");
   await focusedIs(page, "newBody");
   const groupOf = (t: string) =>
-    entry(page, t).locator("xpath=ancestor::details[1]");
+    entry(page, t).locator(
+      "xpath=ancestor::section[contains(@class, 'change-group')][1]",
+    );
   await expect(groupOf("newBody")).toHaveAttribute("data-change", "added");
   await expect(groupOf("oldBody")).toHaveAttribute("data-change", "removed");
   await expect(entry(page, "oldBody").locator(".change-flag")).toHaveText(
@@ -403,7 +414,7 @@ test("an old ?only=movements URL shows everything, and drops it", async ({
   ).toHaveCount(0);
 });
 
-// Boxes of the open group's summary, a module's h3 and an entry.
+// Boxes of the open group's heading, a module's h3 and an entry.
 async function box(l: Locator) {
   const b = await l.boundingBox();
   if (b === null) throw new Error("not shown");
@@ -418,12 +429,10 @@ test("sticky: the group's and the module's headings; j; closing", async ({
 }) => {
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
-  const group = main(page).locator(
-    'details.change-group[data-change="signature"]',
-  );
-  const summary = group.locator("> summary");
+  const sig = group(page, "signature");
+  const heading = sig.locator("> h2");
   // A module with two entries or more, so its h3 can stick.
-  const mod = group
+  const mod = sig
     .locator("section.change-module")
     .filter({
       has: page.locator("section.change-entry + section.change-entry"),
@@ -437,9 +446,9 @@ test("sticky: the group's and the module's headings; j; closing", async ({
       window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY + 5),
     );
     await expect
-      .poll(async () => Math.abs((await box(summary)).top))
+      .poll(async () => Math.abs((await box(heading)).top))
       .toBeLessThanOrEqual(1);
-    const s = await box(summary);
+    const s = await box(heading);
     await expect
       .poll(async () => Math.abs((await box(h3)).top - s.bottom))
       .toBeLessThanOrEqual(1);
@@ -462,10 +471,10 @@ test("sticky: the group's and the module's headings; j; closing", async ({
       .poll(async () => (await box(button)).top - (await box(h3)).bottom)
       .toBeGreaterThanOrEqual(-1);
   }
-  // A click on the stuck summary closes the group: it stays in view.
-  await summary.click();
-  await expect(group).not.toHaveAttribute("open", /.*/);
-  await expect(summary).toBeInViewport();
+  // A click on the stuck heading closes the group: it stays in view.
+  await toggleOf(sig).click();
+  await expect(toggleOf(sig)).toHaveAttribute("aria-expanded", "false");
+  await expect(heading).toBeInViewport();
 });
 
 test("titles and module names: underlined on hover and focus only", async ({
@@ -507,7 +516,7 @@ test("Other changes: a line each, links to the file diff", async ({
 }) => {
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
-  const others = main(page).locator("details.changes-others");
+  const others = main(page).locator("section.changes-others");
   await expect(others.locator("h2")).toHaveText("Other changes (12)");
   await expect(others.locator("li")).toHaveCount(12);
   await others.getByRole("link", { name: "splice, line 7" }).click();
@@ -543,7 +552,7 @@ for (const t of themes) {
     await openChanges(page, server);
     // Open the closed groups too.
     const closed = main(page).locator(
-      "details.change-group:not([open]) > summary",
+      'section.change-group > h2 > button[aria-expanded="false"]',
     );
     await expect(closed).toHaveCount(2);
     await closed.first().click();
@@ -563,8 +572,11 @@ for (const t of themes) {
       .click();
     await expect(entry(page, "oldBody")).toBeVisible();
     // One instance bundle open, one closed (D-405).
-    await bundle(page, "Kept").locator(":scope > details > summary").click();
-    await expect(bundleDetails(page, "Kept")).toHaveAttribute("open", "");
+    await bundleButton(page, "Kept").click();
+    await expect(bundleButton(page, "Kept")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     await expectNoAxeViolations(page, `changes, ready (${t.scheme})`);
     // Scrolled (headings stuck), an entry hovered: its row shows.
     await page.setViewportSize({ width: 1024, height: 500 });
@@ -574,6 +586,158 @@ for (const t of themes) {
   });
 }
 
+// Section headings hold their toggle (D-408). getByRole and aria
+// snapshots come from Playwright's own code, the same in every engine:
+// they guard the markup, not a browser's real tree (see the CDP test).
+const groupNames = [
+  "Signature changes (14)",
+  "Added (18)",
+  "Removed (3)",
+  "Body changes (4)",
+  "Docs changes (1)",
+  "Moved or renamed only (2)",
+  "Formatting only (2)",
+];
+const h2Names = [
+  ...groupNames,
+  "Other changes (12)",
+  "Affected (not modified) heuristic",
+];
+
+test("section headings are headings holding their button", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const m = main(page);
+  await expect(m.getByRole("heading", { level: 2 })).toHaveText(h2Names);
+  for (const name of h2Names) {
+    const h = m.getByRole("heading", { level: 2, name, exact: true });
+    const b = h.getByRole("button", { name, exact: true });
+    await expect(b).toHaveCount(1);
+    const was = await b.getAttribute("aria-expanded");
+    expect(was === "true" || was === "false").toBe(true);
+    const panel = page.locator(`#${await b.getAttribute("aria-controls")}`);
+    if (was === "true") await expect(panel).not.toHaveAttribute("hidden");
+    else await expect(panel).toHaveAttribute("hidden");
+  }
+  await expect(m.getByRole("heading", { level: 2, name: groupNames[0] }))
+    .toMatchAriaSnapshot(`
+    - heading "Signature changes (14)" [level=2]:
+      - button "Signature changes (14)" [expanded]
+  `);
+  // A click flips the state and the panel.
+  const fmt = m.getByRole("button", { name: "Formatting only (2)" });
+  const fmtPanel = page.locator(`#${await fmt.getAttribute("aria-controls")}`);
+  await expect(fmt).toHaveAttribute("aria-expanded", "false");
+  await expect(fmtPanel).toBeHidden();
+  await fmt.click();
+  await expect(
+    m.getByRole("button", { name: "Formatting only (2)", expanded: true }),
+  ).toBeVisible();
+  await expect(fmtPanel).not.toHaveAttribute("hidden");
+  await expect(fmtPanel).toBeVisible();
+  await fmt.click();
+  await expect(fmt).toHaveAttribute("aria-expanded", "false");
+  await expect(fmtPanel).toBeHidden();
+  // A bundle: an h4 holding its button; members are h5 once open.
+  const kept = m.getByRole("heading", {
+    level: 4,
+    name: /^instances of Kept \(2\)/,
+  });
+  await expect(kept).toHaveCount(1);
+  const keptButton = kept.getByRole("button", { expanded: false });
+  await expect(keptButton).toHaveCount(1);
+  // The region's name is the title alone, not the labels.
+  await expect(bundle(page, "Kept")).toHaveAccessibleName(
+    "instances of Kept (2)",
+  );
+  await keptButton.click();
+  await expect(kept.getByRole("button", { expanded: true })).toBeVisible();
+  await expect(
+    bundle(page, "Kept").getByRole("heading", { level: 5 }),
+  ).toHaveText(["instance Show Kept", "instance Eq Kept"]);
+});
+
+// Find in page opens a closed group (D-408): its panel is
+// hidden="until-found" and beforematch opens it. A text fragment runs
+// the same search as find in page.
+test("a text match opens a closed group", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  // Without until-found the panel is plain hidden: nothing to test.
+  test.skip(
+    !(await page.evaluate(() => "onbeforematch" in HTMLElement.prototype)),
+    "no hidden=until-found",
+  );
+  const fmt = toggleOf(group(page, "formatting"));
+  await expect(fmt).toHaveAttribute("aria-expanded", "false");
+  const panel = page.locator(`#${await fmt.getAttribute("aria-controls")}`);
+  await expect(panel).toHaveAttribute("hidden", "until-found");
+  await page.goto(server.base + "changes#:~:text=fmtF");
+  await expect(fmt).toHaveAttribute("aria-expanded", "true");
+  await expect(panel).not.toHaveAttribute("hidden");
+  await expect(entry(page, "fmtF")).toBeVisible();
+});
+
+interface AXNode {
+  nodeId: string;
+  ignored: boolean;
+  role?: { value?: unknown };
+  name?: { value?: unknown };
+  properties?: { name: string; value: { value?: unknown } }[];
+  childIds?: string[];
+}
+
+// Chromium's real accessibility tree (CDP): the only engine where we
+// can read it. Firefox and WebKit trees can't be read from Playwright.
+test("Chromium's tree: section headings with their buttons", async ({
+  page,
+  browserName,
+  startServer,
+  semanticProject,
+}) => {
+  test.skip(browserName !== "chromium", "CDP is Chromium only");
+  const server = await start(startServer, semanticProject.root);
+  await openChanges(page, server);
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = (await cdp.send("Accessibility.getFullAXTree")) as {
+    nodes: AXNode[];
+  };
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const prop = (n: AXNode, p: string) =>
+    n.properties?.find((x) => x.name === p)?.value.value;
+  // Each heading: one per name, not ignored, its level, and a button
+  // inside with an expanded state.
+  const check = (name: string | RegExp, level: number) => {
+    const hs = nodes.filter(
+      (n) =>
+        n.role?.value === "heading" &&
+        (typeof name === "string"
+          ? n.name?.value === name
+          : name.test(String(n.name?.value))),
+    );
+    expect(hs, String(name)).toHaveLength(1);
+    const h = hs[0]!;
+    expect(h.ignored).toBe(false);
+    expect(prop(h, "level")).toBe(level);
+    const buttons = (h.childIds ?? [])
+      .map((c) => byId.get(c))
+      .filter((c) => c?.role?.value === "button");
+    expect(buttons, String(name)).toHaveLength(1);
+    expect(typeof prop(buttons[0]!, "expanded")).toBe("boolean");
+  };
+  for (const name of h2Names) check(name, 2);
+  for (const s of ["Fresh", "App", "Kept"])
+    check(new RegExp(`^instances of ${s} \\(\\d+\\)`), 4);
+});
+
 test("instance bundles: one j stop; s opens, then members; Back keeps it open", async ({
   page,
   startServer,
@@ -582,13 +746,16 @@ test("instance bundles: one j stop; s opens, then members; Back keeps it open", 
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
   const fresh = bundle(page, "Fresh");
-  await expect(fresh.locator(":scope > details > summary")).toContainText(
+  await expect(fresh.locator(":scope > h4 > button")).toContainText(
     "instances of Fresh (3)",
   );
   await expect(fresh.locator(".change-bundle-labels")).toHaveText(
     "Eq, Ord, Show",
   );
-  await expect(bundleDetails(page, "Fresh")).not.toHaveAttribute("open", /.*/);
+  await expect(bundleButton(page, "Fresh")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   // Right after the type's own entry.
   await expect(
     entry(page, "type Fresh").locator("xpath=following-sibling::section[1]"),
@@ -605,9 +772,15 @@ test("instance bundles: one j stop; s opens, then members; Back keeps it open", 
   // Diff follows focus never opens it. It would open 120 ms after the
   // move (followDelay): 300 ms is well past that.
   await page.waitForTimeout(300);
-  await expect(bundleDetails(page, "Fresh")).not.toHaveAttribute("open", /.*/);
+  await expect(bundleButton(page, "Fresh")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   await page.keyboard.press("s");
-  await expect(bundleDetails(page, "Fresh")).toHaveAttribute("open", "");
+  await expect(bundleButton(page, "Fresh")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await page.keyboard.press("j");
   await focusedIs(page, "instance Eq Fresh");
   await page.keyboard.press("k");
@@ -617,9 +790,15 @@ test("instance bundles: one j stop; s opens, then members; Back keeps it open", 
   await expect(page).toHaveURL(/\/docs\/head\/Bundle#inst%3AEq%3AFresh$/);
   await page.goBack();
   await expect(fresh).toBeFocused();
-  await expect(bundleDetails(page, "Fresh")).toHaveAttribute("open", "");
+  await expect(bundleButton(page, "Fresh")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   // Enter closes it.
   await page.keyboard.press("Enter");
-  await expect(bundleDetails(page, "Fresh")).not.toHaveAttribute("open", /.*/);
+  await expect(bundleButton(page, "Fresh")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   await expect(page).toHaveURL(/\/changes$/);
 });

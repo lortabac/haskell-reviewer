@@ -897,7 +897,8 @@ Layout:
   are as written, so a renamed declaration's own name is marked.
 - The page (D-388): the h1 "Changes", a line "30 entries in 19
   modules." ("No declarations changed." when none), then one group
-  per class (a heading with its count of entries; all open when 500
+  per class (a heading with its count of entries; the heading holds
+  the button that opens or closes the group, D-408; all open when 500
   entries or fewer; over 500 only "Signature changes" starts open;
   "Moved or renamed only" and "Formatting only" start closed, D-402).
   A group's heading and the current module's heading (Affected's
@@ -931,8 +932,9 @@ Layout:
   else "Entry not found.".
 - Instance bundles (D-405). In Added, Removed, Moved or renamed only
   and Formatting only, two or more instances of one type in one module
-  are one closed section: "instances of Foo (3)" and the classes ("Eq,
-  Show, Ord"; any other head shows in full, "ToJSON Foo Int"). Family
+  are one closed section (its heading is the toggle, D-408):
+  "instances of Foo (3)" and the classes ("Eq, Show, Ord"; any other
+  head shows in full, "ToJSON Foo Int"). Family
   instances bundle by family: "type instances of F (2)", "data
   instances of D (2)" (D-406). The type comes from the instance key:
   the first word of the head if it is a type name, else the last
@@ -1074,8 +1076,9 @@ Layout:
   non-module path) come from the file pairing, with their sign. Modules
   on one side only with no declaration but splices are listed as added
   or removed files too (so a pure rename of one shows as removed and
-  added). The section (D-389): `<details>` "Other changes (n)", open,
-  after the groups, one line per item in the answer's order: the path
+  added). The section (D-389): "Other changes (n)", open at first (its
+  heading is the toggle, D-408), after the groups, one line per item
+  in the answer's order: the path
   (head's, base's for a module only there) linking to its file diff,
   then "Not parsed on head: see the file diff", "Diff too slow: see
   the file diff", or each changed area as a link to the diff at its
@@ -1229,7 +1232,7 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 |-----|--------|
 | `/` | Focus global search (`"text"` in quotes searches file contents) |
 | `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff). On `/changes`, with "Diff follows focus" on, the entry reached shows its diff (D-404) |
-| `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`, its diff following too). Docs (diff mode, D-391): the next / previous badged declaration or method; a closed instance list with changed ones opens and its first (`p`: last) changed instance gets focus; the "Removed in this change" summary is the last stop. "No more changes." at the ends ("No more changes (2 hidden by Exported only)." when the toggle hides some), "No changed declarations in this module." with none, the loading words while the changes load. Tab reaches the badges too |
+| `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`, its diff following too). Docs (diff mode, D-391): the next / previous badged declaration or method; a closed instance list with changed ones opens and its first (`p`: last) changed instance gets focus; the "Removed in this change" button is the last stop. "No more changes." at the ends ("No more changes (2 hidden by Exported only)." when the toggle hides some), "No changed declarations in this module." with none, the loading words while the changes load. Tab reaches the badges too |
 | `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389); on an instance bundle: opens or closes it (D-405) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
@@ -1274,6 +1277,9 @@ link in the grid, `1`/`2` (D-342).
   "12, lines removed below" or "above" or "above and below" (base:
   "lines added …"); the sign is
   drawn from CSS and is not the only cue (D-348).
+- A section that opens and closes has its button inside its heading
+  (the APG accordion), never a heading inside `<summary>`: some screen
+  readers drop that heading from heading navigation (D-408).
 - The LLM answer stream is an `aria-live="polite"` region that announces
   the result when the answer finishes, not token by token.
 - Contrast ≥ 4.5:1 for text in both themes, including syntax-highlighting

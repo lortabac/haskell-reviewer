@@ -3,7 +3,8 @@
 
 const itemSel = "li.subdecl, section.decl";
 
-// The declarations a reader can see: not in a closed <details>. sel:
+// The declarations a reader can see: not in a closed <details> or a
+// hidden panel (D-408). sel:
 // what a declaration is (the Changes view's entries too).
 export function sections(
   root: ParentNode,

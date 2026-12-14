@@ -6,6 +6,7 @@ import { For, type JSX, Match, Switch } from "solid-js";
 import type { OtherChange } from "../api/changes";
 import { diffHref } from "../diff/urls";
 import { ChangeSign } from "../ui/ChangeSign";
+import { Disclosure } from "../ui/Disclosure";
 import {
   areaText,
   changesTexts,
@@ -16,16 +17,17 @@ import {
 
 export function OtherChanges(props: { others: OtherChange[] }): JSX.Element {
   return (
-    <details class="changes-others" open>
-      <summary>
-        <h2>
-          {changesTexts.others} ({props.others.length})
-        </h2>
-      </summary>
-      <ul class="change-other-list">
-        <For each={props.others}>{(o) => <OtherLine other={o} />}</For>
-      </ul>
-    </details>
+    <section class="changes-others">
+      <Disclosure
+        level={2}
+        open={true}
+        title={`${changesTexts.others} (${props.others.length})`}
+      >
+        <ul class="change-other-list">
+          <For each={props.others}>{(o) => <OtherLine other={o} />}</For>
+        </ul>
+      </Disclosure>
+    </section>
   );
 }
 

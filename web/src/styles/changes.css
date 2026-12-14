@@ -21,18 +21,19 @@
   }
 }
 
-.change-group > summary,
-.changes-others > summary,
-.changes-affected > summary {
-  cursor: pointer;
+/* Section headings hold their toggle (D-408). */
+.change-group > h2,
+.changes-others > h2,
+.changes-affected > h2 {
+  margin: 0;
+  font-size: 1.25rem;
 }
 
-/* The heading sits on the summary's line, next to the marker. */
-.change-group > summary > h2,
-.changes-others > summary > h2,
-.changes-affected > summary > h2 {
-  display: inline;
-  font-size: 1.25rem;
+/* The pill in Affected's button: not heading text. */
+.changes-affected > h2 .changes-heuristic {
+  font-size: 0.85rem;
+  font-weight: normal;
+  vertical-align: middle;
 }
 
 .change-group,
@@ -79,8 +80,8 @@
 /* Where am I (D-401): an open group's heading sticks at the top, and
    the module's heading under it. Their heights (stickyHeight.ts) set
    where the h3 sticks and where j / k puts an entry. */
-.change-group[open] > summary,
-.changes-affected[open] > summary {
+.change-group > h2:has(> [aria-expanded="true"]),
+.changes-affected > h2:has(> [aria-expanded="true"]) {
   position: sticky;
   top: 0;
   z-index: 3;
@@ -102,7 +103,7 @@
    the headings (WCAG 2.4.11). */
 .change-entry,
 .affected-user,
-:is(.change-entry, .affected-user) :is(a, button, summary, [tabindex]) {
+:is(.change-entry, .affected-user) :is(a, button, [tabindex]) {
   scroll-margin-top: calc(
     var(--changes-sum-h, 0px) + var(--changes-h3-h, 0px) + var(--space-3)
   );
@@ -118,7 +119,7 @@
 
   .change-entry,
   .affected-user,
-  :is(.change-entry, .affected-user) :is(a, button, summary, [tabindex]) {
+  :is(.change-entry, .affected-user) :is(a, button, [tabindex]) {
     scroll-margin-top: calc(var(--changes-sum-h, 0px) + var(--space-3));
   }
 }
@@ -158,10 +159,11 @@
   font-weight: 600;
 }
 
-/* Instances of one type (D-405): the summary is the title row and the
-   toggle. The members sit inside, indented. */
-.change-bundle > details > summary {
-  cursor: pointer;
+/* Instances of one type (D-405): the heading is the title row, its
+   button the toggle (D-408). The members sit inside, indented. */
+.change-bundle > h4 {
+  font-size: 1rem;
+  font-weight: normal;
 }
 
 .change-bundle-labels {
@@ -170,11 +172,11 @@
   color: var(--color-muted);
 }
 
-.change-bundle > details > .change-entry {
+.change-bundle > .disclosure-panel > .change-entry {
   margin-left: var(--space-3);
 }
 
-.change-bundle > details > .change-entry:last-child {
+.change-bundle > .disclosure-panel > .change-entry:last-child {
   margin-bottom: 0;
 }
 
@@ -435,15 +437,15 @@ button.change-inferred {
   cursor: help;
 }
 
-.changes-affected > summary[data-tip]::after {
+.changes-affected > h2 > button[data-tip]::after {
   width: max-content;
   max-width: min(30rem, 80vw);
   white-space: normal;
 }
 
-/* Open, the summary sticks at the top: its tip goes below, as the
+/* Open, the heading sticks at the top: its tip goes below, as the
    header's. */
-.changes-affected[open] > summary[data-tip]::after {
+.changes-affected > h2 > button[aria-expanded="true"][data-tip]::after {
   top: 100%;
   bottom: auto;
   margin: 2px 0 0;

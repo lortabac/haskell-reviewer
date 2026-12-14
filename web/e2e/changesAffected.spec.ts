@@ -19,7 +19,10 @@ async function start(
 
 const main = (page: Page): Locator => page.locator("#main");
 const section = (page: Page): Locator =>
-  main(page).locator("details.changes-affected");
+  main(page).locator("section.changes-affected");
+// The button in its heading (D-408).
+const toggle = (page: Page): Locator =>
+  section(page).locator(":scope > h2 > button");
 const users = (page: Page): Locator =>
   section(page).locator("li.affected-user");
 const user = (page: Page, title: string): Locator =>
@@ -46,11 +49,11 @@ async function complete(r: Response): Promise<boolean> {
   return body.partial === false;
 }
 
-// Open Affected by its summary, waiting for a complete answer (indexing
+// Open Affected by its button, waiting for a complete answer (indexing
 // may still finish late) and the list.
 async function expand(page: Page): Promise<void> {
   const answer = page.waitForResponse(complete);
-  await section(page).locator("summary").click();
+  await toggle(page).click();
   expect((await answer).status()).toBe(200);
   await expect(users(page)).toHaveCount(5);
 }
@@ -70,18 +73,19 @@ test("closed at first, no request; open: the users and their words", async ({
   await expect(main(page).locator(".changes > :last-child")).toHaveClass(
     /changes-affected/,
   );
-  await expect(section(page)).not.toHaveAttribute("open", /.*/);
-  await expect(section(page).locator("summary h2")).toHaveText(
-    "Affected (not modified)",
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  // The pill is in the heading's button (D-408).
+  await expect(section(page).locator(":scope > h2")).toHaveText(
+    "Affected (not modified) heuristic",
   );
-  const pill = section(page).locator("summary .changes-heuristic");
+  const pill = toggle(page).locator(".changes-heuristic");
   await expect(pill).toHaveText("heuristic");
-  // The tip is on the summary: hover and keyboard focus show it.
-  await expect(section(page).locator("summary")).toHaveAttribute(
+  // The tip is on the button: hover and keyboard focus show it.
+  await expect(toggle(page)).toHaveAttribute(
     "data-tip",
     "Found by name, without a build: may miss or add some users.",
   );
-  await expect(section(page).locator("summary")).toHaveAccessibleDescription(
+  await expect(toggle(page)).toHaveAccessibleDescription(
     "Found by name, without a build: may miss or add some users.",
   );
   expect(asked).toEqual([]);
@@ -89,10 +93,10 @@ test("closed at first, no request; open: the users and their words", async ({
   // Once complete, closing and opening asks nothing more.
   const n = asked.length;
   expect(n).toBeGreaterThan(0);
-  await section(page).locator("summary").click();
-  await expect(section(page)).not.toHaveAttribute("open", /.*/);
-  await section(page).locator("summary").click();
-  await expect(section(page)).toHaveAttribute("open", "");
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(users(page)).toHaveCount(5);
   expect(asked).toHaveLength(n);
   await expect(section(page).locator(".changes-affected-summary")).toHaveText(
@@ -146,7 +150,7 @@ test("a use goes to its /changes entry; Source opens at the line", async ({
   const answer = page.waitForResponse((r) => isAffected(r.url()));
   await page.goBack();
   await answer;
-  await expect(section(page)).toHaveAttribute("open", "");
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(users(page)).toHaveCount(5);
   // A base user: base's file.
   await user(page, "useRemoved")
@@ -197,7 +201,7 @@ test("no sideways scroll: 1280, 768, 320, open, wide font", async ({
   await openChanges(page, server);
   await widen(page, "#main");
   await expand(page);
-  // The pointer off the summary: its tip was placed for 1280 (ui/tips.ts
+  // The pointer off the button: its tip was placed for 1280 (ui/tips.ts
   // places a tip when it shows, not on resize).
   await main(page).locator("h1").hover();
   for (const [w, h] of [
