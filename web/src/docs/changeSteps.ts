@@ -1,11 +1,11 @@
 // n / p on the docs page (D-391): the badged declarations, in page
 // order. A closed instance list with badged ones is a stop too (it
-// opens), and the "Removed in this change" summary is the last one.
+// opens), and the "Removed in this change" button is the last one.
 import { marginOf, topOf } from "../keys/docsKeys";
 
 const itemSel = "li.subdecl, section.decl";
 const stopSel =
-  "[data-change], details.decl-instances[data-changes], details.docs-removed > summary";
+  "[data-change], details.decl-instances[data-changes], .docs-removed > h2 > button";
 
 // Not in a closed <details> or a hidden part.
 const shown = (el: Element | null): boolean =>
@@ -19,8 +19,9 @@ export function changeStops(root: ParentNode): HTMLElement[] {
     if (el instanceof HTMLDetailsElement) {
       // Open: its items are the stops.
       if (!el.open && shown(el.parentElement)) out.push(el);
-    } else if (el.tagName === "SUMMARY") {
-      if (shown(el.parentElement?.parentElement ?? null)) out.push(el);
+    } else if (el.tagName === "BUTTON") {
+      // The Removed block's toggle (D-408): shown if its block is.
+      if (shown(el.closest(".docs-removed"))) out.push(el);
     } else if (shown(el)) out.push(el);
   }
   return out;

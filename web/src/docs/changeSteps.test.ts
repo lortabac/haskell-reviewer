@@ -62,10 +62,12 @@ function page(): HTMLElement {
       ),
     ),
     el("div", { hidden: "" }, decl("gone", true)),
+    // The Removed block (D-408): a heading holding the button.
     el(
-      "details",
+      "section",
       { class: "docs-removed" },
-      el("summary", { id: "rm" }, el("h2", {}, "Removed")),
+      el("h2", {}, el("button", { id: "rm", type: "button" }, "Removed")),
+      el("div", { class: "disclosure-panel", hidden: "" }),
     ),
   );
   document.body.append(root);

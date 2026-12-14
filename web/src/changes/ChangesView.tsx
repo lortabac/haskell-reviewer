@@ -60,6 +60,7 @@ import { PageTitle } from "../PageTitle";
 import { usePrefs } from "../prefs/store";
 import { useSession } from "../session";
 import { Reason } from "../ui/Reason";
+import { buttonIn, Disclosure, openEnclosing } from "../ui/Disclosure";
 import { keepClosedInView, trackHeight } from "../ui/stickyHeight";
 import { createDeclCache } from "./declCache";
 import { DeclDiff, type FetchDecl, type SourceOf } from "./DeclDiff";
@@ -119,10 +120,9 @@ const entrySel = "section.change-entry";
 // An instance bundle (D-405): an entry section holding entries.
 const isBundle = (el: Element) => el.classList.contains("change-bundle");
 
-// Open or close a bundle section's details.
+// Open or close a bundle: a click on its button (D-408).
 function toggleBundle(el: Element): void {
-  const d = el.querySelector<HTMLDetailsElement>(":scope > details");
-  if (d !== null) d.open = !d.open;
+  buttonIn(el)?.click();
 }
 
 // Heads here have no links (SPEC §4.6: the view stays a summary).
@@ -135,17 +135,15 @@ const noLinks: Links = {
   name: (n) => n,
 };
 
-// Open its group, then focus it: next frame, as WebKit doesn't focus
-// inside a just-opened details. Gives a cancel for that frame. before:
-// runs in that frame, before the scroll (the diff follows, D-404).
+// Open its group (and bundle), then focus it: next frame, as WebKit
+// doesn't focus inside a just-shown panel. Gives a cancel for that
+// frame. before: runs in that frame, before the scroll (the diff
+// follows, D-404).
 function focusEntry(
   el: HTMLElement,
   before?: (el: HTMLElement) => void,
 ): () => void {
-  for (let d = el.closest("details"); d !== null;) {
-    d.open = true;
-    d = d.parentElement?.closest("details") ?? null;
-  }
+  openEnclosing(el);
   const f = requestAnimationFrame(() => {
     before?.(el);
     goToSection(el);
@@ -812,42 +810,43 @@ function GroupView(props: {
   const open = untrack(
     () => props.page.ui().open[props.group.change] ?? props.open,
   );
-  // The summary sticks (D-401): its height places the module headings.
-  let details: HTMLDetailsElement | undefined;
-  let summary: HTMLElement | undefined;
+  // The heading sticks (D-401): its height places the module headings.
+  let group: HTMLElement | undefined;
+  let h2: HTMLElement | undefined;
   onMount(() => {
-    if (details !== undefined && summary !== undefined)
-      onCleanup(trackHeight(summary, details, "--changes-sum-h"));
+    if (group !== undefined && h2 !== undefined)
+      onCleanup(trackHeight(h2, group, "--changes-sum-h"));
   });
   return (
-    <details
+    <section
       class="change-group"
       data-change={props.group.change}
-      open={open}
-      ref={(el) => (details = el)}
-      on:toggle={(ev) => {
-        props.page.setOpen(props.group.change, ev.currentTarget.open);
-        keepClosedInView(ev.currentTarget);
-      }}
+      ref={(el) => (group = el)}
     >
-      <summary ref={(el) => (summary = el)}>
-        <h2>
-          {groupTitles[props.group.change]} ({count()})
-        </h2>
-      </summary>
-      <For each={props.group.moved}>
-        {(n) => <Notice notice={n} moduleName={props.moduleName} />}
-      </For>
-      <For each={props.group.modules}>
-        {(m) => (
-          <ModuleView
-            module={m}
-            moduleName={props.moduleName}
-            page={props.page}
-          />
-        )}
-      </For>
-    </details>
+      <Disclosure
+        level={2}
+        open={open}
+        headingRef={(el) => (h2 = el)}
+        title={`${groupTitles[props.group.change]} (${count()})`}
+        onToggle={(o) => {
+          props.page.setOpen(props.group.change, o);
+          if (group !== undefined) keepClosedInView(group, o);
+        }}
+      >
+        <For each={props.group.moved}>
+          {(n) => <Notice notice={n} moduleName={props.moduleName} />}
+        </For>
+        <For each={props.group.modules}>
+          {(m) => (
+            <ModuleView
+              module={m}
+              moduleName={props.moduleName}
+              page={props.page}
+            />
+          )}
+        </For>
+      </Disclosure>
+    </section>
   );
 }
 
@@ -924,9 +923,10 @@ function ItemView(props: {
   );
 }
 
-// Instances of one type (D-405): a closed section, its summary the
-// toggle (Tab stop, D-45). The members are plain entries inside. No
-// actions row: 1 2 4 y and Copy location use the first member.
+// Instances of one type (D-405): a closed section, the button in its
+// heading the toggle (Tab stop, D-45; D-408). The members are plain
+// entries inside. No actions row: 1 2 4 y and Copy location use the
+// first member.
 function BundleView(props: {
   bundle: Bundle;
   moduleName: NameOf;
@@ -936,7 +936,7 @@ function BundleView(props: {
   const b = () => props.bundle;
   const first = () => b().members[0];
   let section: HTMLElement | undefined;
-  // Set once: then the details is the reader's (kept in ui.expanded).
+  // Set once: then it's the reader's (kept in ui.expanded).
   const open = untrack(() => props.page.ui().expanded.includes(b().key));
   return (
     <section
@@ -957,16 +957,21 @@ function BundleView(props: {
         toggleBundle(section);
       }}
     >
-      <details
+      <Disclosure
+        level={4}
         open={open}
-        on:toggle={(ev) => props.page.setBundle(b().key, ev.currentTarget.open)}
+        headingClass="change-title-row"
+        onToggle={(o) => props.page.setBundle(b().key, o)}
+        title={
+          <>
+            {/* The region's name: the title, not the labels. */}
+            <span class="change-title" id={titleId}>
+              {bundleTitle(b().kind, b().subject, b().members.length)}
+            </span>{" "}
+            <span class="change-bundle-labels">{b().labels.join(", ")}</span>
+          </>
+        }
       >
-        <summary class="change-title-row">
-          <h4 class="change-title" id={titleId}>
-            {bundleTitle(b().kind, b().subject, b().members.length)}
-          </h4>{" "}
-          <span class="change-bundle-labels">{b().labels.join(", ")}</span>
-        </summary>
         <For each={b().members}>
           {(e) => (
             <Entry
@@ -977,7 +982,7 @@ function BundleView(props: {
             />
           )}
         </For>
-      </details>
+      </Disclosure>
     </section>
   );
 }

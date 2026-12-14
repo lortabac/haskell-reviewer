@@ -57,6 +57,17 @@ const entries = (main: HTMLElement) => [
   ...main.querySelectorAll<HTMLElement>("section.change-entry"),
 ];
 
+// Open or not (D-408): the button in the section's heading says. Fails
+// on a missing section or button.
+const isOpen = (el: Element | null | undefined) => {
+  const b = el?.querySelector(":scope > * > button[aria-expanded]");
+  if (b == null) throw new Error("no section toggle");
+  return b.getAttribute("aria-expanded") === "true";
+};
+// In a closed section (group, bundle): hidden.
+const shownEntry = (e: Element) =>
+  e.closest(".disclosure-panel[hidden]") === null;
+
 const focusedTitle = () =>
   document.activeElement
     ?.closest("section.change-entry")
@@ -87,7 +98,7 @@ describe("ChangesView", () => {
     await loaded(main);
     expect(main.querySelector("h1")?.textContent).toBe("Changes");
     expect(
-      [...main.querySelectorAll("details.change-group h2")].map(
+      [...main.querySelectorAll("section.change-group > h2")].map(
         (h) => h.textContent,
       ),
     ).toEqual([
@@ -99,8 +110,8 @@ describe("ChangesView", () => {
       "Moved or renamed only (2)",
       "Formatting only (2)",
     ]);
-    const open_ = [...main.querySelectorAll("details.change-group")].map(
-      (d) => (d as HTMLDetailsElement).open,
+    const open_ = [...main.querySelectorAll("section.change-group")].map(
+      isOpen,
     );
     expect(open_).toEqual([true, true, true, true, true, false, false]);
     expect(main.querySelector(".changes-summary")?.textContent).toMatch(
@@ -162,9 +173,7 @@ describe("ChangesView", () => {
     press("p");
     expect(focusedTitle()).toBe("class Named");
     // The last open entry: then no more (Moved and Formatting closed).
-    const visible = entries(main).filter(
-      (e) => e.closest("details:not([open])") === null,
-    );
+    const visible = entries(main).filter(shownEntry);
     visible.at(-1)!.focus();
     press("j");
     expect(status()).toBe(changesTexts.noMore);
@@ -205,8 +214,8 @@ describe("ChangesView", () => {
     const { main } = open("/tok/changes#Fmt@val%3AfmtF");
     await loaded(main);
     await vi.waitFor(() => expect(focusedTitle()).toBe("fmtF"));
-    const d = document.activeElement?.closest("details");
-    expect(d?.open).toBe(true);
+    const d = document.activeElement?.closest("section.change-group");
+    expect(isOpen(d)).toBe(true);
   });
 
   it("each title is a permalink: Tab reaches it, a click focuses the entry", async () => {
@@ -383,9 +392,7 @@ describe("groups open at first (D-402)", () => {
     );
     await loaded(main);
     const open = (c: string) =>
-      main.querySelector<HTMLDetailsElement>(
-        `details.change-group[data-change="${c}"]`,
-      )?.open;
+      isOpen(main.querySelector(`section.change-group[data-change="${c}"]`));
     expect(open("signature")).toBe(false);
     expect(open("formatting")).toBe(true);
     expect(open("added")).toBe(true);
@@ -513,10 +520,12 @@ describe("Changes entries (D-389)", () => {
     // Focus on the added half (a frame after the status); both halves in
     // their groups.
     await vi.waitFor(() => expect(focusedTitle()).toBe("newBody"));
-    const added = document.activeElement!.closest("details");
+    const added = document.activeElement!.closest("section.change-group");
     expect(added?.getAttribute("data-change")).toBe("added");
     const old = entryOf(main, "oldBody");
-    expect(old.closest("details")?.getAttribute("data-change")).toBe("removed");
+    expect(
+      old.closest("section.change-group")?.getAttribute("data-change"),
+    ).toBe("removed");
     expect(old.querySelector(".change-flag")?.textContent).toBe(
       "was paired with newBody",
     );
@@ -527,7 +536,9 @@ describe("Changes entries (D-389)", () => {
     await vi.waitFor(() => expect(status()).toBe(changesTexts.pairedAgain));
     await vi.waitFor(() =>
       expect(
-        document.activeElement!.closest("details")?.getAttribute("data-change"),
+        document
+          .activeElement!.closest("section.change-group")
+          ?.getAttribute("data-change"),
       ).toBe("body"),
     );
     expect(focusedTitle()).toBe("newBody");
@@ -624,7 +635,7 @@ describe("Changes entries (D-389)", () => {
   it("Other changes: one line each, linking to the file diff", async () => {
     const { main } = openWith("/tok/changes", readyWith());
     await loaded(main);
-    const others = main.querySelector("details.changes-others")!;
+    const others = main.querySelector("section.changes-others")!;
     expect(others.querySelector("h2")?.textContent).toBe("Other changes (12)");
     const items = [...others.querySelectorAll("li")].map((l) => l.textContent);
     expect(items).toContain(
@@ -869,13 +880,13 @@ describe("Affected (not modified) (D-393)", () => {
   }
 
   const section = (main: HTMLElement) =>
-    main.querySelector<HTMLDetailsElement>("details.changes-affected");
+    main.querySelector<HTMLElement>("section.changes-affected");
 
-  // Open or close it, as a click on the summary does.
+  // Open or close it: a click on its button.
   const toggle = (main: HTMLElement, open = true) => {
     const d = section(main)!;
-    d.open = open;
-    d.dispatchEvent(new Event("toggle"));
+    if (isOpen(d) !== open)
+      d.querySelector<HTMLElement>(":scope > h2 > button")!.click();
   };
 
   const users = (main: HTMLElement) => [
@@ -897,10 +908,13 @@ describe("Affected (not modified) (D-393)", () => {
     ]);
     await loaded(main);
     const d = section(main)!;
-    expect(d.open).toBe(false);
+    expect(isOpen(d)).toBe(false);
     // Last on the page, after Other changes.
     expect(main.querySelector(".changes")?.lastElementChild).toBe(d);
-    expect(d.querySelector("h2")?.textContent).toBe("Affected (not modified)");
+    // The pill is in the heading's button (D-408).
+    expect(d.querySelector("h2")?.textContent).toBe(
+      "Affected (not modified) heuristic",
+    );
     await new Promise((r) => setTimeout(r, 0));
     expect(asked()).toBe(0);
     toggle(main);
@@ -934,14 +948,14 @@ describe("Affected (not modified) (D-393)", () => {
   it("the heuristic label and its tip", async () => {
     const { main } = openAffected("/tok/changes", () => "never");
     await loaded(main);
-    const summary = section(main)!.querySelector("summary")!;
-    const pill = summary.querySelector<HTMLElement>(".changes-heuristic")!;
+    const button = section(main)!.querySelector<HTMLElement>("h2 > button")!;
+    const pill = button.querySelector<HTMLElement>(".changes-heuristic")!;
     expect(pill.textContent).toBe("heuristic");
     const tip = "Found by name, without a build: may miss or add some users.";
-    // On the summary: hover and keyboard focus show it.
-    expect(summary.dataset.tip).toBe(tip);
+    // On the button: hover and keyboard focus show it.
+    expect(button.dataset.tip).toBe(tip);
     const why = document.getElementById(
-      summary.getAttribute("aria-describedby") ?? "",
+      button.getAttribute("aria-describedby") ?? "",
     );
     expect(why?.textContent).toBe(tip);
   });
@@ -997,7 +1011,9 @@ describe("Affected (not modified) (D-393)", () => {
     toggle(main);
     await vi.waitFor(() =>
       expect(
-        section(main)!.querySelector(".changes-affected > p")?.textContent,
+        section(main)!.querySelector(
+          ".changes-affected > .disclosure-panel > p",
+        )?.textContent,
       ).toBe("Finding users…"),
     );
     unmountApp();
@@ -1128,9 +1144,7 @@ describe("Affected (not modified) (D-393)", () => {
     await loaded(main);
     toggle(main);
     await vi.waitFor(() => expect(users(main)).toHaveLength(5));
-    const last = entries(main)
-      .filter((e) => e.closest("details:not([open])") === null)
-      .at(-1)!;
+    const last = entries(main).filter(shownEntry).at(-1)!;
     last.focus();
     press("j");
     expect(status()).toBe(changesTexts.noMore);
@@ -1156,7 +1170,7 @@ describe("Affected (not modified) (D-393)", () => {
     );
     const page = document.querySelector("main") as HTMLElement;
     await vi.waitFor(() => expect(users(page)).toHaveLength(5));
-    expect(section(page)!.open).toBe(true);
+    expect(isOpen(section(page))).toBe(true);
     expect(asked()).toBe(2);
   });
 
@@ -1278,14 +1292,16 @@ describe("Affected (not modified) (D-393)", () => {
     // A new page, with the same ui.
     await vi.waitFor(() => expect(users(page)).toHaveLength(5));
     expect(page.querySelector(".changes")).not.toBe(old);
-    expect(section(page)!.open).toBe(true);
+    expect(isOpen(section(page))).toBe(true);
     expect(
       entryOf(page, "bodyF")
         .querySelector(".change-diff-toggle")
         ?.getAttribute("aria-expanded"),
     ).toBe("true");
     expect(
-      entryOf(page, "oldBody").closest("details")?.getAttribute("data-change"),
+      entryOf(page, "oldBody")
+        .closest("section.change-group")
+        ?.getAttribute("data-change"),
     ).toBe("removed");
   });
 
@@ -1307,7 +1323,7 @@ describe("Affected (not modified) (D-393)", () => {
     await vi.waitFor(() => expect(status()).toBe(changesTexts.shownSplit));
     expect(section(main)).toBe(before);
     expect(users(main)[0]!.querySelector("a")).toBe(link);
-    expect(section(main)!.open).toBe(true);
+    expect(isOpen(section(main))).toBe(true);
     expect(asked()).toBe(1);
   });
 
@@ -1342,8 +1358,7 @@ describe("Diff follows focus (D-404)", () => {
   const shownIn = (e: HTMLElement) =>
     e.querySelector(".change-diff-toggle")?.getAttribute("aria-expanded") ===
     "true";
-  const visible = (main: HTMLElement) =>
-    entries(main).filter((e) => e.closest("details:not([open])") === null);
+  const visible = (main: HTMLElement) => entries(main).filter(shownEntry);
   const decls = (calls: string[]) =>
     calls.filter((c) => c.startsWith("/tok/api/changes/decl?"));
   const expandedNow = () => readUi(window.history.state)?.expanded ?? [];
@@ -1598,22 +1613,19 @@ describe("instance bundles (D-405)", () => {
     expect(b.classList.contains("change-bundle")).toBe(true);
     return b;
   };
-  const details = (b: HTMLElement) =>
-    b.querySelector<HTMLDetailsElement>(":scope > details")!;
-  const visible = (main: HTMLElement) =>
-    entries(main).filter((e) => e.closest("details:not([open])") === null);
+  const visible = (main: HTMLElement) => entries(main).filter(shownEntry);
   const titleOf = (e: HTMLElement | undefined) =>
     e?.querySelector(".change-title")?.textContent;
   const expandedNow = () => readUi(window.history.state)?.expanded ?? [];
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  // Toggle events are async.
+  // Let the history write settle.
   const toggled = () => later(0);
 
   it("one closed section per type, after the type; counts unchanged", async () => {
     const { main } = openWith("/tok/changes", readyWith());
     await loaded(main);
     const added = main.querySelector<HTMLElement>(
-      'details.change-group[data-change="added"]',
+      'section.change-group[data-change="added"]',
     )!;
     expect(added.querySelector("h2")?.textContent).toBe("Added (18)");
     const mod = [...added.querySelectorAll(".change-module")].find((m) =>
@@ -1638,12 +1650,12 @@ describe("instance bundles (D-405)", () => {
     expect(top[1]!.querySelector(".change-bundle-labels")?.textContent).toBe(
       "Eq, Ord, Show",
     );
-    expect(details(top[1]!).open).toBe(false);
+    expect(isOpen(top[1])).toBe(false);
     // The members are plain entries inside.
     expect(
       [
         ...top[6]!.querySelectorAll(
-          ":scope > details > .change-entry .change-title",
+          ":scope > .disclosure-panel > .change-entry .change-title",
         ),
       ].map((t) => t.textContent),
     ).toEqual(["instance Show Kept", "instance Eq Kept"]);
@@ -1663,14 +1675,14 @@ describe("instance bundles (D-405)", () => {
     );
     press("s");
     const kept = bundleOf(main, "instances of Kept (2)");
-    expect(details(kept).open).toBe(true);
+    expect(isOpen(kept)).toBe(true);
     await toggled();
     expect(expandedNow()).toContain(kept.dataset.key);
     press("j");
     expect(focusedTitle()).toBe("instance Show Kept");
     // s on a member: its own diff, not the bundle.
     press("s");
-    expect(details(kept).open).toBe(true);
+    expect(isOpen(kept)).toBe(true);
     expect(
       (document.activeElement as HTMLElement)
         .querySelector(".change-diff-toggle")
@@ -1678,27 +1690,31 @@ describe("instance bundles (D-405)", () => {
     ).toBe("true");
   });
 
-  it("s with focus on the summary (Tab) opens and closes it", async () => {
+  it("s with focus on the bundle's button (Tab) opens and closes it", async () => {
     const { main } = openWith("/tok/changes", readyWith());
     await loaded(main);
     const b = bundleOf(main, "instances of Fresh (3)");
-    const summary = b.querySelector<HTMLElement>(":scope > details > summary")!;
-    summary.focus();
-    expect(document.activeElement).toBe(summary);
+    const button = b.querySelector<HTMLElement>(":scope > h4 > button")!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
     press("s");
-    expect(details(b).open).toBe(true);
+    expect(isOpen(b)).toBe(true);
     press("s");
-    expect(details(b).open).toBe(false);
+    expect(isOpen(b)).toBe(false);
   });
 
   it("members' titles are h5: the bundle's is h4", async () => {
     const { main } = openWith("/tok/changes", readyWith());
     await loaded(main);
     const b = bundleOf(main, "instances of Kept (2)");
-    expect(b.querySelector(":scope > details > summary > h4")).not.toBeNull();
+    expect(
+      b.querySelector(":scope > h4 > button > .change-title"),
+    ).not.toBeNull();
     expect(
       [
-        ...b.querySelectorAll(":scope > details > .change-entry .change-title"),
+        ...b.querySelectorAll(
+          ":scope > .disclosure-panel > .change-entry .change-title",
+        ),
       ].map((h) => h.tagName),
     ).toEqual(["H5", "H5"]);
   });
@@ -1717,9 +1733,9 @@ describe("instance bundles (D-405)", () => {
         }),
       );
     enter();
-    expect(details(b).open).toBe(true);
+    expect(isOpen(b)).toBe(true);
     enter();
-    expect(details(b).open).toBe(false);
+    expect(isOpen(b)).toBe(false);
     expect(window.location.pathname).toBe("/tok/changes");
   });
 
@@ -1731,7 +1747,7 @@ describe("instance bundles (D-405)", () => {
     await loaded(main);
     await vi.waitFor(() => expect(focusedTitle()).toBe("instance Eq Kept"));
     const b = bundleOf(main, "instances of Kept (2)");
-    expect(details(b).open).toBe(true);
+    expect(isOpen(b)).toBe(true);
     await vi.waitFor(() => expect(expandedNow()).toContain(b.dataset.key));
   });
 
@@ -1757,7 +1773,7 @@ describe("instance bundles (D-405)", () => {
       fresh.querySelector(".change-diff-toggle")?.getAttribute("aria-expanded"),
     ).toBe("false");
     await later(200);
-    expect(details(b).open).toBe(false);
+    expect(isOpen(b)).toBe(false);
     expect(b.querySelector(".decl-diff")).toBeNull();
   });
 
@@ -1798,6 +1814,32 @@ describe("instance bundles (D-405)", () => {
         "instances of Kept (2)",
       ),
     );
-    expect(details(bundleOf(main, "instances of Kept (2)")).open).toBe(true);
+    expect(isOpen(bundleOf(main, "instances of Kept (2)"))).toBe(true);
+  });
+
+  it("a landing on a closed bundle opens its group, not the bundle", async () => {
+    // Its key, from a first draw.
+    const first = openWith("/tok/changes", readyWith());
+    await loaded(first.main);
+    const key = bundleOf(first.main, "instances of Kept (2)").dataset.key;
+    unmountApp();
+    // Back with the focus on it, its group closed (D-408, D-405).
+    const { main } = openWith(
+      "/tok/changes",
+      readyWith(),
+      undefined,
+      undefined,
+      uiState({ ...emptyUi, open: { added: false }, focus: key }),
+    );
+    await loaded(main);
+    await vi.waitFor(() =>
+      expect(titleOf(document.activeElement as HTMLElement)).toBe(
+        "instances of Kept (2)",
+      ),
+    );
+    const b = bundleOf(main, "instances of Kept (2)");
+    expect(isOpen(b.closest("section.change-group"))).toBe(true);
+    expect(isOpen(b)).toBe(false);
+    expect(readUi(window.history.state)?.open.added).toBe(true);
   });
 });

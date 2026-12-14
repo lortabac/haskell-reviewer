@@ -44,7 +44,10 @@ async function openDocs(page: Page, server: Server, path: string) {
 // A badge's text: its words, then the screen reader's.
 const sr = (words: string) => `${words} (open in Changes)`;
 
-const removedBlock = (page: Page) => main(page).locator("details.docs-removed");
+const removedBlock = (page: Page) => main(page).locator("section.docs-removed");
+// Its toggle: the button in its heading (D-408).
+const removedButton = (page: Page) =>
+  removedBlock(page).locator(":scope > h2 > button");
 
 test("head: a badge goes to its entry; Back comes to the declaration", async ({
   page,
@@ -97,12 +100,18 @@ test("Removed in this change: closed, then the items", async ({
   const server = await start(startServer, semanticProject.root);
   await openDocs(page, server, "head/Removed");
   const block = removedBlock(page);
-  await expect(block.locator("summary h2")).toHaveText(
-    "Removed in this change (1)",
-  );
-  await expect(block).not.toHaveAttribute("open", /.*/);
-  await block.locator("summary").click();
+  await expect(
+    block.getByRole("heading", {
+      level: 2,
+      name: "Removed in this change (1)",
+    }),
+  ).toHaveCount(1);
+  await expect(removedButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(block.locator("li")).toBeHidden();
+  await removedButton(page).click();
+  await expect(removedButton(page)).toHaveAttribute("aria-expanded", "true");
   await expect(block.locator("li")).toHaveCount(1);
+  await expect(block.locator("li")).toBeVisible();
   await expect(block.locator("li a")).toHaveText(["removedT", sr("removed")]);
   await expect(block.locator("li .sig")).toHaveText("removedT :: Char");
   await block.getByRole("link", { name: "removedT" }).click();
@@ -114,7 +123,7 @@ test("moves and renames", async ({ page, startServer, semanticProject }) => {
   const server = await start(startServer, semanticProject.root);
   await openDocs(page, server, "head/MoveFrom");
   const block = removedBlock(page);
-  await block.locator("summary").click();
+  await removedButton(page).click();
   await expect(block.locator("a.decl-change")).toHaveText([
     sr("moved to MoveTo"),
     sr("moved to MoveTo"),
@@ -226,7 +235,7 @@ test("no sideways scroll with badges, wide font", async ({
     ["head/MoveFrom", true],
   ] as const) {
     await openDocs(page, server, p);
-    if (removed) await removedBlock(page).locator("summary").click();
+    if (removed) await removedButton(page).click();
     await expect(main(page).locator("a.decl-change").first()).toBeVisible();
     await widen(page, "#main");
     for (const [w, h] of [
@@ -248,7 +257,7 @@ for (const t of themes) {
     const server = await start(startServer, semanticProject.root);
     await page.emulateMedia({ colorScheme: t.scheme });
     await openDocs(page, server, "head/MoveFrom");
-    await removedBlock(page).locator("summary").click();
+    await removedButton(page).click();
     await expect(removedBlock(page).locator("li")).toHaveCount(2);
     await expectNoAxeViolations(page, `docs, removed (${t.scheme})`);
     await openDocs(page, server, "head/DerivAdd");
@@ -277,7 +286,10 @@ test("a badge on a bundled instance opens its bundle on /changes (D-405)", async
   const b = main(page).locator(
     'section.change-bundle[data-key="bundle:head Bundle added instance Kept"]',
   );
-  await expect(b.locator(":scope > details")).toHaveAttribute("open", "");
+  await expect(b.locator(":scope > h4 > button")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await expect(
     b.locator("section.change-entry").filter({
       has: page.locator(".change-title", { hasText: /^instance Eq Kept$/ }),
