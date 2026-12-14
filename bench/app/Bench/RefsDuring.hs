@@ -52,7 +52,7 @@ timeRefs s side q = do
     200 -> case parseRefsAnswer t.response.body of
       Left e -> failWith (what <> ": " <> show e)
       Right a ->
-        pure
+        pure $!
           RefsTime
             { side = side,
               query = q,

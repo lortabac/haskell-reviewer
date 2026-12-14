@@ -505,7 +505,10 @@ benchmark haskell-reviewer-bench
     Bench.Targets
     Bench.Url
 
-  ghc-options:    -threaded
+  -- -I0: no idle GC. The harness waits in `recv` for slow answers (cold
+  -- Affected), and an idle GC of its big heap ran inside the timed
+  -- request (D-400).
+  ghc-options:    -threaded "-with-rtsopts=-I0"
   -- haskell-reviewer: only for its CBOR to JSON code (module pages).
   build-depends:
     , aeson

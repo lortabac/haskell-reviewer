@@ -1,8 +1,11 @@
 -- | A changes run (D-395): after indexing and the Changes answer,
 -- @api\/changes@ a few times, then rounds of @api\/changes\/decl@ over
 -- the picked entries, then Affected: the first ask cold (a scan), then
--- cached ones. With @+RTS -S@, for the GC per phase. Report only, and
--- apart from the steady runs, so those stay as in M3 (D-362).
+-- cached ones. With @+RTS -S@, for the GC per phase. Apart from the
+-- steady runs, so those stay as in M3 (D-362). The times of the
+-- changes and decl asks are targets (D-410); the rest is report only.
+-- Results are forced as they are made: see Note [Keep no bodies] in
+-- "Bench.Run".
 module Bench.ChangesRun
   ( -- * Types
     ChangesPlan (..),
@@ -51,6 +54,7 @@ import Bench.Run
     awaitDone,
     elapsedUs,
     failWith,
+    forceList,
     getApi,
     procMemory,
     requireRts,
@@ -80,23 +84,27 @@ data ChangesPlan = ChangesPlan
 data DeclTime = DeclTime
   { candidate :: DeclCandidate,
     -- | From request to the last byte.
-    us :: Integer,
-    wireBytes :: Int,
+    us :: !Integer,
+    wireBytes :: !Int,
     -- | Too-slow (D-331) is the one to look at.
-    kind :: DiffKind
+    kind :: !DiffKind
   }
 
 -- | The first Affected ask: it scans, then fills the cache.
 data AffectedCold = AffectedCold
   { -- | From request to the last byte.
-    us :: Integer,
-    wireBytes :: Int,
-    answer :: AffectedReady,
+    us :: !Integer,
+    wireBytes :: !Int,
+    answer :: !AffectedReady,
     -- | The D-393 spans: the scan, and each side's (none for a side
     -- with no targets).
-    spanUs :: Maybe Integer,
-    headSpanUs :: Maybe Integer,
-    baseSpanUs :: Maybe Integer
+    spanUs :: !(Maybe Integer),
+    headSpanUs :: !(Maybe Integer),
+    baseSpanUs :: !(Maybe Integer),
+    -- | The D-400 spans: the whole request in the product (scan,
+    -- encode, cache write; not the send), and the encode.
+    requestSpanUs :: !(Maybe Integer),
+    encodeSpanUs :: !(Maybe Integer)
   }
 
 -- | Everything one changes run measures.
@@ -143,7 +151,8 @@ timeDecl s c = do
   case parseDiffAnswer t.response.body of
     Left e -> failWith (what <> ": " <> show e)
     Right k ->
-      pure DeclTime {candidate = c, us = t.us, wireBytes = t.response.wireBytes, kind = k}
+      pure $!
+        DeclTime {candidate = c, us = t.us, wireBytes = t.response.wireBytes, kind = k}
 
 -- * The Changes answer
 
@@ -188,14 +197,41 @@ steps plan s = do
 
   m3 <- mark "affected"
   (coldT, coldA) <- getAffected s
-  -- The scan's span is written before the answer goes out; the side
-  -- spans may never come (a side with no targets).
-  _ <- traceSpans s ["affected"]
+  -- The scan, request and encode spans are written around the send, so
+  -- wait for them (an old exe has no request and encode spans: 5 s, then
+  -- null). The side spans may never come (a side with no targets).
+  _ <- traceSpans s ["affected", "affected-request", "affected-encode"]
   cached <- replicateM plan.affectedRounds (fst <$> getAffected s)
-  spans <- traceSpansNow s ["affected", "affected-head", "affected-base"]
-  (total, headSpan, baseSpan) <- case spans of
-    [a, b, c] -> pure (a, b, c)
+  spans <-
+    traceSpansNow
+      s
+      [ "affected",
+        "affected-head",
+        "affected-base",
+        "affected-request",
+        "affected-encode"
+      ]
+  (total, headSpan, baseSpan, requestSpan, encodeSpan) <- case spans of
+    [a, b, c, d, e] -> pure (a, b, c, d, e)
     _ -> failWith "affected spans: wrong count"
+
+  -- Forced now: the closure below must not keep the bodies.
+  changesUs <- forceList (map (.us) changes)
+  cachedUs <- forceList (map (.us) cached)
+  let !lastWire = case reverse changes of
+        t : _ -> t.response.wireBytes
+        [] -> 0
+      !cold =
+        AffectedCold
+          { us = coldT.us,
+            wireBytes = coldT.response.wireBytes,
+            answer = coldA,
+            spanUs = total,
+            headSpanUs = headSpan,
+            baseSpanUs = baseSpan,
+            requestSpanUs = requestSpan,
+            encodeSpanUs = encodeSpan
+          }
 
   m4 <- mark "end_idle"
   threadDelay 1_000_000
@@ -207,21 +243,11 @@ steps plan s = do
       { doneUs = doneAt.atUs,
         done = doneAt.line,
         changesLineUs = line.atUs,
-        changesTimes = map (.us) changes,
-        changesWireBytes = case reverse changes of
-          t : _ -> t.response.wireBytes
-          [] -> 0,
+        changesTimes = changesUs,
+        changesWireBytes = lastWire,
         declTimes = decls,
-        affectedCold =
-          AffectedCold
-            { us = coldT.us,
-              wireBytes = coldT.response.wireBytes,
-              answer = coldA,
-              spanUs = total,
-              headSpanUs = headSpan,
-              baseSpanUs = baseSpan
-            },
-        affectedCached = map (.us) cached,
+        affectedCold = cold,
+        affectedCached = cachedUs,
         phases = [m0, m1, m2, m3, m4, m5],
         gc = ended.gc,
         rts = rts,

@@ -112,9 +112,9 @@ isTextOnly c = c `elem` cats
 
 -- | One module in a category.
 data Hit = Hit
-  { ref :: Text,
+  { ref :: !Text,
     -- | The reason's message, tool or size, for the report. May be empty.
-    detail :: Text
+    detail :: !Text
   }
   deriving (Eq, Show)
 

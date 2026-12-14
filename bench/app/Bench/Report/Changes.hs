@@ -1,6 +1,7 @@
 -- | The table lines for the Changes view and Affected (D-395): the
 -- start-up runs' wait for the answer, then the changes runs. Apart
--- from "Bench.Report", which is long enough. Report only: no targets.
+-- from "Bench.Report", which is long enough. The api/changes and
+-- changes/decl times are targets (D-399); the rest is report only.
 module Bench.Report.Changes
   ( -- * Table
     startupChangesLines,
@@ -110,7 +111,7 @@ changesRunLines Nothing _ = []
 changesRunLines (Just pk) runs =
   [ "changes, "
       <> plural (length runs) "run"
-      <> " after indexing (report only), ms:",
+      <> " after indexing, ms:",
     "  answer: "
       <> entriesText (length a.entries)
       <> " ("
@@ -176,7 +177,7 @@ changesRunLines (Just pk) runs =
     affectedLines = case NE.nonEmpty colds of
       Nothing -> []
       Just cs ->
-        [ "  affected: cold "
+        [ "  affected (report only): cold "
             <> fmt1 (summarizeMs (NE.map (.us) cs))
             <> " (scan "
             <> spanMed (.spanUs)
@@ -184,6 +185,10 @@ changesRunLines (Just pk) runs =
             <> spanMed (.headSpanUs)
             <> ", base "
             <> spanMed (.baseSpanUs)
+            <> "; request "
+            <> spanMed (.requestSpanUs)
+            <> ", encode "
+            <> spanMed (.encodeSpanUs)
             <> "); cached "
             <> lat (affectedCachedAfter runs)
             <> "; "

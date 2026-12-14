@@ -26,14 +26,18 @@ import Numeric qualified
 import System.Timeout (timeout)
 
 -- | A parsed HTTP response.
+--
+-- Strict on purpose: a lazy field would keep the raw bytes alive, for
+-- the whole run (Note [Keep no bodies] in "Bench.Run").
 data HttpResponse = HttpResponse
-  { status :: Int,
-    -- | Names in lower case.
-    headers :: [(String, ByteString)],
+  { status :: !Int,
+    -- | Names in lower case. Values are copies, not slices of the
+    -- raw bytes.
+    headers :: ![(String, ByteString)],
     -- | Already gunzipped, if it came gzipped.
-    body :: ByteString,
+    body :: !ByteString,
     -- | Bytes of the body on the wire (before gunzip).
-    wireBytes :: Int
+    wireBytes :: !Int
   }
 
 -- | Ask for a gzipped answer?
@@ -98,7 +102,7 @@ parseResponse bytes = do
   statusLine : headerLines <- Just (splitCrlf head')
   _ : code : _ <- Just (Char8.words statusLine)
   (status, _) <- Char8.readInt code
-  let headers = map header headerLines
+  let headers = forceHeaders (map header headerLines)
       raw = BS.drop 4 rest
   body <- case lookup "transfer-encoding" headers of
     Just "chunked" -> BS.concat <$> dechunk raw
@@ -121,9 +125,14 @@ parseResponse bytes = do
     readHex str = case Numeric.readHex str of
       [(n, "")] -> Just n
       _ -> Nothing
+    -- The values are copied: a slice would keep all the raw bytes.
+    -- length: no thunk is left for the name.
     header l =
       let (name, value) = Char8.break (== ':') l
-       in (map toLower (Char8.unpack name), Char8.dropWhile (== ' ') (BS.drop 1 value))
+          n = map toLower (Char8.unpack name)
+          v = BS.copy (Char8.dropWhile (== ' ') (BS.drop 1 value))
+       in length n `seq` v `seq` (n, v)
+    forceHeaders xs = foldr seq () xs `seq` xs
     splitCrlf s
       | BS.null s = []
       | otherwise =

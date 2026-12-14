@@ -39,9 +39,9 @@ data QueryTime = QueryTime
   { side :: Side,
     query :: Text,
     -- | From request to the last byte.
-    us :: Integer,
-    partial :: Bool,
-    matches :: Int
+    us :: !Integer,
+    partial :: !Bool,
+    matches :: !Int
   }
 
 -- | Ask once. Fails the run unless it's a 200 with a search answer.
@@ -54,7 +54,7 @@ timeQuery s side q = do
     else case parseSearchAnswer t.response.body of
       Left e -> failWith (what <> ": " <> show e)
       Right a ->
-        pure
+        pure $!
           QueryTime
             { side = side,
               query = q,

@@ -11,6 +11,8 @@ BENCH_PROJECTS ?=
 BENCH_JSON ?=
 # Text report only, without the build log and progress lines.
 BENCH_REPORT ?=
+# Short name of the run, in the report heading and the JSON. Reference
+# runs set it, e.g. BENCH_LABEL="M5 reference".
 BENCH_LABEL ?=
 # Extra +RTS options for the product, e.g. BENCH_RTS="--nonmoving-gc".
 BENCH_RTS ?=
@@ -33,10 +35,11 @@ test:
 	$(CABAL) test all --test-show-details=direct
 
 # Runs the three reference projects (SPEC §10, §11.9; D-76, D-82, D-215,
-# D-303, D-308, D-357, D-358, D-395): the §10.1 targets (module and source
-# pages, search, find references, text search, diffs), the §10.2 memory
-# budget, GC pauses and the fallback census; in diff mode also the Changes
-# view and Affected (report only).
+# D-303, D-308, D-357, D-358, D-395, D-399): the §10.1 targets (module and
+# source pages, search, find references, text search, diffs, changes), the
+# §10.2 memory budget, GC pauses and the fallback census; in diff mode also
+# the Changes view and Affected (the api/changes and changes/decl times
+# are targets, the rest is report only).
 # In browse mode, then in diff mode against each project's base commit
 # (range, then the working tree). About 50-65 minutes; BENCH_MODES=browse
 # for 10-20. By hand, before a release: shared CI runners are too noisy for
