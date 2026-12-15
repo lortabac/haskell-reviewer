@@ -103,10 +103,10 @@ is updated if needed (§10.3).
   tier (M8) grows the index; write the rule down before that run.
   Options then: compact regions for finished module models, or the
   non-moving collector (§11.5). M4 reference run, wire-server range, both
-  sides: max major pause after indexing 25 ms, idle-gap p95 module 15.6 /
-  9.8 ms, source 16.0 / 15.1 ms (head / base); max live 234 MiB (M3 231).
+  sides: max major pause after indexing 31 ms, idle-gap p95 module 16.4 /
+  13.9 ms, source 20.7 / 20.4 ms (head / base); max live 234 MiB (M3 231).
   No idle-gap page over 100 ms (M3: 1 here, 212.6 ms; 6 over all
-  entries; D-396).
+  entries; D-411; D-396 had 25 ms and p95 ≤ 16 ms).
 - **Q-OPENAI-COMPAT**: Check that the `openai` package's raw stream and our
   delta decoder work with Ollama, llama.cpp and vLLM, not only OpenAI
   (§11.6.3).

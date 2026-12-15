@@ -350,8 +350,8 @@ may need more rounds after feedback (human, 2026-12-03).
 - Property tests: classification and pairing are deterministic.
 - Cost of rename detection and "Affected" measured on the large project.
   If too slow, decide per §10.3. Done: not too slow; rename pass about
-  40 ms, Affected about 0.7 s the first time, on wire-server range
-  (D-396, D-399).
+  40 ms, Affected about 0.4 s the first time, on wire-server range
+  (D-396, D-399, D-411).
 
 **Risks**: edge cases in classification (CPP, TH splices, declarations
 split across ranges); rename false positives.
