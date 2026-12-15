@@ -269,14 +269,14 @@ predates M4.
 - Seen again in M4/T04a's 9.12 loop (2026-12-04) with another seed:
   `--hedgehog-replay '99:bA2cBa3CbAd2EfDgFhCbEd3B6 Seed 174617114959773618 8368065708378723343'`.
 
-## B-6. Haddock parser crash on a CRLF next to a table
+## B-6. Haddock parser crash on a table right after a code block
 
 **Harm: a doc comment can crash the parse of its page.** Not found by the
 QA pass above: the 9.12 test loop hit it during M4/T04a (2026-12-04). It
 reproduces on master, so it predates M4.
 
-- test: `HaddockTest.hs:82`, "any text: no crash, every link http(s)"
-  (Hedgehog).
+- test: `HaddockTest.hs:80`, "any text: no crash, every link http(s)"
+  (Hedgehog); the unit tests `HaddockTest.hs:345-354` pin the input.
 - repro (any GHC, from `haskell-reviewer/`):
 
   ```sh
@@ -284,12 +284,19 @@ reproduces on master, so it predates M4.
     --hedgehog-replay '100:bDeDe3GfEgU Seed 15024542393479719512 9948186093760881623'
   ```
 
+  The seed made the crash input before T21. T21 changed the generator
+  (`tricky`), so it no longer does: use the unit tests above.
+
 - observed: `parseDoc` on `"@\r\n+---+\n@+---+\n|a|\n"` throws
-  `Data.Text.index: index 4 is too large`. The input mixes a CRLF line
-  ending with a grid table.
+  `Data.Text.index: index 4 is too large`. The input has a CRLF and a grid
+  table; see cause.
 - expected: no crash: the text is rendered somehow.
-- Not known yet: where the index goes wrong (likely the table code, after
-  the `\r` is counted in a line's length). No fix yet.
+- cause: not the CRLF (`\r` is dropped first). A table border on the same
+  line as the `@` that closes a code block (`@+---+`). haddock-library
+  starts a table there and takes a shorter row (`|a|`), then indexes past
+  its end. `"@\nx\n@ +---+\n|a|\n"` crashes too.
+- Fixed (D-412): `badTable` drops one leading `@` before it looks for a
+  border, so such a comment is plain text. The module parses.
 
 ---
 

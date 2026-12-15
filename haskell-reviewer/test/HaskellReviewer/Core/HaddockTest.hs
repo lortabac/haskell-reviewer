@@ -83,11 +83,14 @@ tests =
         Hedgehog.assert (all safe (links (parseDoc t)))
     ]
   where
-    tricky = ["&#", "&#x", "99999999", "1114112", ";", "+---+\n", "|a|\n", "\r", "\r\n"]
+    tricky =
+      ["&#", "&#x", "99999999", "1114112", ";", "+---+\n", "|a|\n"]
+        ++ ["\r", "\r\n", "@\n", "\n@"]
     chars = "<>[]()@/_'`\"#\\*-=+|:!&;. \nahHtpxX0123456789" :: String
     safe u = any (`Text.isPrefixOf` Text.toLower u) ["http://", "https://"]
     -- Single characters, and pieces that reach the cases that crash
-    -- haddock-library (Note [Haddock cost]).
+    -- haddock-library (Note [Haddock cost]), and a code block's closing @
+    -- before a table.
     piece =
       Gen.choice
         [ Text.singleton <$> Gen.element chars,
@@ -200,6 +203,12 @@ markup =
               Paragraph [Str "Text."],
               CodeBlock [Str "code ", Emphasis [Str "x"], Str "\n"],
               CodeBlock [Str "bird\ntwo"]
+            ],
+    testCase "paragraphs, headings, code blocks, with CRLF" $
+      (parseDoc "= Title\r\n\r\nText.\r\n\r\n@\r\ncode /x/\r\n@\r\n").blocks
+        @?= [ Heading Header {level = 1, title = [Str "Title"], anchor = Nothing},
+              Paragraph [Str "Text."],
+              CodeBlock [Str "code ", Emphasis [Str "x"], Str "\n"]
             ],
     testCase "lists" $ do
       -- The nested list needs a blank line after it, as in Haddock.
@@ -332,7 +341,17 @@ plain =
       plainOnly "+---+\n|abc|\n+---+" @?= False
       plainOnly "+---+\nx |a|\n" @?= False
       parsedOk "-- | +---+\n-- |a|\n-- +---+\nx = 1\n"
-      parsedOk "-- | +---+\r\n-- |  |\r\nx = 1\r\n"
+      parsedOk "-- | +---+\r\n-- |  |\r\nx = 1\r\n",
+    testCase "a border after a code block's closing @ (B-6)" $ do
+      plainOnly "@\r\n+---+\n@+---+\n|a|\n" @?= True
+      plainOnly "@\n+---+\n@+---+\n|a|\n" @?= True
+      plainOnly "@\nx\n@ +---+\n|a|\n" @?= True
+      plainOnly "  @+---+\n  |a|\n" @?= True
+      plainOnly "@\nx\n@+---+\n|abc|\n+---+" @?= False
+      (parseDoc "@\r\n+---+\n@+---+\n|a|\n").blocks
+        @?= [Paragraph [Str "@\n+---+\n@+---+\n|a|"]]
+      parsedOk "-- | @\r\n-- +---+\r\n-- @+---+\r\n-- |a|\r\nx = 1\r\n"
+      parsedOk "{- | @\r\n+---+\r\n@+---+\r\n|a|\r\n -}\r\nx = 1\r\n"
   ]
   where
     parsedOk src = case parseSource defaultParseSettings src of
