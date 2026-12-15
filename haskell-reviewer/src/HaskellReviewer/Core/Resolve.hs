@@ -193,7 +193,9 @@ Contexts:
   takes constructor C; while the set has open parts that is a guess
   (a type C may be there), 'Heuristic' with the open reasons (D-413).
 - Role Export: local first, then the scope; subs are T's children in
-  scope.
+  scope. A pattern synonym taken as a sub (no child of that name) is a
+  guess while any import has open parts: a pending module may export
+  a child C (D-414).
 - In a splice: as usual; a name only this module has is 'Heuristic'
   'ViaSplice' on it (the stage restriction made it free).
 - DataKinds: a type-level name with no type in scope but a constructor
@@ -220,7 +222,9 @@ splice, once per distinct name:
   declaration of ours wins; else the first other hit (an external name
   from a list, say); else the first guess made from a miss (an open
   import, a module not ready, splices here); else nothing. So a miss
-  in the types doesn't hide a constructor found by a list.
+  in the types doesn't hide a constructor found by a list. A hit after
+  a miss that is open (not ready, splices) is a guess too, with the
+  reasons of that miss: a pending module may bring the type (D-414).
 - DataKinds: when a plain name tries constructors anyway, the types
   lookup has no DataKinds fallback, so a constructor of ours is exact.
 
@@ -699,8 +703,9 @@ data Ctx s = Ctx
     parsed :: ParsedModule,
     items :: Map (Line, Col) ItemRef,
     -- | Subs of export items whose parent isn't ours, by parent (as
-    -- written) and name.
-    exportSubs :: Map (Maybe ModuleName, Text, Text) Lookup,
+    -- written) and name. Each has the open reasons of the imports, set
+    -- when a pattern synonym was taken (D-414).
+    exportSubs :: Map (Maybe ModuleName, Text, Text) (Lookup, [OpenKind]),
     cppExcluded :: Bool,
     dataKinds :: Bool
   }
@@ -927,16 +932,23 @@ data DocRank = HomeHit | OtherHit | MissGuess
 -- | A name in a doc comment. See Note [Resolution].
 docLookup :: Ctx s -> DocRef -> Resolved
 docLookup ctx r = case sortOn fst results of
-  (_, x) : _ -> x
+  (rk, (before, x)) : _
+    -- A hit after an open miss: a pending module may bring a better hit (D-414).
+    | rk /= MissGuess -> foldr (addReason . openReason) x (nubOrd before)
+    | otherwise -> x
   [] -> Unresolved NoCandidate
   where
     spaces = docSpaces r
-    -- Stable: the first of each rank wins.
+    -- Stable: the first of each rank wins. Each entry has the open
+    -- reasons of the misses before it.
     results =
-      [ x
+      [ (rk, (concatMap fst (take i looks), x))
+      | (i, (_, Just (rk, x))) <- zip [0 :: Int ..] looks
+      ]
+    looks =
+      [ look scope sp
       | sp <- spaces,
-        scope <- scopes,
-        Just x <- [look scope sp]
+        scope <- scopes
       ]
     scopes = case r.qualifier of
       Nothing -> [ctx.docScope]
@@ -944,15 +956,19 @@ docLookup ctx r = case sortOn fst results of
     -- No DataKinds fallback when constructors come next anyway.
     dataKinds = ctx.dataKinds && ConSpace `notElem` spaces
     look scope sp = case lookupScope scope r.qualifier r.occ sp of
-      l@(Found _) -> hit (decide ctx l)
+      l@(Found _) -> ([], hit (decide ctx l))
       Missing m
         | sp == TypeSpace,
           dataKinds,
           cons@(Found _) <- lookupScope scope r.qualifier r.occ ConSpace ->
-            hit (addReason DataKinds (decide ctx cons))
-        | otherwise -> case missing ctx m of
-            Unresolved _ -> Nothing
-            x -> Just (MissGuess, x)
+            (openKinds m, hit (addReason DataKinds (decide ctx cons)))
+        | otherwise ->
+            ( openKinds m,
+              case missing ctx m of
+                Unresolved _ -> Nothing
+                x -> Just (MissGuess, x)
+            )
+    openKinds m = [k | Just o <- [m.open, m.spliceOpen], k <- Map.keys o.parts]
     hit x = case x of
       Unresolved _ -> Nothing
       _ -> Just (if isHomeDecl x then HomeHit else OtherHit, x)
@@ -1012,11 +1028,12 @@ exportItem ctx r = case (local, r.parent) of
   (_, Nothing) ->
     decide ctx (lookupScope ctx.scope r.name.qualifier r.name.occ (itemSpace r.name))
   (_, Just p) ->
-    decide ctx $
-      Map.findWithDefault
-        (Missing noneMissing)
-        (p.qualifier, p.occ, r.name.occ)
-        ctx.exportSubs
+    let (l, ks) =
+          Map.findWithDefault
+            (Missing noneMissing, [])
+            (p.qualifier, p.occ, r.name.occ)
+            ctx.exportSubs
+     in foldr (addReason . openReason) (decide ctx l) ks
   where
     ours = ownQualifier ctx.table
     local = case r.parent of
@@ -1032,7 +1049,7 @@ exportSubsOf ::
   Scope ->
   LocalTable ->
   ParsedModule ->
-  Map (Maybe ModuleName, Text, Text) Lookup
+  Map (Maybe ModuleName, Text, Text) (Lookup, [OpenKind])
 exportSubsOf scope t p =
   Map.fromList
     [ ((i.name.qualifier, i.name.occ, o), l)

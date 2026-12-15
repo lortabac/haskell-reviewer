@@ -24,7 +24,7 @@ implementation, except where a finding says so.
   has gaps); B-1, B-4, I-7 and I-8 got a "Re-check" note. N-6 was only
   re-run on identical sides.
 
-Totals: **8 bugs (B-5 to B-8 found later, in M4), 6 spec inconsistencies, 6 nits.**
+Totals: **9 bugs (B-5 to B-9 found later, in M4), 6 spec inconsistencies, 6 nits.**
 
 ## How to reproduce
 
@@ -314,37 +314,84 @@ reproduces on master, so it predates M4.
 ## B-7. Doc names: a constructor hit can change once modules are ready
 
 **Harm: a doc link (`'T'`) can point to a constructor while modules load,
-then to the type.** Found by reading during M4/T22, not reproduced yet.
-Same kind as B-5; D-413 notes it.
+then to the type.** Found by reading during M4/T22, then by the property
+once it compared `docNames` (M4/T23). Same kind as B-5; D-413 notes it.
 
-- where: `docLookup` in `Resolve.hs:928`. A doc name `'T'` looks
-  in the types, then in the constructors. A types miss while a module is
-  not ready is only a guess (`MissGuess`), so a constructor hit wins as
-  `Exact`.
-- observed (by reading): `Exact con:T` while a module that may export
-  type T is pending. Not run.
+- where: `docLookup` in `Resolve.hs`. A doc name `'T'` looks in the types,
+  then in the constructors. A types miss while a module is not ready is
+  only a guess (`MissGuess`), so a constructor hit won as `Exact`. Same
+  hole for `'+'` (values, then types) and qualified names (the doc scope,
+  then the full module names).
+- repro (any GHC, from `haskell-reviewer/`): with the property changed to
+  compare `docNames`, on the code before the fix:
+
+  ```sh
+  TASTY_NO_CREATE=true $TEST_BIN -p '/exact stays exact once modules are ready/' \
+    --hedgehog-tests 20000 \
+    --hedgehog-replay '18591:cBa9Ba2D4hFiGcD2 Seed 1719941435805287830 9144011248655122801'
+  ```
+
+  The run fails after 18591 tests and shrinks to the B-5 shape (doc name
+  `'T0'`). So random runs hit it about 1 in 20000. Source shape: A has
+  constructor T only, B has type T, U imports both and has a doc `'T'`.
+  B pending: `Exact con:T` in A. Ready: `Exact type:T` in B.
 - expected: the same exact answer once all modules are ready, or a
   `Heuristic` while pending.
-- The "exact stays exact once modules are ready" property does not
-  compare `docNames`. It should, once this is fixed.
-- No fix yet.
+- Fixed (D-414): a hit that comes after a miss with open parts (not
+  ready, splices, ...) is `Heuristic` with those reasons, still linking
+  to the hit. Pending: `Heuristic [not-ready] con:T`; ready: `Exact
+  type:T`.
+- Tests, all in `ResolveTest.hs`: `docsPending` (:1328, the shrunk
+  program, run through `monotoneFor`), `docsPendingCase` (:1344, source
+  text, pending and ready), `docsQualPending` (:1376, a qualified name,
+  when an alias hides a module name), `docsOpPending` (:1395, the
+  operator `'+'`), and the property, which now compares plain `'x'` doc
+  names too. The seed above passes.
 
 ## B-8. Export subs: a pattern synonym hit can change once modules are ready
 
 **Harm: a name in an export list can point to a pattern synonym while
 modules load, then to a constructor.** Found by reading during M4/T22
-review, not reproduced yet. Same kind as B-5 and B-7.
+review, run in M4/T23. Same kind as B-5 and B-7.
 
-- where: `lookupChildren` in `ImportScope.hs:612-618`, for the subs of an
-  export item.
-- shape: `module U (T(C))`, T comes from a ready module A with no
-  children, a pending module B exports `T(C)`, and a pattern synonym C is
-  in scope from a ready module. While B is pending, the pattern synonym
-  fallback gives `Exact patsyn C`. Once B is ready, the child constructor
-  C wins, so an exact answer is replaced. Not run.
+- where: `lookupChildren` in `ImportScope.hs`, for the subs of an export
+  item.
+- repro (unit test, GHC 9.12.4 accepts the program): I has `data T = C`;
+  A is `module A (T) where import I`; B is `module B (T(..)) where import
+  I`; P exports `pattern C`; U is `module U (T(C)) where` with `import A`,
+  `import B`, `import P`. B pending: sub `C` is `Exact` pattern C in P.
+  Ready: `Exact` constructor C in I (GHC agrees; without `import B` GHC
+  rejects the export).
+- cause: T comes from the ready A, but the child C comes from B
+  (`childrenInScope` looks at every import). With B pending, there was no
+  child C, so the pattern synonym fallback gave `Exact`. T's own open
+  reasons (from A) are empty, so nothing told us B could matter.
 - expected: the same exact answer, or a `Heuristic` while pending.
-- Fix later: add T's open reasons when the fallback made the hit.
-- No fix yet.
+- Fixed (D-414): on that fallback, `lookupChildren` also returns the open
+  reasons of every import in scope (whole, hiding and list). The answer
+  is `Heuristic` with them, still linking to the pattern synonym. Ready:
+  `Exact` constructor C.
+- Tests: `ResolveTest.hs:1418`, `exportSubPending`.
+
+## B-9. Export sets: an imported pattern synonym can be bundled too early
+
+**Harm: a name that uses a re-exported type's pattern synonym can point to
+the pattern synonym while modules load, then to the constructor.** Found
+during M4/T23 planning, not fixed.
+
+- where: `hitNames` (`Exports.hs:403`) and `bundleable` (`:416`).
+- repro (source shape): the modules of B-8 plus V, `module V where import
+  U; v = C`. B pending: `C` in V is `Exact` pattern C in P (U's export set
+  bundles the imported pattern synonym under T while B is pending). Ready:
+  `Exact` constructor C in I. Reproduced as a unit test in the T23
+  review; no test kept yet.
+- cause: the set of U has the pattern synonym under T until B is ready,
+  then T's child C wins. This is the export-set sibling of B-8: the fix
+  for B-8 is in the sub lookup and doesn't touch it.
+- expected: the same exact answer, or a `Heuristic` while pending.
+- No fix yet. A fix changes set contents (D-253, the differential model),
+  so it needs its own plan. The generated modules of the property have no
+  export list in U, so random runs don't hit it.
 
 ---
 

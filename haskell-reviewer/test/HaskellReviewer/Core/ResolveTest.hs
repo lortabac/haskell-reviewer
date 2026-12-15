@@ -135,6 +135,15 @@ tests =
       testCase
         "hiding (T): constructor T is a guess while the set is open (D-413)"
         hidingConCase,
+      testCase "hiding (type T) takes no constructor (D-414)" hidingTypeCase,
+      testCase "exact stays exact: doc name 'T', M0 pending (B-7)" $
+        regression (\p -> monotoneFor p (Set.singleton "M0")) docsPending,
+      testCase "doc names: a hit after an open miss is a guess (D-414)" docsPendingCase,
+      testCase "doc names: qualified, a hit after an open miss (D-414)" docsQualPending,
+      testCase "doc names: operator, a hit after an open miss (D-414)" docsOpPending,
+      testCase
+        "export subs: a pattern synonym is a guess while open (D-414)"
+        exportSubPending,
       testProperty "filter laws" (Hedgehog.withTests 100 filterLaws)
     ]
 
@@ -725,7 +734,16 @@ render prog =
     header =
       "{-# LANGUAGE NoImplicitPrelude, PatternSynonyms #-} module U where"
         : map importLine prog.user
-    userLines = header <> concat (zipWith useLines [0 :: Int ..] prog.uses)
+    userLines =
+      header
+        <> concat (zipWith useLines [0 :: Int ..] prog.uses)
+        <> docLines
+    -- A doc comment naming every use. At the end, so the use lines
+    -- stay where they are.
+    docLines =
+      [ "-- $docs",
+        "-- " <> Text.unwords ["'" <> qualified q x <> "'" | GUse q x _ <- prog.uses]
+      ]
     useLines k (GUse q x sp) =
       let name = qualified q x
        in case sp of
@@ -1121,8 +1139,16 @@ monotoneFor prog pending = do
           | Just r <- [resolveModule inp (modId "U")],
             p <- IntMap.toList r.names
           ]
-      before = resultsIn partialIn
-      after' = resultsIn fullIn
+      -- Doc names too: they have their own keys.
+      docsIn inp =
+        Map.fromList
+          [ (Left (r.namespace, r.qualifier, r.occ), x)
+          | Just res <- [resolveModule inp (modId "U")],
+            (r, x) <- Map.toList res.docNames
+          ]
+      allIn inp = Map.mapKeys Right (resultsIn inp) <> docsIn inp
+      before = allIn partialIn
+      after' = allIn fullIn
   -- Code that compiles has no ambiguous name: skip those (a name
   -- found once while another module isn't ready is exact, on purpose).
   forM_ (Map.toList before) $ \(k, res) -> case (res, Map.lookup k after') of
@@ -1278,6 +1304,138 @@ hidingConCase = do
         )
   tok (memInput Set.empty [m1', u])
     @?= Just (Exact (DeclTarget (modId "M1") (Named DCon "T")))
+
+-- | D-414: @import M1 hiding (type T)@ names the type only, never
+-- constructor T.
+hidingTypeCase :: Assertion
+hidingTypeCase = do
+  let m1 =
+        ( "M1",
+          "{-# LANGUAGE PatternSynonyms #-}\n\
+          \module M1 (pattern T) where\ndata X = T\n"
+        )
+      u =
+        ( "U",
+          "{-# LANGUAGE ExplicitNamespaces #-}\n\
+          \module U where\nimport M1 hiding (type T)\n"
+        )
+  lookup "T" (results (memInput Set.empty [m1, u]) "U")
+    @?= Just (Heuristic (ListedNotFound :| []) (ModuleTarget (modId "M1")))
+
+-- | B-7, shrunk like 'hidingConPending': M1 re-exports M0's type T0 and
+-- has its own constructor T0. U's doc 'T0' finds the constructor while
+-- M0 is pending.
+docsPending :: Program
+docsPending =
+  Program
+    { mods =
+        [ plainMod [GData 0 SameName] Nothing [],
+          plainMod
+            [GData 0 SameName]
+            (Just [EModule "M0", EPat Nothing "T0"])
+            [plainImport 0 Nothing Nothing]
+        ],
+      user = [plainImport 1 Nothing Nothing],
+      uses = [GUse Nothing "T0" UType]
+    }
+
+-- | B-7, D-414: source text. A plain 'T' looks in the types, then in the
+-- constructors. While B is pending, the hit is a guess.
+docsPendingCase :: Assertion
+docsPendingCase = do
+  let a =
+        ( "A",
+          "{-# LANGUAGE PatternSynonyms #-}\n\
+          \module A (pattern T) where\ndata X = T\n"
+        )
+      b = ("B", "module B where\ndata T = MkT\n")
+      u =
+        ( "U",
+          "-- | 'T' v'T' t'T'\nmodule U where\nimport A\nimport B\n"
+        )
+      docs input =
+        [ (r.namespace, r.occ, renderResolved x)
+        | Just res <- [resolveModule input (modId "U")],
+          (r, x) <- Map.toList res.docNames
+        ]
+  -- Pending: the constructor of A is a guess; v'T' has no miss before it.
+  docs (memInput (Set.singleton "B") [a, b, u])
+    @?= [ (Rich.ValueNs, "T", "exact p:lib:A con:T"),
+          (Rich.TypeNs, "T", "heuristic[not ready] p:lib:B"),
+          (Rich.AnyNs, "T", "heuristic[not ready] p:lib:A con:T")
+        ]
+  docs (memInput Set.empty [a, b, u])
+    @?= [ (Rich.ValueNs, "T", "exact p:lib:A con:T"),
+          (Rich.TypeNs, "T", "exact p:lib:B type:T"),
+          (Rich.AnyNs, "T", "exact p:lib:B type:T")
+        ]
+
+-- | B-7, D-414: a qualified doc name. The alias A is the pending Pend; the
+-- module A (found by its full name) has type T. Pending, that hit is a
+-- guess.
+docsQualPending :: Assertion
+docsQualPending = do
+  let pend = ("Pend", "module Pend where\ndata T = MkT\n")
+      a = ("A", "module A where\ndata T = MkA\n")
+      u =
+        ( "U",
+          "-- | 'A.T'\nmodule U where\nimport Pend as A\nimport A as Z\n"
+        )
+      doc input =
+        [ renderResolved x
+        | Just res <- [resolveModule input (modId "U")],
+          x <- Map.elems res.docNames
+        ]
+  doc (memInput (Set.singleton "Pend") [pend, a, u])
+    @?= ["heuristic[not ready] p:lib:A type:T"]
+  doc (memInput Set.empty [pend, a, u]) @?= ["exact p:lib:Pend type:T"]
+
+-- | B-7, D-414: an operator doc name looks in the values, then in the
+-- types. Pending, the type operator is a guess.
+docsOpPending :: Assertion
+docsOpPending = do
+  let pend =
+        ( "Pend",
+          "module Pend where\n(+) :: Int -> Int -> Int\n(+) = undefined\n"
+        )
+      a =
+        ( "A",
+          "{-# LANGUAGE TypeOperators #-}\n\
+          \module A where\ntype a + b = Either a b\n"
+        )
+      u = ("U", "-- | '+'\nmodule U where\nimport Pend\nimport A\n")
+      doc input =
+        [ renderResolved x
+        | Just res <- [resolveModule input (modId "U")],
+          x <- Map.elems res.docNames
+        ]
+  doc (memInput (Set.singleton "Pend") [pend, a, u])
+    @?= ["heuristic[not ready] p:lib:A type:+"]
+  doc (memInput Set.empty [pend, a, u]) @?= ["exact p:lib:Pend val:+"]
+
+-- | B-8, D-414: @U (T(C))@. B exports T(..), so with B pending the
+-- pattern synonym C may lose to a child C: it is a guess.
+exportSubPending :: Assertion
+exportSubPending = do
+  let i = ("I", "module I where\ndata T = C\n")
+      a = ("A", "module A (T) where\nimport I\n")
+      b = ("B", "module B (T(..)) where\nimport I\n")
+      p =
+        ( "P",
+          "{-# LANGUAGE PatternSynonyms #-}\n\
+          \module P (pattern C) where\npattern C :: ()\npattern C = ()\n"
+        )
+      u =
+        ( "U",
+          "{-# LANGUAGE PatternSynonyms #-}\n\
+          \module U (T(C)) where\nimport A\nimport B\nimport P\n"
+        )
+      sub input = lookup "C" (results input "U")
+      mods = [i, a, b, p, u]
+  sub (memInput (Set.singleton "B") mods)
+    @?= Just (Heuristic (NotReady :| []) (DeclTarget (modId "P") (Named DPat "C")))
+  sub (memInput Set.empty mods)
+    @?= Just (Exact (DeclTarget (modId "I") (Named DCon "C")))
 
 plainMod :: [GDecl] -> Maybe [GExport] -> [GImport] -> GMod
 plainMod ds es is = GMod {kind = ModNormal, decls = ds, exports = es, imports = is}
