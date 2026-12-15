@@ -18,7 +18,7 @@ where
 import Data.Bits (shiftL, (.|.))
 import Data.Char (isAlpha, isDigit, isHexDigit, isSpace, isUpper, ord)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isNothing)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Documentation.Haddock.Parser qualified as H
@@ -166,7 +166,8 @@ So some comments are shown as plain text, split in paragraphs:
   that, the worst grid of @+@ and @-@ takes about 0.1 s;
 - with something that makes haddock-library crash: a character
   reference like @&#99999999;@ out of Unicode's range, or a table row
-  shorter than the border above it.
+  shorter than the border above it. The border can come right after
+  the @\@@ that closes a code block.
 
 The 2 s limit on a whole parse (D-136) is the safety net for a module
 with many costly comments.
@@ -198,13 +199,17 @@ edged l = case (Text.uncons l, Text.unsnoc l) of
 
 -- | A border line, then a row haddock-library takes as part of the
 -- table but that is shorter than the border: it indexes past its end.
+-- One leading @\@@ is ignored: it can end a code block.
 badTable :: [Text] -> Bool
 badTable = \case
   [] -> False
   l : rest
-    | border (Text.strip l) -> rows (Text.length (Text.strip l)) rest
+    | b <- tableStart l, border b -> rows (Text.length b) rest
     | otherwise -> badTable rest
   where
+    -- Where a table would start on this line: after one leading @\@.
+    tableStart = Text.strip . unAt . Text.strip
+    unAt x = fromMaybe x (Text.stripPrefix "@" x)
     border b =
       Text.length b >= 2 && Text.take 1 b == "+" && Text.all (`elem` ("+-" :: String)) b
     -- haddock-library takes the border's width of each row, after the
