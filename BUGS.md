@@ -24,7 +24,7 @@ implementation, except where a finding says so.
   has gaps); B-1, B-4, I-7 and I-8 got a "Re-check" note. N-6 was only
   re-run on identical sides.
 
-Totals: **6 bugs (B-5 and B-6 found later, in M4), 6 spec inconsistencies, 6 nits.**
+Totals: **8 bugs (B-5 to B-8 found later, in M4), 6 spec inconsistencies, 6 nits.**
 
 ## How to reproduce
 
@@ -249,7 +249,7 @@ load, then to another one.** Not found by the QA pass above: the 9.12 test
 loop hit it during M4/T02 (2026-12-03). It reproduces on master, so it
 predates M4.
 
-- test: `ResolveTest.hs:1119`, "exact stays exact once modules are ready"
+- test: `ResolveTest.hs:130`, "exact stays exact once modules are ready"
   (Hedgehog). It says an `Exact` answer given while some modules are
   pending stays the same once all are ready.
 - repro (any GHC, from `haskell-reviewer/`):
@@ -264,10 +264,23 @@ predates M4.
   `type:T0` in M0. Fails every time with this seed; random runs pass
   (5 × 1000 clean).
 - expected: the same exact answer, or no exact answer while pending.
-- Not known yet: a real bug in Resolve (an exact answer given too early),
-  or a gap in the property's generator. No fix yet.
 - Seen again in M4/T04a's 9.12 loop (2026-12-04) with another seed:
   `--hedgehog-replay '99:bA2cBa3CbAd2EfDgFhCbEd3B6 Seed 174617114959773618 8368065708378723343'`.
+- cause: a real Resolve bug. The token is in `import M1 hiding (T0)`. If
+  M1's set has no type T0, `lookupImportItem` falls back to constructor T0
+  (D-254). While M0 is pending, M1's set has no type T0 yet (M1 re-exports
+  M0), so the fallback gave `Exact con:T0`. Ready, M0's `type:T0` wins. A
+  pending module can replace the answer, not only add a candidate, so
+  D-252 did not cover it.
+- Fixed (D-413): while the set has open home parts, that fallback is
+  `Heuristic` with the open reasons (`NotReady` here), still linking to
+  the constructor. Both seeds pass now. Pending: `Heuristic [not-ready]
+  con:T0`; ready: `Exact type:T0`. Once the set has no open home parts,
+  the answer is exact; with no type T0 it is `Exact con:T0`.
+- Random runs rarely hit this shape (200000 passed before the fix), so
+  unit tests pin it: `ResolveTest.hs`,
+  `hidingConPending` (the shrunk program, run through the property) and
+  `hidingConCase` (source text: pending, splice, ready, no type T).
 
 ## B-6. Haddock parser crash on a table right after a code block
 
@@ -297,6 +310,41 @@ reproduces on master, so it predates M4.
   its end. `"@\nx\n@ +---+\n|a|\n"` crashes too.
 - Fixed (D-412): `badTable` drops one leading `@` before it looks for a
   border, so such a comment is plain text. The module parses.
+
+## B-7. Doc names: a constructor hit can change once modules are ready
+
+**Harm: a doc link (`'T'`) can point to a constructor while modules load,
+then to the type.** Found by reading during M4/T22, not reproduced yet.
+Same kind as B-5; D-413 notes it.
+
+- where: `docLookup` in `Resolve.hs:928`. A doc name `'T'` looks
+  in the types, then in the constructors. A types miss while a module is
+  not ready is only a guess (`MissGuess`), so a constructor hit wins as
+  `Exact`.
+- observed (by reading): `Exact con:T` while a module that may export
+  type T is pending. Not run.
+- expected: the same exact answer once all modules are ready, or a
+  `Heuristic` while pending.
+- The "exact stays exact once modules are ready" property does not
+  compare `docNames`. It should, once this is fixed.
+- No fix yet.
+
+## B-8. Export subs: a pattern synonym hit can change once modules are ready
+
+**Harm: a name in an export list can point to a pattern synonym while
+modules load, then to a constructor.** Found by reading during M4/T22
+review, not reproduced yet. Same kind as B-5 and B-7.
+
+- where: `lookupChildren` in `ImportScope.hs:612-618`, for the subs of an
+  export item.
+- shape: `module U (T(C))`, T comes from a ready module A with no
+  children, a pending module B exports `T(C)`, and a pattern synonym C is
+  in scope from a ready module. While B is pending, the pattern synonym
+  fallback gives `Exact patsyn C`. Once B is ready, the child constructor
+  C wins, so an exact answer is replaced. Not run.
+- expected: the same exact answer, or a `Heuristic` while pending.
+- Fix later: add T's open reasons when the fallback made the hit.
+- No fix yet.
 
 ---
 

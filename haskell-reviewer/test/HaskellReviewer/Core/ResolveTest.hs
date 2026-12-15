@@ -130,6 +130,11 @@ tests =
       testProperty
         "exact stays exact once modules are ready"
         (Hedgehog.withTests 100 monotone),
+      testCase "exact stays exact: hiding (T), M0 pending (B-5)" $
+        regression (\p -> monotoneFor p (Set.singleton "M0")) hidingConPending,
+      testCase
+        "hiding (T): constructor T is a guess while the set is open (D-413)"
+        hidingConCase,
       testProperty "filter laws" (Hedgehog.withTests 100 filterLaws)
     ]
 
@@ -1102,7 +1107,13 @@ monotone = property $ do
   prog <- forAll (genProgram DownOnly)
   let (mods, _) = render prog
   pending <- forAll (Set.fromList <$> Gen.subsequence [m | (m, _) <- mods, m /= "U"])
-  let partialIn = memInput pending mods
+  monotoneFor prog pending
+
+-- | The check of 'monotone' on one program and one pending set.
+monotoneFor :: Program -> Set Text -> PropertyT IO ()
+monotoneFor prog pending = do
+  let (mods, _) = render prog
+      partialIn = memInput pending mods
       fullIn = memInput Set.empty mods
       resultsIn inp =
         Map.fromList
@@ -1219,6 +1230,54 @@ loneBundle =
       user = [],
       uses = [GUse Nothing "v0" UVal]
     }
+
+-- | Shrunk from B-5: M1 exports M0's type T0 and its own constructor T0
+-- only; @import M1 hiding (T0)@ names the type once M0 is ready.
+hidingConPending :: Program
+hidingConPending =
+  Program
+    { mods =
+        [ plainMod [GData 0 SameName] Nothing [],
+          plainMod
+            [GData 0 SameName]
+            (Just [EModule "M0", EPat Nothing "T0"])
+            [plainImport 0 Nothing Nothing]
+        ],
+      user = [plainImport 1 Nothing (Just (Hiding, [IType "T0" SNone]))],
+      uses = []
+    }
+
+-- | B-5, D-413: the constructor fallback of @hiding (T)@ is a guess
+-- while the set is open, exact once all is known.
+hidingConCase :: Assertion
+hidingConCase = do
+  let m0 = ("M0", "module M0 where\ndata T = MkT\n")
+      m1 =
+        ( "M1",
+          "{-# LANGUAGE PatternSynonyms #-}\n\
+          \module M1 (module M0, pattern T) where\n\
+          \import M0\ndata X = T\n"
+        )
+      u = ("U", "module U where\nimport M1 hiding (T)\n")
+      tok input = lookup "T" (results input "U")
+  tok (memInput (Set.singleton "M0") [m0, m1, u])
+    @?= Just (Heuristic (NotReady :| []) (DeclTarget (modId "M1") (Named DCon "T")))
+  tok (memInput Set.empty [m0, m1, u])
+    @?= Just (Exact (DeclTarget (modId "M0") (Named DType "T")))
+  -- Open by a top-level splice: still a guess.
+  let m1s =
+        ( "M1",
+          "{-# LANGUAGE TemplateHaskell #-}\nmodule M1 where\ndata X = T\n$(return [])\n"
+        )
+  tok (memInput Set.empty [m1s, u])
+    @?= Just (Heuristic (MadeBySplice :| []) (DeclTarget (modId "M1") (Named DCon "T")))
+  -- No type T in the final set: the constructor, as D-254 says.
+  let m1' =
+        ( "M1",
+          "{-# LANGUAGE PatternSynonyms #-}\nmodule M1 (pattern T) where\ndata X = T\n"
+        )
+  tok (memInput Set.empty [m1', u])
+    @?= Just (Exact (DeclTarget (modId "M1") (Named DCon "T")))
 
 plainMod :: [GDecl] -> Maybe [GExport] -> [GImport] -> GMod
 plainMod ds es is = GMod {kind = ModNormal, decls = ds, exports = es, imports = is}
