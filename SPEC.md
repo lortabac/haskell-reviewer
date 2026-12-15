@@ -1896,8 +1896,8 @@ most likely to be reconsidered are the costly whole-project analyses:
 find-references, and inferred types on hover.
 
 Affected is computed only on request (G15): the degrade is in the
-design. M4's reference run, large project (D-399): the rename pass takes
-about 40 ms, Affected about 0.7 s the first time, then it's cached.
+design. M4's reference run, large project (D-399, D-411): the rename pass
+takes about 40 ms, Affected about 0.4 s the first time, then it's cached.
 Nothing more is cut.
 
 ---
