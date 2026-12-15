@@ -36,7 +36,7 @@ module HaskellReviewer.Core.ImportScope
 where
 
 import Control.Monad (join)
-import Data.Containers.ListUtils (nubOrdOn)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -589,9 +589,14 @@ lookupScope scope q occ sp =
 -- list: the type through the imports with its qualifier, the children
 -- in scope through any import, by name. A name that is no child may be
 -- a pattern synonym bundled there. One pass for the whole item.
-lookupChildren :: Scope -> Maybe ModuleName -> Text -> [Text] -> Map Text Lookup
+--
+-- A pattern synonym hit comes with the open parts of every import: a
+-- pending module may export a child with that name, and it would win
+-- (D-414).
+lookupChildren ::
+  Scope -> Maybe ModuleName -> Text -> [Text] -> Map Text (Lookup, [OpenKind])
 lookupChildren scope q parent occs = case lookupScope scope q parent TypeSpace of
-  Missing ms -> Map.fromList [(o, Missing ms) | o <- occs]
+  Missing ms -> Map.fromList [(o, (Missing ms, [])) | o <- occs]
   Found hs ->
     let byName =
           Map.fromListWith
@@ -610,12 +615,20 @@ lookupChildren scope q parent occs = case lookupScope scope q parent TypeSpace o
               c <- Set.toList (childrenInScope scope h.entity)
             ]
         one o = case Map.findWithDefault [] o byName of
-          x : xs -> Found (x :| xs)
+          x : xs -> (Found (x :| xs), [])
           [] -> case lookupScope scope Nothing o ConSpace of
             Found ps
               | x : xs <- [p | p <- NonEmpty.toList ps, p.entity.kind == PatSynKind] ->
-                  Found (x :| xs)
-            _ -> Missing noneMissing
+                  (Found (x :| xs), openAll)
+            _ -> (Missing noneMissing, [])
+        openAll =
+          nubOrd
+            [ k
+            | src <- scope.everything.sources,
+              si <- src.whole <> src.hiders <> src.lists,
+              TargetHome _ s <- [si.target],
+              k <- Map.keys s.openHome
+            ]
      in Map.fromList [(o, one o) | o <- occs]
 
 -- | A type's children in scope, through any import. See Note [Import
@@ -738,6 +751,7 @@ isConFallback :: ScopeImport -> ExportSet -> Maybe ItemName -> ItemName -> Bool
 isConFallback si s parent n =
   isNothing parent
     && itemSpace n == TypeSpace
+    && n.keyword == NoKeyword
     && listKind si == Just Hiding
     && Map.notMember n.occ s.names.types
 
