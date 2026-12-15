@@ -30,6 +30,7 @@ module HaskellReviewer.Core.ImportScope
     lookupScope,
     lookupChildren,
     lookupImportItem,
+    conFallbackOpen,
     childrenInScope,
   )
 where
@@ -712,8 +713,9 @@ lookupImportItem si parent n = case si.target of
             TypeSpace
               | as@(_ : _) <- Map.findWithDefault [] n.occ s.names.types ->
                   [hit a.entity (Just a) | a <- as]
-              -- @hiding (C)@ may name only a constructor.
-              | hidingList ->
+              -- @hiding (C)@ may name only a constructor. A guess while
+              -- the set is open: see 'conFallbackOpen'.
+              | isConFallback si s parent n ->
                   [hit e Nothing | e <- namesLookup ConSpace n.occ s.names]
               | otherwise -> []
             sp -> [hit e Nothing | e <- namesLookup sp n.occ s.names]
@@ -729,8 +731,23 @@ lookupImportItem si parent n = case si.target of
                 Missing noneMissing {external = Just (Candidates x (1 + length rest))}
             | otherwise ->
                 Missing noneMissing {open = openHit m si s ListNamesIt}
-  where
-    hidingList = listKind si == Just Hiding
+
+-- | Is this item the @hiding (C)@ case with no type C, which takes
+-- constructor C? Used by 'lookupImportItem' and 'conFallbackOpen'.
+isConFallback :: ScopeImport -> ExportSet -> Maybe ItemName -> ItemName -> Bool
+isConFallback si s parent n =
+  isNothing parent
+    && itemSpace n == TypeSpace
+    && listKind si == Just Hiding
+    && Map.notMember n.occ s.names.types
+
+-- | Why the constructor fallback of 'lookupImportItem' is a guess: the
+-- open parts of the set (D-413). They may hold a type C. Empty for any
+-- other item.
+conFallbackOpen :: ScopeImport -> Maybe ItemName -> ItemName -> [OpenKind]
+conFallbackOpen si parent n = case si.target of
+  TargetHome _ s | isConFallback si s parent n -> Map.keys s.openHome
+  _ -> []
 
 -- | The imports a name with this qualifier looks at.
 groupOf :: Scope -> Maybe ModuleName -> Maybe Group

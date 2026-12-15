@@ -92,6 +92,7 @@ import HaskellReviewer.Core.ImportScope
     Scope,
     ScopeImport (..),
     ScopeTarget (..),
+    conFallbackOpen,
     lookupChildren,
     lookupImportItem,
     lookupScope,
@@ -188,7 +189,9 @@ Contexts:
   here (the walk links one, not several), else 'Unresolved'.
 - NoFieldSelectors in a field's module: the field is no variable.
 - Role Import: in that import's module only, the whole export set;
-  subs as children of the item's parent.
+  subs as children of the item's parent. @hiding (C)@ with no type C
+  takes constructor C; while the set has open parts that is a guess
+  (a type C may be there), 'Heuristic' with the open reasons (D-413).
 - Role Export: local first, then the scope; subs are T's children in
   scope.
 - In a splice: as usual; a name only this module has is 'Heuristic'
@@ -989,7 +992,12 @@ importItem ctx k r = case IntMap.lookup k ctx.byIndex of
   Nothing -> Unresolved NoCandidate
   Just si -> case si.target of
     TargetExternal x -> External ExternalGuess {module_ = x, how = Listed}
-    TargetHome _ _ -> decide ctx (lookupImportItem si r.parent r.name)
+    TargetHome _ _ ->
+      let l = lookupImportItem si r.parent r.name
+          ks = case l of
+            Found _ -> conFallbackOpen si r.parent r.name
+            Missing _ -> []
+       in foldr (addReason . openReason) (decide ctx l) ks
 
 -- | A free token of the export list: local first, then the scope.
 exportItem :: Ctx s -> ItemRef -> Resolved
