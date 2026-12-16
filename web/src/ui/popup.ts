@@ -30,6 +30,36 @@ export interface Popup {
 // Keep this far from the window's edges.
 const margin = 8;
 
+// How far to move a panel sideways to stay `margin` inside the window.
+export function shiftFor(
+  rect: { left: number; right: number },
+  winWidth: number,
+  margin: number,
+): number {
+  let dx = 0;
+  if (rect.right > winWidth - margin) dx = winWidth - margin - rect.right;
+  if (rect.left + dx < margin) dx = margin - rect.left;
+  return Math.round(dx);
+}
+
+// A wide panel (the search popup): its room is the window minus the
+// margins (--popup-room), and it is moved to stay inside
+// (--popup-shift). Measured now, and again on every resize. Call it
+// from onMount; it stops by itself on cleanup. The panel must be in
+// the page.
+export function keepInWindow(panel: HTMLElement): void {
+  const run = (): void => {
+    const win = document.documentElement.clientWidth;
+    setVar(panel, "--popup-room", `${win - 2 * margin}px`);
+    setVar(panel, "--popup-shift", "0px");
+    const dx = shiftFor(panel.getBoundingClientRect(), win, margin);
+    setVar(panel, "--popup-shift", `${dx}px`);
+  };
+  run();
+  window.addEventListener("resize", run);
+  onCleanup(() => window.removeEventListener("resize", run));
+}
+
 export function createPopup(): Popup {
   const [open, setOpen] = createSignal(false);
   let wrap: HTMLElement | undefined;
@@ -67,11 +97,8 @@ export function createPopup(): Popup {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       const r = p.getBoundingClientRect();
-      const width = document.documentElement.clientWidth;
-      let dx = 0;
-      if (r.right > width - margin) dx = width - margin - r.right;
-      if (r.left + dx < margin) dx = margin - r.left;
-      setVar(p, "--popup-shift", `${Math.round(dx)}px`);
+      const dx = shiftFor(r, document.documentElement.clientWidth, margin);
+      setVar(p, "--popup-shift", `${dx}px`);
     });
   };
 

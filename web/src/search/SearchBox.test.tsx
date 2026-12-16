@@ -55,6 +55,7 @@ afterEach(() => {
   unmountApp();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -780,6 +781,87 @@ describe("SearchBox — review round 1 fixes", () => {
     expect(privRow?.textContent).toContain("private");
   });
 
+  it("a name row: name, kind, private, then the module in a bdi", async () => {
+    vi.useFakeTimers();
+    stubFetch({ "/tok/api/search/tree?q=map": [200, fixture("search")] });
+    const { root } = mount({ placement: "header" });
+    type(root, "map");
+    await vi.advanceTimersByTimeAsync(120);
+    const rows = options(root).filter((a) =>
+      a.querySelector(".search-result-private"),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    const classes = [...(rows[0]?.children ?? [])].map((c) => c.className);
+    expect(classes).toEqual([
+      "search-result-name",
+      "search-result-kind",
+      "search-result-private",
+      "search-result-module",
+    ]);
+    const m = rows[0]?.querySelector(".search-result-module");
+    expect(m?.firstElementChild?.tagName).toBe("BDI");
+    expect(m?.textContent).not.toBe("");
+  });
+
+  it("no module span on a module or a file result", async () => {
+    vi.useFakeTimers();
+    stubFetch({
+      "/tok/api/search/tree?q=ab": [
+        200,
+        {
+          generation: 1,
+          query: "ab",
+          partial: false,
+          matches: 2,
+          results: [
+            { kind: "module", name: "Ab", ref: "Ab" },
+            { kind: "file", path: "src/Ab.hs", line: null },
+          ],
+        },
+      ],
+    });
+    const { root } = mount({ placement: "header" });
+    type(root, "ab");
+    await vi.advanceTimersByTimeAsync(120);
+    expect(options(root).length).toBe(2);
+    expect(root.querySelector(".search-result-module")).toBeNull();
+  });
+
+  it("data-tip is the full module only when it is cut, on name rows only", async () => {
+    vi.useFakeTimers();
+    let cut = true;
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return cut && this.classList.contains("search-result-module") ? 200 : 0;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    stubFetch({ "/tok/api/search/tree?q=map": [200, fixture("search")] });
+    const { root } = mount({ placement: "header" });
+    type(root, "map");
+    await vi.advanceTimersByTimeAsync(120);
+    const rows = options(root).filter((a) =>
+      a.querySelector(".search-result-module"),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const a of rows) {
+      expect(a.getAttribute("data-tip")).toBe(
+        a.querySelector(".search-result-module")?.textContent,
+      );
+    }
+    // The text row has none.
+    const t = allOptions(root).find((a) => a.dataset.kind === "text");
+    expect(t?.hasAttribute("data-tip")).toBe(false);
+    // Not cut: no tip.
+    cut = false;
+    type(root, "mapp");
+    stubFetch({ "/tok/api/search/tree?q=mapp": [200, fixture("search")] });
+    await vi.advanceTimersByTimeAsync(120);
+    for (const a of options(root)) {
+      expect(a.hasAttribute("data-tip")).toBe(false);
+    }
+  });
+
   it("C7: choosing the result for the page already showing re-runs the anchor instead of doing nothing", async () => {
     vi.useFakeTimers();
     stubFetch({
@@ -1355,6 +1437,19 @@ describe("SearchBox — text in double quotes", () => {
     expect(window.location.search).toBe("?q=a%2Bb");
     expect(i.getAttribute("aria-expanded")).toBe("false");
     expect(i.value).toBe('"a+b"');
+  });
+
+  it("a hit and the all-results row have no tip", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    textFetch();
+    const { root } = mount({ placement: "header" });
+    type(root, '"main"');
+    await vi.advanceTimersByTimeAsync(120);
+    const all = allOptions(root);
+    expect(all.length).toBeGreaterThan(1);
+    for (const a of all) expect(a.hasAttribute("data-tip")).toBe(false);
   });
 
   it("a hit: arrows then Enter land on its line, with the match in the state", async () => {

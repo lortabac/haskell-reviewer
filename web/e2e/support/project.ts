@@ -317,6 +317,47 @@ export async function makeDocsProject(): Promise<Project> {
   };
 }
 
+// A project for the search popup (UI/T01): a module with a very long
+// name (cut at 320px in any font) exporting `resolve`, with a private
+// `resolveLocal`; and a record with a field `resolve`.
+export const longModule =
+  "Alpha.Beta.Gamma.Delta.Epsilon.Zeta.Eta.Theta.Iota.Kappa.Lambda";
+
+export async function makeSearchProject(): Promise<Project> {
+  const root = await mkdtemp(join(tmpdir(), "hr-e2e-"));
+  git(root, "init", "-q");
+  await put(
+    root,
+    longModule.replaceAll(".", "/") + ".hs",
+    [
+      `module ${longModule} (resolve) where`,
+      "",
+      "resolve :: Int -> Int",
+      "resolve = resolveLocal",
+      "",
+      "resolveLocal :: Int -> Int",
+      "resolveLocal x = x",
+      "",
+    ].join("\n"),
+  );
+  await put(
+    root,
+    "RefsInput.hs",
+    [
+      "module RefsInput (RefsInput (..)) where",
+      "",
+      "data RefsInput = RefsInput { resolve :: Int }",
+      "",
+    ].join("\n"),
+  );
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "fixture");
+  return {
+    root,
+    remove: () => rm(root, { recursive: true, force: true }),
+  };
+}
+
 // A project for highlighting (T07b): every class, CPP, a tab, an
 // astral character, a block comment over lines, and a literate file.
 export const hlHs = [

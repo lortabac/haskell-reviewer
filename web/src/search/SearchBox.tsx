@@ -14,6 +14,8 @@ import {
   type JSX,
   Match,
   on,
+  onCleanup,
+  onMount,
   Show,
   Switch,
   useContext,
@@ -35,6 +37,7 @@ import type { Side } from "../sides";
 import { hitKey, hitState } from "../textsearch/snippet";
 import { SnippetText } from "../textsearch/SnippetText";
 import { textSearchHref } from "../textsearch/urls";
+import { keepInWindow } from "../ui/popup";
 import { createFetch } from "./createFetch";
 import { createSearch } from "./createSearch";
 import { parseBoxQuery, quoted, textTooLong, textTooLongText } from "./query";
@@ -656,53 +659,73 @@ export function SearchBox(props: {
           (search.css scopes the absolute positioning to the header),
           just the one wrapper. */}
       <Show when={showList()}>
-        <div class="search-popup" onMouseDown={onPopupMouseDown}>
+        <div
+          class="search-popup"
+          onMouseDown={onPopupMouseDown}
+          ref={(el) => {
+            // Wider than the box, kept in the window (D-415). Measured
+            // once it is in the page.
+            if (isHeader()) onMount(() => keepInWindow(el));
+          }}
+        >
           <p class="search-status">{liveStatusText()}</p>
           <ul id={listboxId} role="listbox" class="search-results">
             <For each={options()}>
-              {(o, i) => (
-                <li role="presentation">
-                  <a
-                    id={`${id}-opt-${i()}`}
-                    role="option"
-                    tabindex="-1"
-                    data-kind={o.kind}
-                    aria-selected={activeIndex() === i()}
-                    classList={{
-                      "search-result-active": activeIndex() === i(),
-                      "search-hit": o.kind === "hit",
-                    }}
-                    href={fullHref(o)}
-                    // A decl anchor isn't a real DOM id the router can
-                    // scroll to; without this it falls back to
-                    // scrolling to the top (Firefox: even for the
-                    // anchor already shown). Our own reselectIfHere /
-                    // DocsView's `go` do the real scrolling. Not on a
-                    // module result: that's a plain page, where the
-                    // router's own scroll-to-top is the right thing.
-                    // (Imperative, like DocsView's inPage: "noscroll"
-                    // isn't typed JSX, solid-router just reads the
-                    // DOM attribute.) A text hit carries where to land
-                    // in its "state" attribute, which the router reads
-                    // the same way.
-                    ref={(el) => {
-                      if (o.kind === "name" && o.r.kind === "decl") {
-                        el.setAttribute("noscroll", "");
+              {(o, i) => {
+                // The module is cut: its full text is the row's tip.
+                const [cut, setCut] = createSignal(false);
+                return (
+                  <li role="presentation">
+                    <a
+                      id={`${id}-opt-${i()}`}
+                      role="option"
+                      tabindex="-1"
+                      data-kind={o.kind}
+                      aria-selected={activeIndex() === i()}
+                      classList={{
+                        "search-result-active": activeIndex() === i(),
+                        "search-hit": o.kind === "hit",
+                      }}
+                      href={fullHref(o)}
+                      data-tip={
+                        cut() && o.kind === "name"
+                          ? moduleLabel(o.r)
+                          : undefined
                       }
-                      if (o.kind === "hit") {
-                        el.setAttribute("state", JSON.stringify(hitState(o.h)));
-                      }
-                      const state =
-                        o.kind === "name" ? resultState(o.r) : undefined;
-                      if (state)
-                        el.setAttribute("state", JSON.stringify(state));
-                    }}
-                    onClick={(e) => onOptionClick(o, e)}
-                  >
-                    <OptionBody o={o} />
-                  </a>
-                </li>
-              )}
+                      // A decl anchor isn't a real DOM id the router can
+                      // scroll to; without this it falls back to
+                      // scrolling to the top (Firefox: even for the
+                      // anchor already shown). Our own reselectIfHere /
+                      // DocsView's `go` do the real scrolling. Not on a
+                      // module result: that's a plain page, where the
+                      // router's own scroll-to-top is the right thing.
+                      // (Imperative, like DocsView's inPage: "noscroll"
+                      // isn't typed JSX, solid-router just reads the
+                      // DOM attribute.) A text hit carries where to land
+                      // in its "state" attribute, which the router reads
+                      // the same way.
+                      ref={(el) => {
+                        if (o.kind === "name" && o.r.kind === "decl") {
+                          el.setAttribute("noscroll", "");
+                        }
+                        if (o.kind === "hit") {
+                          el.setAttribute(
+                            "state",
+                            JSON.stringify(hitState(o.h)),
+                          );
+                        }
+                        const state =
+                          o.kind === "name" ? resultState(o.r) : undefined;
+                        if (state)
+                          el.setAttribute("state", JSON.stringify(state));
+                      }}
+                      onClick={(e) => onOptionClick(o, e)}
+                    >
+                      <OptionBody o={o} onCut={setCut} />
+                    </a>
+                  </li>
+                );
+              }}
             </For>
           </ul>
           <Show when={search.partial()}>
@@ -716,7 +739,33 @@ export function SearchBox(props: {
   );
 }
 
-function OptionBody(props: { o: Option }): JSX.Element {
+// The module's text, cut from the left when the room is short
+// (search.css). Says so through onCut: measured on mount and when the
+// size changes (the RefsBar way).
+function ModuleText(props: {
+  text: string;
+  onCut: (cut: boolean) => void;
+}): JSX.Element {
+  let el!: HTMLSpanElement;
+  const measure = () => props.onCut(el.scrollWidth > el.clientWidth);
+  onMount(() => {
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    onCleanup(() => ro.disconnect());
+  });
+  return (
+    <span class="search-result-module" ref={(e) => (el = e)}>
+      <bdi>{props.text}</bdi>
+    </span>
+  );
+}
+
+function OptionBody(props: {
+  o: Option;
+  onCut: (cut: boolean) => void;
+}): JSX.Element {
   return (
     <Switch>
       <Match when={props.o.kind === "name" && props.o.r} keyed>
@@ -724,11 +773,11 @@ function OptionBody(props: { o: Option }): JSX.Element {
           <>
             <span class="search-result-name">{resultName(r)}</span>
             <span class="search-result-kind">{kindLabel(r)}</span>
-            <Show when={moduleLabel(r)}>
-              {(m) => <span class="search-result-module">{m()}</span>}
-            </Show>
             <Show when={r.kind === "decl" && !r.exported}>
               <span class="search-result-private">private</span>
+            </Show>
+            <Show when={moduleLabel(r)}>
+              {(m) => <ModuleText text={m()} onCut={props.onCut} />}
             </Show>
           </>
         )}
