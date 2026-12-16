@@ -23,7 +23,13 @@
 
 .search-status {
   margin: var(--space-1) 0 0;
+  padding: 0 var(--space-2);
   color: var(--color-muted);
+}
+
+/* For the narrow rule below. */
+.search-popup {
+  container: search-popup / inline-size;
 }
 
 .search-partial {
@@ -34,6 +40,7 @@
 }
 
 .search-results {
+  max-width: 40rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -50,6 +57,47 @@
   text-decoration: none;
 }
 
+/* A name result is one row (D-415): name, kind, "private", then the
+   module at the right in the room left. */
+.search-result-private {
+  font-size: 0.85em;
+  font-style: italic;
+}
+
+/* Cut from the left, so the end of the name stays: the start is the
+   same for most modules. rtl does the cut; <bdi> keeps the text
+   itself the right way round. */
+.search-result-module {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+
+/* A small popup: the module takes the second line. */
+@container search-popup (width < 28rem) {
+  .search-result-module {
+    flex-basis: 100%;
+    text-align: left;
+  }
+}
+
+/* The full module when it is cut (data-tip, D-300), on hover only. It
+   covers the row, inside the row's own box: a tip hanging out of the
+   row would add to the list's scroll size (and the list clips it). */
+.search-results a[data-tip]::after {
+  inset: 0 0 auto;
+  width: auto;
+  max-width: none;
+  max-height: 100%;
+  margin: 0;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .search-results a:hover {
   background: var(--color-surface);
 }
@@ -63,6 +111,7 @@
 }
 
 .search-result-name {
+  min-width: 0;
   font-family: var(--font-mono);
 }
 
@@ -73,10 +122,11 @@
 }
 
 /* The header box: a popup under the input, not pushing the header's
-   own layout around while it's open. A flex item that can shrink (a
-   narrow window never gets sideways scroll from it) rather than a
-   fixed width; the popup matches its width exactly, rather than a
-   wider minimum, so it can never run past the window either. */
+   own layout around while it's open. The box is a flex item that can
+   shrink (a narrow window never gets sideways scroll from it). The
+   popup is wider than the box: 40rem, but never past the window
+   (--popup-room, --popup-shift: ui/popup.ts keepInWindow). No
+   sideways scroll. */
 .search-box-header {
   position: relative;
   flex: 1 1 12rem;
@@ -94,7 +144,8 @@
   top: 100%;
   left: 0;
   z-index: 10;
-  width: 100%;
+  width: min(40rem, var(--popup-room, 100%));
+  translate: var(--popup-shift, 0px) 0;
   margin-top: var(--space-1);
   background: var(--color-bg);
   border: 1px solid var(--color-border);

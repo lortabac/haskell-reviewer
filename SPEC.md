@@ -1120,6 +1120,12 @@ none is active), `Escape` closes the header's popup or clears the box
 results are labelled *partial* and refresh as indexing continues, instead of
 the box waiting for it to finish (D-210).
 
+The header's popup is wider than the box (about 40rem, never past the
+window). A name result is one line (two on a phone, the module on the second): the name, its kind, a muted "private"
+when it isn't exported, then its module, muted, at the right. A module that
+doesn't fit is cut from the left, with the full module in a tip on hover
+(D-415).
+
 Text in double quotes, like `"where"`, searches the contents of the side's
 text files instead: exact text, case-sensitive, at most 128 characters
 (D-306, D-307). Leading spaces and spaces after the closing quote don't

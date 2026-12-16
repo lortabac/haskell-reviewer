@@ -1,7 +1,7 @@
 // The popup under a button (D-364).
 import { createRoot } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPopup, type Popup } from "./popup";
+import { createPopup, keepInWindow, type Popup, shiftFor } from "./popup";
 
 let dispose: (() => void) | undefined;
 
@@ -184,5 +184,46 @@ describe("createPopup", () => {
     box(100, 300);
     popup.show();
     expect(panel.getAttribute("style")).toContain("--popup-shift: 0px");
+  });
+});
+
+describe("shiftFor", () => {
+  it("0 when it fits, negative past the right, clamped at the left", () => {
+    expect(shiftFor({ left: 100, right: 300 }, 1000, 8)).toBe(0);
+    expect(shiftFor({ left: 900, right: 1100 }, 1000, 8)).toBe(-108);
+    expect(shiftFor({ left: -50, right: 100 }, 1000, 8)).toBe(58);
+    // Wider than the window: the left margin wins.
+    expect(shiftFor({ left: 20, right: 1100 }, 1000, 8)).toBe(-12);
+  });
+});
+
+describe("keepInWindow", () => {
+  it("sets room and shift, measures again on resize, stops on cleanup", () => {
+    let win = 1000;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockImplementation(
+      () => win,
+    );
+    const panel = document.createElement("div");
+    document.body.append(panel);
+    let left = 900;
+    vi.spyOn(panel, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(left, 0, 200, 10),
+    );
+    const stop = createRoot((d) => {
+      keepInWindow(panel);
+      return d;
+    });
+    const style = () => panel.getAttribute("style") ?? "";
+    expect(style()).toContain("--popup-room: 984px");
+    expect(style()).toContain("--popup-shift: -108px");
+    win = 500;
+    left = 100;
+    window.dispatchEvent(new Event("resize"));
+    expect(style()).toContain("--popup-room: 484px");
+    expect(style()).toContain("--popup-shift: 0px");
+    stop();
+    win = 300;
+    window.dispatchEvent(new Event("resize"));
+    expect(style()).toContain("--popup-room: 484px");
   });
 });
