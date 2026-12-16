@@ -701,3 +701,56 @@ export async function makeStepsProject(): Promise<Project> {
     remove: () => rm(root, { recursive: true, force: true }),
   };
 }
+
+// Dotted module names for the module tree by name (D-416), two
+// commits. Changed: Top.Core, Top.Core.Lex, Top.Core', the long one
+// under Top.Core.Parser; Top.Gone is removed (a ghost on head).
+export const dotsLong =
+  "Top.Core.Parser.AVeryLongModuleNameThatCannotFitInTheSidebarAtAll";
+export const dotsChain =
+  "Top.Util.Deep.Chain.Of.Folders.With.One.Child.EachAndALongLeafName";
+
+export async function makeDotsProject(): Promise<Project> {
+  const root = await mkdtemp(join(tmpdir(), "hr-e2e-dots-"));
+  git(root, "init", "-q");
+  const cabal = (mods: string[]) =>
+    [
+      "cabal-version: 2.0",
+      "name: dots",
+      "version: 0",
+      "build-type: Simple",
+      "library",
+      "  hs-source-dirs: src",
+      `  exposed-modules: ${mods.join(" ")}`,
+      "  build-depends: base",
+      "  default-language: Haskell2010",
+      "",
+    ].join("\n");
+  const hs = (name: string, v: number) =>
+    `module ${name} where\n\nv :: Int\nv = ${v}\n`;
+  const file = (name: string) => `src/${name.replaceAll(".", "/")}.hs`;
+  const kept = [
+    "Top.App",
+    "Top.Core",
+    "Top.Core.Lex",
+    "Top.Core'",
+    dotsLong,
+    "Top.Legacy.PathMap",
+    dotsChain,
+  ];
+  await put(root, "dots.cabal", cabal([...kept, "Top.Gone"]));
+  for (const m of [...kept, "Top.Gone"]) await put(root, file(m), hs(m, 1));
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  await put(root, "dots.cabal", cabal(kept));
+  git(root, "rm", "-q", file("Top.Gone"));
+  for (const m of ["Top.Core", "Top.Core.Lex", "Top.Core'", dotsLong]) {
+    await put(root, file(m), hs(m, 2));
+  }
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "two");
+  return {
+    root,
+    remove: () => rm(root, { recursive: true, force: true }),
+  };
+}

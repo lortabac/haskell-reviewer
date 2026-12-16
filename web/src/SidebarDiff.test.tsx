@@ -328,6 +328,25 @@ describe("Sidebar in diff mode", () => {
     expect(linkTexts(p).map((t) => t[0])).toEqual(["A", "B", "C"]);
   });
 
+  // D-416: 500 entries or fewer, so the name groups open too.
+  it("changed only, modules: name groups open by the 500 rule", async () => {
+    const same = [
+      entry("X.Y.A", "modified"),
+      entry("X.Y.B", null),
+      entry("X.Z.C", "modified"),
+    ];
+    const { nav } = mount({ prefs: { changedOnly: true }, sameModules: same });
+    const p = panel(nav, "modules");
+    await vi.waitFor(() => {
+      // Z has one module: one row.
+      expect(linkTexts(p)).toEqual(["A ~modified", "Z.C ~modified"]);
+    });
+    const y = [...p.querySelectorAll("button.tree-folder")].find(
+      (b) => b.querySelector(".tree-label")?.textContent === "Y",
+    );
+    expect(y?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("changed only, modules: nothing changed is a note", async () => {
     const { nav } = mount({
       prefs: { changedOnly: true },

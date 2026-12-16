@@ -21,7 +21,9 @@ export interface ModuleOrder {
 }
 
 // The tree's modules as the sidebar shows them (packages, components,
-// modules, then loose modules), one per ref. No no-source modules: no
+// modules, then loose modules), one per ref. A component's modules
+// come in compareModuleNames order, which is its name tree top down
+// (D-416), so no tree walk here. No no-source modules: no
 // page. A tree is one side's, and with no other tree unionModules adds
 // no ghosts, so its side argument doesn't matter here.
 export const moduleOrder = memoBy((tree: ModuleTree): ModuleOrder => {

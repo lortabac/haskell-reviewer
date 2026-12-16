@@ -341,7 +341,15 @@ The UI has a fixed **frame** and one **main view** at a time.
   single-key shortcuts are on (D-365). The connection notices
   (reconnecting, session ended, one stream per tab) are at the top of
   the main view, in full, not in the header.
-- **Sidebar**: the module tree, grouped by package and component. In diff
+- **Sidebar**: the module tree, grouped by package and component, then
+  by the dots of module names (D-416). A row shows the last part; the
+  full name is the link's name, and its tip when the row is cut. A part
+  with one thing under it joins it in one row (`Legacy.PathMap`); a
+  prefix shared by all of a component's modules is on the component
+  row (`lib · HaskellReviewer`). A module that is also a prefix is one
+  row: a button for the modules under it, then its link. Rows don't
+  wrap: they are cut with "…". Prefix groups open along the path to
+  the current module. In diff
   mode every module carries a change marker (added / removed / modified /
   renamed, and "settings changed" for its parse settings or role; from
   `api/modules/<side>`, D-325) and a filter "changed only". The tree also has the "Other
@@ -354,7 +362,9 @@ The UI has a fixed **frame** and one **main view** at a time.
     in a tip. An entry only on the other side is a ghost: muted, with
     "(on base)" or "(on head)", linking there. A package or component
     only there says so too; in Files a folder of ghosts is a plain
-    folder. Ghosts are never the current entry.
+    folder. Ghosts are never the current entry. A closed group of the
+    module tree with a changed module or a ghost under it shows a
+    muted dot ("changes inside" for screen readers, D-416).
   - "Changed only" (both views, diff mode only, remembered: D-336)
     keeps changed entries, ghosts, the current entry and broken
     packages, and their groups. Boot files and loose files with no
@@ -1238,7 +1248,7 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `/` | Focus global search (`"text"` in quotes searches file contents) |
 | `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff). On `/changes`, with diff-follows-focus on (config.toml, D-409), the entry reached shows its diff (D-404) |
 | `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`, its diff following too with diff-follows-focus on). Docs (diff mode, D-391): the next / previous badged declaration or method; a closed instance list with changed ones opens and its first (`p`: last) changed instance gets focus; the "Removed in this change" button is the last stop. "No more changes." at the ends ("No more changes (2 hidden by Exported only)." when the toggle hides some), "No changed declarations in this module." with none, the loading words while the changes load. Tab reaches the badges too |
-| `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order, in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
+| `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order (modules: the tree top down, a module before the modules under it, D-416), in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389); on an instance bundle: opens or closes it (D-405) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
@@ -1273,7 +1283,8 @@ link in the grid, `1`/`2` (D-342).
 - Keyboard-complete (§5.3), with visible focus on every interactive element
   and a logical focus order: header, sidebar, main view, LLM panel. There
   is a "skip to main content" link.
-- Semantic HTML first. The sidebar is an ARIA `tree`. Diff tables expose
+- Semantic HTML first. The sidebar is nested lists with disclosure
+  buttons (an ARIA `tree` is M9). Diff tables expose
   per-line roles, with an accessible name for each line ("added line 42",
   "removed line 40"). Identifier links have names that include their
   target. In the source view the line's links are a token cursor: one

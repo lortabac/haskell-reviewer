@@ -10,7 +10,8 @@ import type {
 } from "../api/modules";
 import { compareCodePoints } from "../files/tree";
 import { ghostChange, otherSide, type Side } from "../sides";
-import { componentKey, otherKey, packageKey } from "./keys";
+import { componentKey, otherKey, packageKey, prefixKey } from "./keys";
+import { compareModuleNames, namePrefixes } from "./names";
 
 // ghostOn: the side it is only on (links there, never current).
 // Undefined: on this side.
@@ -23,7 +24,7 @@ export interface ComponentView {
   name: string;
   buildable: boolean;
   ghostOn: Side | undefined;
-  // In code point order.
+  // In compareModuleNames order: the tree's, top down (D-416).
   modules: ModuleItem[];
 }
 
@@ -49,8 +50,10 @@ export interface ModuleView {
   implicit: boolean;
 }
 
+// The one order of modules: the sidebar's, ] / [ and the Changes
+// groups follow it.
 const byName = (a: ModuleItem, b: ModuleItem): number =>
-  compareCodePoints(a.entry.name, b.entry.name);
+  compareModuleNames(a.entry.name, b.entry.name);
 
 const byPath = (a: OtherItem, b: OtherItem): number =>
   compareCodePoints(a.file.path, b.file.path);
@@ -157,7 +160,7 @@ export function keepOther(o: OtherItem): boolean {
 // its rows stay the same objects and nothing mounts again on a
 // navigation. Broken packages always show: they can't say what changed.
 export interface ModuleFilter {
-  // Keys of packageKey, componentKey and otherKey.
+  // Keys of packageKey, componentKey, prefixKey and otherKey.
   groups: ReadonlySet<string>;
   // Rows kept: modules, loose files, broken packages.
   count: number;
@@ -168,7 +171,14 @@ export function changedModules(view: ModuleView): ModuleFilter {
   let count = view.broken.length;
   for (const p of view.packages) {
     for (const c of p.components) {
-      const n = c.modules.filter(keepModule).length;
+      let n = 0;
+      for (const m of c.modules) {
+        if (!keepModule(m)) continue;
+        n++;
+        for (const prefix of namePrefixes(m.entry.name)) {
+          groups.add(prefixKey(p.cabalFile, c.name, prefix));
+        }
+      }
       if (n === 0) continue;
       count += n;
       groups.add(packageKey(p.cabalFile));

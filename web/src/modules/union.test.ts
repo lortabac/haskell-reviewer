@@ -5,7 +5,7 @@ import type {
   ModuleTree,
   OtherFile,
 } from "../api/modules";
-import { componentKey, otherKey, packageKey } from "./keys";
+import { componentKey, otherKey, packageKey, prefixKey } from "./keys";
 import {
   changedModules,
   keepModule,
@@ -191,6 +191,30 @@ describe("changedModules", () => {
     const lib = unionModules(t, undefined, "head").packages[0]?.components[0];
     expect(lib?.modules.filter(keepModule).map((m) => m.entry.name)).toEqual([
       "S",
+    ]);
+  });
+
+  it("the name prefixes above a kept module (D-416)", () => {
+    const t = tree({ lib: [mod("A.B.C", "added"), mod("A.D"), mod("E.F")] });
+    const f = changedModules(unionModules(t, undefined, "head"));
+    expect([...f.groups].sort()).toEqual(
+      [
+        packageKey("p/p.cabal"),
+        componentKey("p/p.cabal", "lib"),
+        prefixKey("p/p.cabal", "lib", "A"),
+        prefixKey("p/p.cabal", "lib", "A.B"),
+      ].sort(),
+    );
+    expect(f.count).toBe(2);
+  });
+
+  it("modules by name part, a module before the ones under it", () => {
+    const t = tree({ lib: [mod("A.B'"), mod("A.B.C"), mod("A.B")] });
+    const lib = unionModules(t, undefined, "head").packages[0]?.components[0];
+    expect(lib?.modules.map((m) => m.entry.name)).toEqual([
+      "A.B",
+      "A.B.C",
+      "A.B'",
     ]);
   });
 

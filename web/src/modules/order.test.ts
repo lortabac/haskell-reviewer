@@ -5,7 +5,9 @@ import type {
   ModuleTree,
   OtherFile,
 } from "../api/modules";
+import { buildNameTree, type NameNode } from "./nameTree";
 import { type ModuleOrder, moduleOrder, moduleStep } from "./order";
+import { unionModules } from "./union";
 
 function mod(
   name: string,
@@ -83,6 +85,31 @@ describe("moduleOrder", () => {
     ]);
     expect(o.at.get("D")).toBe(2);
     expect(moduleOrder(t)).toBe(o);
+  });
+
+  // D-416: ] / [ go the way the sidebar's name tree reads, top down.
+  it("the name tree's order, top down; ' comes after the dots", () => {
+    const names = ["A.B'", "A.B.C", "A.B", "Main", "A.BC", "B.X.Y", "A"];
+    const t = tree({ lib: names.map((n) => mod(n, "modified")) });
+    const walk = (rows: NameNode[]): string[] =>
+      rows.flatMap((r) => [
+        ...(r.item === undefined ? [] : [r.item.entry.name]),
+        ...walk(r.children),
+      ]);
+    const comp = unionModules(t, undefined, "head").packages[0]?.components[0];
+    expect(comp).toBeDefined();
+    if (comp === undefined) return;
+    const shown = walk(buildNameTree(comp).rows);
+    expect(shown).toEqual([
+      "A",
+      "A.B",
+      "A.B.C",
+      "A.B'",
+      "A.BC",
+      "B.X.Y",
+      "Main",
+    ]);
+    expect(moduleOrder(t).all.map((m) => m.name)).toEqual(shown);
   });
 });
 

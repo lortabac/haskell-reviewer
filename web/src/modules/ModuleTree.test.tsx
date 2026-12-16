@@ -3,10 +3,16 @@ import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixture, stubFetch } from "../../test/fixtures";
 import { mountAppAt, unmountApp } from "../../test/mount";
-import { decodeModuleTree, type ModuleTree as Tree } from "../api/modules";
+import {
+  decodeModuleTree,
+  type ModuleChange,
+  type ModuleEntry,
+  type ModuleTree as Tree,
+} from "../api/modules";
+import { componentKey, packageKey, prefixKey } from "./keys";
 import { type Current, ModuleTree } from "./ModuleTree";
 import { indexRefs, indexSources } from "./store";
-import { unionModules } from "./union";
+import { changedModules, type ModuleFilter, unionModules } from "./union";
 
 // Mounts the app with a module tree, and waits for the tree.
 async function panel(name: string, at = "/tok"): Promise<HTMLElement> {
@@ -30,14 +36,40 @@ function button(p: HTMLElement, name: string): HTMLButtonElement {
   return b;
 }
 
-// Direct children of a group's list, as text.
-function items(b: HTMLElement): string[] {
-  const ul = b.parentElement?.querySelector(":scope > ul");
-  return [...(ul?.children ?? [])].map((li) => li.textContent);
+// An element's text without the parts that match sel.
+function textBut(el: Element | null | undefined, sel: string): string {
+  const c = el?.cloneNode(true);
+  if (!(c instanceof HTMLElement)) return "";
+  for (const x of c.querySelectorAll(sel)) x.remove();
+  return c.textContent;
 }
 
-function link(p: HTMLElement, text: string): HTMLAnchorElement | undefined {
-  return [...p.querySelectorAll("a")].find((a) => a.textContent === text);
+// The accessible name, near enough: aria-label, else the parts
+// aria-labelledby names, else the text; aria-hidden parts left out.
+function accName(el: Element): string {
+  const label = el.getAttribute("aria-label");
+  if (label !== null) return label;
+  const ids = el.getAttribute("aria-labelledby");
+  const text = (n: Element | null) => textBut(n, '[aria-hidden="true"]');
+  const raw =
+    ids === null
+      ? text(el)
+      : ids
+          .split(" ")
+          .map((id) => text(document.getElementById(id)))
+          .join(" ");
+  return raw.replace(/\s+/g, " ").trim();
+}
+
+// Direct children of a group's list, as text (not the hidden names).
+function items(b: HTMLElement): string[] {
+  const ul = b.parentElement?.querySelector(":scope > ul");
+  return [...(ul?.children ?? [])].map((li) => textBut(li, "[hidden]"));
+}
+
+// A link by its accessible name.
+function link(p: HTMLElement, name: string): HTMLAnchorElement | undefined {
+  return [...p.querySelectorAll("a")].find((a) => accName(a) === name);
 }
 
 let dispose: (() => void) | undefined;
@@ -84,7 +116,7 @@ describe("ModuleTree", () => {
   it("top level: packages, broken, other files, all closed", async () => {
     const p = await panel("modules");
     const top = [...p.querySelectorAll(".module-tree > li")];
-    expect(top.map((li) => li.firstElementChild?.textContent)).toEqual([
+    expect(top.map((li) => textBut(li.firstElementChild, "[hidden]"))).toEqual([
       "pkg 0.1.0",
       "bad/bad.cabal broken",
       "Other files",
@@ -400,6 +432,346 @@ describe("ModuleTree alone", () => {
   });
 });
 
+// D-416: modules by the dots of their names.
+describe("ModuleTree by name", () => {
+  function mod(name: string, change: ModuleChange | null = null): ModuleEntry {
+    return {
+      name,
+      id: `p:lib:${name}`,
+      ref: name,
+      role: "exposed",
+      source: { kind: "module", path: `src/${name}.hs` },
+      change,
+      settingsChanged: false,
+    };
+  }
+  const byName = (modules: ModuleEntry[]): Tree => ({
+    generation: 1,
+    notices: [],
+    packages: [
+      {
+        name: "p",
+        version: "1",
+        cabalFile: "p.cabal",
+        components: [{ name: "lib", buildable: true, modules }],
+      },
+    ],
+    broken: [],
+    other: [],
+    warnings: [],
+  });
+  const head = byName([
+    mod("Top.App"),
+    mod("Top.Core.Parser", "modified"),
+    mod("Top.Core.Parser.Lex"),
+    mod("Top.Core.Resolve"),
+    mod("Top.Legacy.PathMap"),
+  ]);
+  const base = byName([
+    mod("Top.App"),
+    mod("Top.Core.Parser"),
+    mod("Top.Core.Parser.Lex"),
+    mod("Top.Core.Resolve"),
+    mod("Top.Gone.Old", "removed"),
+  ]);
+
+  let setFilter: (f: ModuleFilter | undefined) => void = () => undefined;
+  function mountDiff(current: Current | undefined, open = false): HTMLElement {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const v = unionModules(head, base, "head");
+    const [filter, set] = createSignal<ModuleFilter | undefined>(undefined);
+    setFilter = set;
+    dispose = render(
+      () => (
+        <ModuleTree
+          view={v}
+          side="head"
+          bySource={indexSources(head)}
+          byRef={indexRefs(head)}
+          current={current}
+          docsHref={(s, r) => `/tok/docs/${s}/${r}`}
+          srcHref={(s, p) => `/tok/src/${s}/${p}`}
+          filter={filter()}
+          defaultOpen={open}
+        />
+      ),
+      root,
+    );
+    return root;
+  }
+  const changed = () => changedModules(unionModules(head, base, "head"));
+  // A group's button by its label.
+  const folder = (root: HTMLElement, label: string): HTMLButtonElement => {
+    const b = [...root.querySelectorAll("button.tree-folder")].find(
+      (el) => el.querySelector(".tree-label")?.textContent === label,
+    );
+    if (!(b instanceof HTMLButtonElement)) throw new Error(`no ${label}`);
+    return b;
+  };
+  // Drawn labels of the rows under a group's button.
+  const labels = (b: Element): string[] => {
+    const ul = b.closest("li")?.querySelector(":scope > ul");
+    return [...(ul?.children ?? [])].map((li) =>
+      textBut(li.querySelector(".tree-label"), ".tree-lead"),
+    );
+  };
+
+  it("the shared prefix on the component row, the last part on a row", () => {
+    const root = mountDiff(undefined);
+    folder(root, "p 1").click();
+    const lib = folder(root, "lib · Top");
+    expect(lib.querySelector(".tree-lead")?.textContent).toBe(" · Top");
+    lib.click();
+    expect(labels(lib)).toEqual(["App", "Core", "Gone.Old", "Legacy.PathMap"]);
+    folder(root, "Core").click();
+    expect(labels(folder(root, "Core"))).toEqual(["Parser", "Resolve"]);
+    // The link's name is the full name; Copy gives it too.
+    const a = link(root, "Top.Core.Resolve");
+    // Only the last part is page text.
+    expect(a?.textContent).toBe("Resolve");
+    expect(a?.getAttribute("data-copy")).toBe("Top.Core.Resolve");
+    expect(link(root, "Top.Legacy.PathMap")).toBeDefined();
+  });
+
+  it("a module with modules under it: a button, then its link", () => {
+    const root = mountDiff(undefined, true);
+    const a = link(root, "Top.Core.Parser modified");
+    const row = a?.closest(".tree-row");
+    const twisty = row?.querySelector("button.tree-twisty");
+    expect(twisty?.textContent).toBe("Modules under Top.Core.Parser");
+    expect(twisty?.getAttribute("aria-expanded")).toBe("true");
+    expect(link(root, "Top.Core.Parser.Lex")).toBeDefined();
+    (twisty as HTMLButtonElement).click();
+    expect(twisty?.getAttribute("aria-expanded")).toBe("false");
+    expect(link(root, "Top.Core.Parser.Lex")).toBeUndefined();
+    // The link stays.
+    expect(link(root, "Top.Core.Parser modified")).toBe(a);
+  });
+
+  it("a dot on closed groups with changes inside", () => {
+    const root = mountDiff(undefined);
+    const pkg = folder(root, "p 1");
+    expect(pkg.querySelector(".tree-dot")).not.toBeNull();
+    expect(pkg.textContent).toBe("p 1 •");
+    expect(accName(pkg)).toBe("p 1, changes inside");
+    pkg.click();
+    expect(pkg.querySelector(".tree-dot")).toBeNull();
+    folder(root, "lib · Top").click();
+    expect(accName(folder(root, "Core"))).toBe("Core, changes inside");
+    // Rows have no dot: only Core's.
+    expect(root.querySelectorAll(".tree-dot")).toHaveLength(1);
+    // Open: no dot.
+    folder(root, "Core").click();
+    expect(root.querySelectorAll(".tree-dot")).toHaveLength(0);
+  });
+
+  it("the current module opens its path, and is current", () => {
+    const root = mountDiff({ kind: "ref", ref: "Top.Core.Parser.Lex" });
+    expect(folder(root, "Core").getAttribute("aria-expanded")).toBe("true");
+    const twisty = root.querySelector("button.tree-twisty");
+    expect(twisty?.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      link(root, "Top.Core.Parser.Lex")?.getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("Changed only keeps the path; rows keep their shape", () => {
+    const root = mountDiff({ kind: "ref", ref: "Top.App" }, true);
+    const lib = folder(root, "lib · Top");
+    const before = labels(lib);
+    setFilter(changed());
+    // App is current, Core has a change, Gone.Old is a ghost.
+    expect(labels(lib)).toEqual(["App", "Core", "Gone.Old"]);
+    // Parser is changed; Lex and Resolve are not.
+    expect(labels(folder(root, "Core"))).toEqual(["Parser"]);
+    // Nothing under Parser is kept: no button, no empty list.
+    const parser = link(root, "Top.Core.Parser modified");
+    expect(
+      parser?.closest(".tree-row")?.querySelector(".tree-twisty"),
+    ).toBeNull();
+    expect(parser?.closest("li")?.querySelector("ul")).toBeNull();
+    setFilter(undefined);
+    expect(labels(lib)).toEqual(before);
+    expect(root.querySelector("button.tree-twisty")).not.toBeNull();
+  });
+
+  it("a module that is a prefix stays when its group is kept", () => {
+    const t = byName([mod("A"), mod("A.B", "added"), mod("Z")]);
+    const v = unionModules(t, undefined, "head");
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = render(
+      () => (
+        <ModuleTree
+          view={v}
+          side="head"
+          bySource={indexSources(t)}
+          byRef={indexRefs(t)}
+          current={undefined}
+          docsHref={(s, r) => `/tok/docs/${s}/${r}`}
+          srcHref={(s, p) => `/tok/src/${s}/${p}`}
+          filter={changedModules(v)}
+          defaultOpen
+        />
+      ),
+      root,
+    );
+    expect(link(root, "A")).toBeDefined();
+    expect(link(root, "A.B added")).toBeDefined();
+    expect(link(root, "Z")).toBeUndefined();
+  });
+
+  // Renders a head tree (and base's ghosts) with no current module.
+  function mountPair(h: Tree, b?: Tree): HTMLElement {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const v = unionModules(h, b, "head");
+    dispose = render(
+      () => (
+        <ModuleTree
+          view={v}
+          side="head"
+          bySource={indexSources(h)}
+          byRef={indexRefs(h)}
+          current={undefined}
+          docsHref={(s, r) => `/tok/docs/${s}/${r}`}
+          srcHref={(s, p) => `/tok/src/${s}/${p}`}
+        />
+      ),
+      root,
+    );
+    return root;
+  }
+
+  it("a group the user opened stays open across Changed only", () => {
+    const root = mountDiff(undefined);
+    folder(root, "p 1").click();
+    folder(root, "lib · Top").click();
+    const core = folder(root, "Core");
+    expect(core.getAttribute("aria-expanded")).toBe("false");
+    core.click();
+    setFilter(changed());
+    expect(folder(root, "Core").getAttribute("aria-expanded")).toBe("true");
+    setFilter(undefined);
+    expect(folder(root, "Core").getAttribute("aria-expanded")).toBe("true");
+    expect(link(root, "Top.Core.Resolve")).toBeDefined();
+  });
+
+  it("a group the user closed stays closed across Changed only", () => {
+    // Open by default (the 500 rule), filter on.
+    const root = mountDiff(undefined, true);
+    setFilter(changed());
+    const core = folder(root, "Core");
+    expect(core.getAttribute("aria-expanded")).toBe("true");
+    core.click();
+    expect(folder(root, "Core").getAttribute("aria-expanded")).toBe("false");
+    setFilter(undefined);
+    expect(folder(root, "Core").getAttribute("aria-expanded")).toBe("false");
+    setFilter(changed());
+    expect(folder(root, "Core").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("a closed module with changes under it: dot after its signs", () => {
+    const root = mountPair(
+      byName([
+        mod("Top.App"),
+        mod("Top.Core.Parser", "modified"),
+        mod("Top.Core.Parser.Lex", "modified"),
+      ]),
+    );
+    folder(root, "p 1").click();
+    folder(root, "lib · Top").click();
+    const a = link(root, "Top.Core.Parser modified");
+    expect(a?.textContent).toBe("Core.Parser ~modified •");
+    expect(a?.querySelector(".tree-after .tree-dot")).not.toBeNull();
+    const twisty = a?.closest(".tree-row")?.querySelector(".tree-twisty");
+    expect(twisty?.textContent).toBe(
+      "Modules under Top.Core.Parser, changes inside",
+    );
+    (twisty as HTMLButtonElement).click();
+    expect(a?.querySelector(".tree-dot")).toBeNull();
+    expect(twisty?.textContent).toBe("Modules under Top.Core.Parser");
+  });
+
+  it("a module with no source and modules under it", () => {
+    const gen: ModuleEntry = {
+      ...mod("P.Gen"),
+      source: { kind: "no-source", reason: "autogen" },
+    };
+    const root = mountPair(
+      byName([gen, mod("P.Gen.Sub"), mod("P.Other"), mod("Q")]),
+    );
+    folder(root, "p 1").click();
+    folder(root, "lib").click();
+    folder(root, "P").click();
+    const entry = root.querySelector(".tree-entry");
+    expect(entry?.querySelector(".sr-only")?.textContent).toBe("P.Gen");
+    expect(textBut(entry, ".sr-only")).toBe("Gen listed, no source (autogen)");
+    const twisty = entry?.closest(".tree-row")?.querySelector(".tree-twisty");
+    expect(twisty?.textContent).toBe("Modules under P.Gen");
+    (twisty as HTMLButtonElement).click();
+    expect(link(root, "P.Gen.Sub")?.textContent).toBe("Sub");
+    // Cut: the full name in its tip, on hover.
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    entry?.dispatchEvent(new Event("pointerenter"));
+    expect(entry?.getAttribute("data-tip")).toBe("P.Gen");
+  });
+
+  it("dot words after a marker: a ghost package, not buildable", () => {
+    const h = byName([mod("A")]);
+    const b: Tree = {
+      ...byName([mod("A")]),
+      packages: [
+        ...byName([mod("A")]).packages,
+        {
+          name: "q",
+          version: "2",
+          cabalFile: "q.cabal",
+          components: [
+            { name: "lib", buildable: true, modules: [mod("Z", "removed")] },
+          ],
+        },
+      ],
+    };
+    const off = byName([mod("A", "modified")]);
+    off.packages[0]!.components[0]!.buildable = false;
+    const root = mountPair(h, b);
+    expect(accName(folder(root, "q 2"))).toBe("q 2 (on base), changes inside");
+    dispose?.();
+    const root2 = mountPair(off);
+    folder(root2, "p 1").click();
+    expect(accName(folder(root2, "lib"))).toBe(
+      "lib not buildable, changes inside",
+    );
+    expect(folder(root2, "lib").textContent).toBe("lib not buildable •");
+  });
+
+  it("the full name is the tip only when the label is cut", () => {
+    let cut = true;
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return cut && this.classList.contains("tree-label") ? 200 : 0;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    const root = mountDiff(undefined, true);
+    const a = link(root, "Top.Core.Resolve");
+    expect(a?.hasAttribute("data-tip")).toBe(false);
+    a?.dispatchEvent(new Event("pointerenter"));
+    expect(a?.getAttribute("data-tip")).toBe("Top.Core.Resolve");
+    cut = false;
+    a?.dispatchEvent(new Event("focus"));
+    expect(a?.hasAttribute("data-tip")).toBe(false);
+    // A folder: its prefix.
+    cut = true;
+    const core = folder(root, "Core");
+    core.dispatchEvent(new Event("pointerenter"));
+    expect(core.getAttribute("data-tip")).toBe("Top.Core");
+  });
+});
+
 describe("RefInfo.name", () => {
   it("the module's name", () => {
     const tree = decodeModuleTree(fixture("modules"));
@@ -408,6 +780,30 @@ describe("RefInfo.name", () => {
     expect(m).toBeDefined();
     if (m !== undefined) expect(refs.get(m.ref)?.name).toBe(m.name);
     for (const i of refs.values()) expect(i.name).not.toBe("");
+  });
+
+  it("groups: package, component, then the name prefixes (D-416)", () => {
+    const tree = decodeModuleTree(fixture("modules"));
+    const lib = tree.packages[0]?.components[0];
+    const m = lib?.modules[0];
+    if (lib === undefined || m === undefined) throw new Error("no lib");
+    const dotted = { ...m, name: "A.B.C", ref: "abc", id: "abc" };
+    const t = {
+      ...tree,
+      packages: [
+        { ...tree.packages[0]!, components: [{ ...lib, modules: [dotted] }] },
+      ],
+    };
+    const cabal = tree.packages[0]!.cabalFile;
+    const want = [
+      packageKey(cabal),
+      componentKey(cabal, lib.name),
+      prefixKey(cabal, lib.name, "A"),
+      prefixKey(cabal, lib.name, "A.B"),
+    ];
+    expect(indexRefs(t).get("abc")?.groups).toEqual(want);
+    const path = dotted.source.kind === "no-source" ? "" : dotted.source.path;
+    expect(indexSources(t).get(path)?.groups).toEqual(want);
   });
 
   it("a loose module with no name: null, not its path", () => {

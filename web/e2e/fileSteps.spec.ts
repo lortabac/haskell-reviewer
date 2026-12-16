@@ -4,7 +4,12 @@
 import type { Locator, Page } from "@playwright/test";
 import { expectNoAxeViolations, themes } from "./support/a11y";
 import { expect, sidebar, test } from "./support/fixtures";
-import { makeStepsProject, type Project } from "./support/project";
+import {
+  dotsLong,
+  makeDotsProject,
+  makeStepsProject,
+  type Project,
+} from "./support/project";
 import type { Server } from "./support/server";
 import { settle } from "./support/settle";
 
@@ -137,6 +142,32 @@ test("docs: the changed modules, no wrap", async ({
   await page.keyboard.press("]");
   await expect(page).toHaveURL(/\/docs\/head\/Marks$/);
   await expect(status(page)).toHaveText("Marks, changed module 2 of 2.");
+});
+
+// D-416: the module tree's order, top down: a module, then the ones
+// under it; Top.Core' after them (code point order would put it
+// before Top.Core.Lex).
+test("docs: dotted names go the way the tree reads", async ({
+  page,
+  startServer,
+}) => {
+  const dots = await makeDotsProject();
+  try {
+    const server = await start(startServer, dots.root);
+    await page.goto(server.base + "docs/head/Top.Core");
+    await ready(page, "Top.Core");
+    for (const [i, name] of ["Top.Core.Lex", dotsLong, "Top.Core'"].entries()) {
+      await page.keyboard.press("]");
+      await expect(title(page)).toHaveText(name);
+      await expect(status(page)).toHaveText(
+        `${name}, changed module ${i + 2} of 4.`,
+      );
+    }
+    await page.keyboard.press("]");
+    await expect(status(page)).toHaveText("No more changed modules.");
+  } finally {
+    await dots.remove();
+  }
 });
 
 test("Home: says where it works", async ({

@@ -3,7 +3,15 @@
 // project.
 import type { Locator, Page } from "@playwright/test";
 import { expect, showFiles, sidebar, tabKey, test } from "./support/fixtures";
-import { expectNoAxeViolations as axe } from "./support/a11y";
+import { expectNoAxeViolations as axe, themes } from "./support/a11y";
+import {
+  dotsChain,
+  dotsLong,
+  makeDotsProject,
+  type Project,
+} from "./support/project";
+import { settle } from "./support/settle";
+import { widen } from "./support/wideFont";
 
 const texts = {
   implicit:
@@ -207,9 +215,108 @@ test.describe("cabal project", () => {
   });
 });
 
-const themes = ["light", "dark"] as const;
+// D-416: modules by the dots of their names.
+test.describe("module tree by name", () => {
+  let dots: Project;
+  test.beforeAll(async () => {
+    dots = await makeDotsProject();
+  });
+  test.afterAll(async () => {
+    await dots.remove();
+  });
 
-for (const scheme of themes) {
+  // Opens every closed group of the module tree.
+  async function openAll(page: Page): Promise<void> {
+    const closed = sidebar(page).locator(
+      '.module-tree [aria-expanded="false"]',
+    );
+    while ((await closed.count()) > 0) {
+      // A handle: the locator would move on to the next closed one.
+      const b = await closed.first().elementHandle();
+      await b?.click();
+      await expect.poll(() => b?.getAttribute("aria-expanded")).toBe("true");
+    }
+  }
+
+  test("rows: last part, one line each, wide font too; tip when cut", async ({
+    page,
+    startServer,
+  }) => {
+    const server = await startServer({ root: dots.root, diff: "HEAD~1..HEAD" });
+    await page.goto(server.base + "docs/head/Top.App");
+    await expect(page.locator("main h1")).toHaveText("Top.App");
+    await settle(page);
+    // The path to the current module is open; Top is on the
+    // component row.
+    await expect(group(page, "lib · Top")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(link(page, "Top.App")).toHaveAttribute("aria-current", "page");
+    // Closed, with changes inside: the dot, and its words.
+    const twisty = sidebar(page).getByRole("button", {
+      name: "Modules under Top.Core, changes inside",
+    });
+    await expect(twisty).toHaveAttribute("aria-expanded", "false");
+    await expect(sidebar(page).locator(".tree-ghost")).toHaveCount(1);
+    await widen(page, ".frame-sidebar");
+    await openAll(page);
+    await expect(link(page, `${dotsLong} modified`)).toBeVisible();
+    await expect(link(page, dotsChain)).toBeVisible();
+    // No row wraps: each is as tall as the shortest of its kind.
+    const heights = await sidebar(page)
+      .locator(".module-tree")
+      .evaluate((tree) => {
+        const h = (sel: string) =>
+          [...tree.querySelectorAll(sel)].map(
+            (el) => el.getBoundingClientRect().height,
+          );
+        return { folders: h(".tree-folder"), rows: h(".tree-row") };
+      });
+    for (const hs of [heights.folders, heights.rows]) {
+      expect(hs.length).toBeGreaterThan(1);
+      const one = Math.min(...hs);
+      for (const x of hs) expect(x).toBeLessThanOrEqual(one + 1);
+    }
+    // The long ones are cut; the tip has the full name.
+    const long = link(page, `${dotsLong} modified`);
+    expect(
+      await long
+        .locator(".tree-label")
+        .evaluate((el) => el.scrollWidth > el.clientWidth),
+    ).toBe(true);
+    await long.hover();
+    await expect(long).toHaveAttribute("data-tip", dotsLong);
+    // Copy gives the full name.
+    await expect(link(page, dotsChain)).toHaveAttribute("data-copy", dotsChain);
+  });
+
+  for (const t of themes) {
+    test(`axe, a module with modules under it open, ${t.scheme}`, async ({
+      page,
+      startServer,
+    }) => {
+      await page.emulateMedia({ colorScheme: t.scheme });
+      const server = await startServer({
+        root: dots.root,
+        diff: "HEAD~1..HEAD",
+      });
+      await page.goto(server.base + "docs/head/Top.Core.Lex");
+      await expect(page.locator("main h1")).toHaveText("Top.Core.Lex");
+      await settle(page);
+      await expect(
+        sidebar(page).getByRole("button", { name: "Modules under Top.Core" }),
+      ).toHaveAttribute("aria-expanded", "true");
+      await expect(link(page, "Top.Core.Lex modified")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await axe(page, "module tree by name");
+    });
+  }
+});
+
+for (const scheme of ["light", "dark"] as const) {
   test(`axe, ${scheme} theme`, async ({
     page,
     server,

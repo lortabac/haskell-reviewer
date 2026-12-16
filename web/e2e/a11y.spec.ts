@@ -4,7 +4,7 @@
 // wait for).
 import type { Page } from "@playwright/test";
 import { expect, moduleNotFound404, tabKey, test } from "./support/fixtures";
-import { makeLongPathProject } from "./support/project";
+import { makeDotsProject, makeLongPathProject } from "./support/project";
 import { settle } from "./support/settle";
 import {
   expectNoAxeViolations as axe,
@@ -286,6 +286,56 @@ test.describe("reflow at 320 px (SPEC §5.4)", () => {
       await page.goto(server.base + "docs/tree/Shapes");
       await expect(page.locator("section.decl").first()).toBeVisible();
       await axe(page, "module page at 320px");
+    });
+
+    // D-416: the module tree by name, a module with modules under it
+    // open.
+    test(`axe and reflow, module tree by name, ${t.scheme} theme`, async ({
+      page,
+      startServer,
+    }) => {
+      const dots = await makeDotsProject();
+      try {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.emulateMedia({ colorScheme: t.scheme });
+        const server = await startServer({
+          root: dots.root,
+          diff: "HEAD~1..HEAD",
+        });
+        await page.goto(server.base + "docs/head/Top.Core.Lex");
+        await expect(page.locator("main h1")).toHaveText("Top.Core.Lex");
+        await settle(page);
+        await expect(
+          page.getByRole("button", { name: "Modules under Top.Core" }),
+        ).toHaveAttribute("aria-expanded", "true");
+        // Names: the full module name, then the words of its signs;
+        // the page text is only the last part.
+        const nav = page.getByRole("navigation", { name: "Project" });
+        const lex = nav.locator('a[href$="/docs/head/Top.Core.Lex"]');
+        await expect(lex).toHaveAccessibleName("Top.Core.Lex modified");
+        await expect(lex).toHaveAttribute("data-copy", "Top.Core.Lex");
+        await expect(
+          nav.locator('a[href$="/docs/head/Top.App"]'),
+        ).toHaveAccessibleName("Top.App");
+        expect(await nav.locator(".module-tree").innerText()).not.toContain(
+          "Top.Core.",
+        );
+        const lib = nav.locator(".tree-folder", { hasText: "lib" });
+        await expect(lib).toHaveAccessibleName("lib · Top");
+        // The sidebar only: the diff mode header doesn't reflow at
+        // 320px yet (not this test's).
+        const side = page.locator(".frame-sidebar");
+        await expect(side).toBeVisible();
+        expect(
+          await side.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        await axe(page, "module tree by name at 320px");
+        // Closed, with changes inside.
+        await lib.click();
+        await expect(lib).toHaveAccessibleName("lib · Top, changes inside");
+      } finally {
+        await dots.remove();
+      }
     });
 
     test(`axe and reflow on a Markdown page, ${t.scheme} theme`, async ({
