@@ -40,8 +40,9 @@ test("modules: markers, and a ghost for B linking to base", async ({
 }) => {
   const server = await start(startServer, sidesProject.root);
   await page.goto(server.base);
-  await folder(page, "sides 0.1").click();
-  await folder(page, "lib").click();
+  // Closed, with changes inside: a dot (D-416).
+  await folder(page, "sides 0.1, changes inside").click();
+  await folder(page, "lib, changes inside").click();
   const b = entry(page, "B");
   await expect(b).toHaveAccessibleName("B removed (on base)");
   await expect(b).toHaveAttribute("href", /\/docs\/base\/B$/);
@@ -163,7 +164,9 @@ test.describe("renames.sh, ROOT pkg", () => {
     const server = await start(startServer, join(project.root, "pkg"));
     await page.goto(server.base);
     await sidebar(page)
-      .getByRole("button", { name: /^(Implicit package|Other files)$/ })
+      .getByRole("button", {
+        name: /^(Implicit package|Other files), changes inside$/,
+      })
       .click();
     const ghost = entry(page, "d1/Same.hs");
     await expect(ghost).toHaveAccessibleName("d1/Same.hs removed (on base)");

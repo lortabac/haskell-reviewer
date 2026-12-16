@@ -46,6 +46,95 @@
   overflow-wrap: anywhere;
 }
 
+/* Module tree rows never wrap (D-416): the label is cut with "…",
+   the markers after it stay whole. Not "Other files" rows. */
+.module-tree .tree-folder,
+.module-tree .tree-mod,
+.module-tree .tree-entry {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+/* In a row, beside its button; holds its sr-only name. */
+.module-tree .tree-entry {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.module-tree .tree-folder::before {
+  flex: none;
+}
+
+.module-tree .tree-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* pre: keeps the space before each marker. */
+.module-tree .tree-after {
+  flex: none;
+  white-space: pre;
+}
+
+/* The prefix all of a component's modules share, and the "changes
+   inside" dot of a closed group. */
+.tree-lead,
+.tree-dot {
+  color: var(--color-muted);
+}
+
+/* A module with modules under it: this button opens them. It sits
+   where a folder's arrow is, so the names line up. */
+.tree-twisty {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: calc(1em + var(--space-1));
+  padding: 0 0 0 var(--space-1);
+  font: inherit;
+  text-align: left;
+  color: var(--color-fg);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.tree-twisty::before {
+  content: "▸" / "";
+}
+
+.tree-twisty[aria-expanded="true"]::before {
+  content: "▾" / "";
+}
+
+.tree-twisty + .tree-file,
+.tree-twisty + .tree-entry {
+  padding-left: 0;
+}
+
+/* Tips under the row, like a rename's (files.css). Two lines for a
+   rename: the name, then where from. */
+.module-tree .tree-folder[data-tip]::after,
+.module-tree .tree-entry[data-tip]::after {
+  top: 100%;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  margin-top: 2px;
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.module-tree .tree-folder[data-tip]::after,
+.module-tree .tree-entry[data-tip]::after,
+.module-tree .tree-mod[data-tip]::after {
+  white-space: pre-line;
+}
+
 /* Why a package is broken, under its row. */
 .tree-problem {
   margin: 0 0 var(--space-1);

@@ -5,3 +5,9 @@ export const packageKey = (cabalFile: string): string =>
 export const componentKey = (cabalFile: string, comp: string): string =>
   JSON.stringify(["c", cabalFile, comp]);
 export const otherKey = "other";
+// A group of modules under a name prefix (D-416): "Core" in lib.
+export const prefixKey = (
+  cabalFile: string,
+  comp: string,
+  prefix: string,
+): string => JSON.stringify(["n", cabalFile, comp, prefix]);

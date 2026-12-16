@@ -3,6 +3,7 @@ import {
   createMemo,
   createSelector,
   createSignal,
+  createUniqueId,
   For,
   type JSX,
   on,
@@ -16,7 +17,8 @@ import { CopyButton } from "../copy/CopyButton";
 import { type FileMark, renameText } from "../files/changes";
 import type { Side } from "../sides";
 import { ChangeSign, GhostSide, ghostLabel } from "../ui/ChangeSign";
-import { componentKey, otherKey, packageKey } from "./keys";
+import { componentKey, otherKey, packageKey, prefixKey } from "./keys";
+import { buildNameTree, type NameNode } from "./nameTree";
 import { moduleMarker } from "./notices";
 import type { RefInfo, SourceInfo } from "./store";
 import {
@@ -30,9 +32,10 @@ import {
   type PackageView,
 } from "./union";
 
-// The module tree in the sidebar: packages, components, modules, then
-// "Other files". Nested lists with disclosure buttons, like the file
-// tree. Not an ARIA tree yet (M9).
+// The module tree in the sidebar: packages, components, modules by
+// the dots of their names (D-416), then "Other files". Nested lists
+// with disclosure buttons, like the file tree. Not an ARIA tree yet
+// (M9).
 
 // What the main view shows: a module (by ref or id, as typed in the
 // URL) or a file.
@@ -210,6 +213,7 @@ export function ModuleTree(props: ModuleTreeProps): JSX.Element {
         <Group
           groupKey={otherKey}
           label={props.view.implicit ? "Implicit package" : "Other files"}
+          dot={props.view.other.some(keepOther)}
           ctx={ctx}
         >
           <For each={other()}>{(o) => <Other item={o} ctx={ctx} />}</For>
@@ -219,26 +223,78 @@ export function ModuleTree(props: ModuleTreeProps): JSX.Element {
   );
 }
 
+// Is the row's label cut with "…"? Then its tip has the full text.
+// Measured when the pointer or focus comes, never at mount (10,000
+// rows).
+function createCut(): [cut: () => boolean, measure: (e: Event) => void] {
+  const [cut, setCut] = createSignal(false);
+  const measure = (e: Event) => {
+    const el = e.currentTarget as HTMLElement;
+    const label = el.querySelector(".tree-label");
+    setCut(label !== null && label.scrollWidth > label.clientWidth);
+  };
+  return [cut, measure];
+}
+
+// What a closed group with changes under it adds to its name.
+const dotWords = ", changes inside";
+
 // A disclosure button and its list. Children only when open.
 function Group(props: {
   groupKey: string;
   label: string;
+  // Muted after the label: a prefix all modules share (D-416).
+  lead?: string | undefined;
+  // The full name, if the label is only its end.
+  name?: string | undefined;
   marker?: string | undefined;
+  // Something under it changed: a dot while closed.
+  dot?: boolean;
   ctx: Ctx;
   children: JSX.Element;
 }): JSX.Element {
   const isOpen = () => props.ctx.isOpen(props.groupKey);
+  const dot = () => props.dot === true && !isOpen();
+  const [cut, measure] = createCut();
+  const shown = () =>
+    props.lead === undefined ? props.label : `${props.label} · ${props.lead}`;
+  const tip = () => (cut() ? (props.name ?? shown()) : undefined);
+  // The button's name in one piece: from its content, browsers put a
+  // space between the label and the words ("lib , changes inside").
+  const name = () =>
+    shown() +
+    (props.marker ? ` ${props.marker}` : "") +
+    (dot() ? dotWords : "");
   return (
     <li>
       <button
         type="button"
         class="tree-folder"
         aria-expanded={isOpen()}
+        aria-label={name()}
+        data-tip={tip()}
+        onPointerEnter={measure}
+        onFocus={measure}
         onClick={() => props.ctx.toggle(props.groupKey)}
       >
-        {props.label}
-        <Show when={props.marker}>
-          {(m) => <span class="tree-marker"> {m()}</span>}
+        <span class="tree-label">
+          {props.label}
+          <Show when={props.lead}>
+            {(l) => <span class="tree-lead"> · {l()}</span>}
+          </Show>
+        </span>
+        <Show when={props.marker || dot()}>
+          <span class="tree-after">
+            <Show when={props.marker}>
+              {(m) => <span class="tree-marker"> {m()}</span>}
+            </Show>
+            <Show when={dot()}>
+              <span class="tree-dot" aria-hidden="true">
+                {" "}
+                •
+              </span>
+            </Show>
+          </span>
         </Show>
       </button>
       <Show when={isOpen()}>
@@ -254,11 +310,14 @@ function Package(props: { pkg: PackageView; ctx: Ctx }): JSX.Element {
       props.ctx.showGroup(componentKey(props.pkg.cabalFile, c.name)),
     ),
   );
+  const dot = () =>
+    props.pkg.components.some((c) => buildNameTree(c).changed > 0);
   return (
     <Group
       groupKey={packageKey(props.pkg.cabalFile)}
       label={`${props.pkg.name} ${props.pkg.version}`}
       marker={props.pkg.ghostOn && ghostLabel(props.pkg.ghostOn)}
+      dot={dot()}
       ctx={props.ctx}
     >
       <For each={components()}>
@@ -283,19 +342,69 @@ function Component(props: {
     ].filter((x) => x !== undefined);
     return parts.length === 0 ? undefined : parts.join(" ");
   };
-  // The modules come in code point order, like the file tree.
-  const modules = createMemo(() =>
-    props.comp.modules.filter(props.ctx.showModule),
-  );
+  const tree = () => buildNameTree(props.comp);
+  const keyOf = (name: string) =>
+    prefixKey(props.cabalFile, props.comp.name, name);
   return (
     <Group
       groupKey={componentKey(props.cabalFile, props.comp.name)}
       label={props.comp.name}
+      lead={tree().lead}
       marker={marker()}
+      dot={tree().changed > 0}
       ctx={props.ctx}
     >
-      <For each={modules()}>{(m) => <Module item={m} ctx={props.ctx} />}</For>
+      <NameRows rows={tree().rows} keyOf={keyOf} ctx={props.ctx} />
     </Group>
+  );
+}
+
+// The rows of one level of a component's name tree. The nodes are the
+// tree's own objects, filtered here: a filter change mounts only the
+// rows that come or go.
+function NameRows(props: {
+  rows: NameNode[];
+  keyOf: (name: string) => string;
+  ctx: Ctx;
+}): JSX.Element {
+  const show = (n: NameNode): boolean => {
+    if (n.item === undefined) return props.ctx.showGroup(props.keyOf(n.name));
+    return (
+      props.ctx.showModule(n.item) ||
+      (n.children.length > 0 && props.ctx.showGroup(props.keyOf(n.name)))
+    );
+  };
+  const rows = createMemo(() => props.rows.filter(show));
+  return (
+    <For each={rows()}>
+      {(n) => (
+        <Show
+          when={n.item}
+          fallback={
+            <Group
+              groupKey={props.keyOf(n.name)}
+              label={n.label}
+              name={n.name}
+              dot={n.changed > 0}
+              ctx={props.ctx}
+            >
+              <NameRows rows={n.children} keyOf={props.keyOf} ctx={props.ctx} />
+            </Group>
+          }
+        >
+          {(item) => (
+            <Module
+              item={item()}
+              node={n}
+              groupKey={props.keyOf(n.name)}
+              ctx={props.ctx}
+            >
+              <NameRows rows={n.children} keyOf={props.keyOf} ctx={props.ctx} />
+            </Module>
+          )}
+        </Show>
+      )}
+    </For>
   );
 }
 
@@ -318,22 +427,63 @@ function Signs(props: {
 
 // A module with a source links to its docs page (generated and
 // preprocessed ones too: the page says why it's text only). No source:
-// plain text.
-function Module(props: { item: ModuleItem; ctx: Ctx }): JSX.Element {
+// plain text. The row shows the last part of the name; screen readers
+// get the full name. With modules under it: a disclosure button first.
+function Module(props: {
+  item: ModuleItem;
+  node: NameNode;
+  groupKey: string;
+  ctx: Ctx;
+  children: JSX.Element;
+}): JSX.Element {
   const mod = () => props.item.entry;
   const path = () => modulePath(props.item);
   const renamed = () => props.ctx.renameTip(mod().change, path());
-  const body = () => (
+  // Under "Changed only" a module's group can go: no button then.
+  const hasKids = () =>
+    props.node.children.length > 0 && props.ctx.showGroup(props.groupKey);
+  const isOpen = () => props.ctx.isOpen(props.groupKey);
+  const dot = () => hasKids() && props.node.changed > 0 && !isOpen();
+  const after = () => (
     <>
-      {mod().name}
       <Marker text={moduleMarker(mod())} />
       <Signs mod={mod()} renamed={renamed()} />
       <Show when={props.item.ghostOn}>{(on) => <GhostSide on={on()} />}</Show>
+      <Show when={dot()}>
+        <span class="tree-dot" aria-hidden="true">
+          {" "}
+          •
+        </span>
+      </Show>
     </>
+  );
+  const twisty = () => (
+    <Show when={hasKids()}>
+      <button
+        type="button"
+        class="tree-twisty"
+        aria-expanded={isOpen()}
+        onClick={() => props.ctx.toggle(props.groupKey)}
+      >
+        <span class="sr-only">
+          {`Modules under ${mod().name}${dot() ? dotWords : ""}`}
+        </span>
+      </button>
+    </Show>
   );
   return (
     <li>
-      <Show when={path()} fallback={<span class="tree-entry">{body()}</span>}>
+      <Show
+        when={path()}
+        fallback={
+          <div class="tree-row">
+            {twisty()}
+            <Entry name={mod().name} label={props.node.label}>
+              {after()}
+            </Entry>
+          </div>
+        }
+      >
         {(p) => (
           <Link
             target={{ kind: "ref", ref: mod().ref }}
@@ -342,13 +492,46 @@ function Module(props: { item: ModuleItem; ctx: Ctx }): JSX.Element {
             copyIs="module name"
             ghostOn={props.item.ghostOn}
             tip={renamed()}
+            row={{ name: mod().name, label: props.node.label }}
+            before={twisty()}
             ctx={props.ctx}
           >
-            {body()}
+            {after()}
           </Link>
         )}
       </Show>
+      <Show when={hasKids() && isOpen()}>
+        <ul>{props.children}</ul>
+      </Show>
     </li>
+  );
+}
+
+// A module with no source: text. The full name for screen readers, the
+// label for the eye, cut with its tip.
+function Entry(props: {
+  name: string;
+  label: string;
+  children: JSX.Element;
+}): JSX.Element {
+  const [cut, measure] = createCut();
+  return (
+    <span
+      class="tree-entry"
+      data-tip={cut() ? props.name : undefined}
+      onPointerEnter={measure}
+    >
+      <Show
+        when={props.name !== props.label}
+        fallback={<span class="tree-label">{props.label}</span>}
+      >
+        <span class="sr-only">{props.name}</span>
+        <span class="tree-label" aria-hidden="true">
+          {props.label}
+        </span>
+      </Show>
+      <span class="tree-after">{props.children}</span>
+    </span>
   );
 }
 
@@ -361,9 +544,9 @@ function Broken(props: { pkg: BrokenPackage; ctx: Ctx }): JSX.Element {
         copy={props.pkg.cabalFile}
         copyIs="path"
         ghostOn={undefined}
+        row={{ name: props.pkg.cabalFile, label: props.pkg.cabalFile }}
         ctx={props.ctx}
       >
-        {props.pkg.cabalFile}
         <Marker text="broken" />
       </Link>
       <p class="tree-problem">{props.pkg.problem}</p>
@@ -435,10 +618,29 @@ function Link(props: {
   ghostOn: Side | undefined;
   // A longer text on hover and focus (a rename's).
   tip?: string | undefined;
+  // A row that never wraps (D-416): it shows the label, cut with
+  // "…"; the name is its full text, for screen readers, the tip when
+  // cut and before a rename's text. children: the markers after it.
+  // Without: children are the whole text ("Other files", which wrap).
+  row?: { name: string; label: string } | undefined;
+  // Before the link: a module's disclosure button.
+  before?: JSX.Element;
   ctx: Ctx;
   children: JSX.Element;
 }): JSX.Element {
   let link: HTMLAnchorElement | undefined;
+  const [cut, measure] = createCut();
+  const tip = () => {
+    const name = props.row?.name;
+    if (name === undefined) return props.tip;
+    if (props.tip !== undefined) return `${name}\n${props.tip}`;
+    return cut() ? name : undefined;
+  };
+  // The link's name: the full name, then the markers' words. Parts
+  // named by id, so the hidden start of the name is never in the page
+  // text.
+  const nameId = createUniqueId();
+  const afterId = createUniqueId();
   const keys = () => {
     const t = props.target;
     return t.kind === "ref"
@@ -454,27 +656,57 @@ function Link(props: {
     if (link !== undefined && !ghost()) props.ctx.removeLink(keys(), link);
   });
   return (
-    <div class="tree-row">
-      <a
-        ref={(el) => (link = el)}
-        class={ghost() ? "tree-file tree-ghost" : "tree-file"}
-        href={props.ctx.href(props.ghostOn ?? props.ctx.side(), props.target)}
-        data-copy={props.copy}
-        data-tip={props.tip}
-        aria-current={
-          !ghost() && props.ctx.isCurrent(props.target, props.path)
-            ? "page"
-            : undefined
-        }
-      >
-        {props.children}
-      </a>
-      {/* Mouse only: the keyboard has y. */}
-      <CopyButton
-        text={() => props.copy}
-        label={`Copy ${props.copyIs} ${props.copy}`}
-        mouseOnly
-      />
-    </div>
+    <>
+      <div class="tree-row">
+        {props.before}
+        <a
+          ref={(el) => (link = el)}
+          class="tree-file"
+          classList={{
+            "tree-ghost": ghost(),
+            "tree-mod": props.row !== undefined,
+          }}
+          aria-labelledby={
+            props.row === undefined ? undefined : `${nameId} ${afterId}`
+          }
+          href={props.ctx.href(props.ghostOn ?? props.ctx.side(), props.target)}
+          data-copy={props.copy}
+          data-tip={tip()}
+          onPointerEnter={measure}
+          onFocus={measure}
+          aria-current={
+            !ghost() && props.ctx.isCurrent(props.target, props.path)
+              ? "page"
+              : undefined
+          }
+        >
+          <Show when={props.row} fallback={props.children}>
+            {(r) => (
+              <>
+                <span class="tree-label">{r().label}</span>
+                <span class="tree-after" id={afterId}>
+                  {props.children}
+                </span>
+              </>
+            )}
+          </Show>
+        </a>
+        {/* Mouse only: the keyboard has y. */}
+        <CopyButton
+          text={() => props.copy}
+          label={`Copy ${props.copyIs} ${props.copy}`}
+          mouseOnly
+        />
+      </div>
+      {/* Hidden: the link's name only, not page text (find, copy). After
+        the row, so the row's text is what it shows. */}
+      <Show when={props.row}>
+        {(r) => (
+          <span id={nameId} hidden>
+            {r().name}
+          </span>
+        )}
+      </Show>
+    </>
   );
 }

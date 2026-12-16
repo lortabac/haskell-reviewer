@@ -26,7 +26,18 @@ import {
 import { usePageSide, useSession } from "../session";
 import { otherSide, type Side } from "../sides";
 
-import { componentKey, otherKey, packageKey } from "./keys";
+import { componentKey, otherKey, packageKey, prefixKey } from "./keys";
+import { namePrefixes } from "./names";
+
+// The groups to open to show a module: its package, component and
+// the name prefixes above it (D-416).
+function moduleGroups(cabalFile: string, comp: string, name: string): string[] {
+  return [
+    packageKey(cabalFile),
+    componentKey(cabalFile, comp),
+    ...namePrefixes(name).map((x) => prefixKey(cabalFile, comp, x)),
+  ];
+}
 
 export interface SourceInfo {
   // Not "no-source": those have no path.
@@ -46,7 +57,7 @@ export function indexSources(tree: ModuleTree): Map<string, SourceInfo> {
         if (s.kind === "no-source" || out.has(s.path)) continue;
         out.set(s.path, {
           source: s,
-          groups: [packageKey(p.cabalFile), componentKey(p.cabalFile, c.name)],
+          groups: moduleGroups(p.cabalFile, c.name, m.name),
         });
       }
     }
@@ -92,7 +103,7 @@ export function indexRefs(tree: ModuleTree): Map<string, RefInfo> {
           change: m.change,
           name: m.name,
           path: m.source.kind === "no-source" ? null : m.source.path,
-          groups: [packageKey(p.cabalFile), componentKey(p.cabalFile, c.name)],
+          groups: moduleGroups(p.cabalFile, c.name, m.name),
         });
       }
     }
