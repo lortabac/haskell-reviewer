@@ -5,6 +5,7 @@ single-key-shortcuts: true
 changed-only: false
 diff-layout: unified
 sidebar-hidden: false
+sidebar-width: 18.0
 diff-follows-focus: false
 rename-threshold: 1.0
 == warnings

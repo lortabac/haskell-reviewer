@@ -5,6 +5,7 @@ single-key-shortcuts: true
 changed-only: false
 diff-layout: unified
 sidebar-hidden: false
+sidebar-width: 18.0
 diff-follows-focus: false
 rename-threshold: 0.8
 == warnings
@@ -15,4 +16,5 @@ config.toml:5:24: ui.single-key-shortcuts: expected a boolean, got a string
 config.toml:6:16: ui.changed-only: expected a boolean, got an integer
 config.toml:7:15: ui.diff-layout: expected a string, got an integer
 config.toml:8:18: ui.sidebar-hidden: expected a boolean, got a string
-config.toml:9:22: ui.diff-follows-focus: expected a boolean, got an array
+config.toml:9:17: ui.sidebar-width: expected a number, got a string
+config.toml:10:22: ui.diff-follows-focus: expected a boolean, got an array

@@ -29,6 +29,7 @@ const engineOnly = [
   "keys.spec.ts",
   "links.spec.ts",
   "search.spec.ts",
+  "sidebarWidth.spec.ts",
   "source.spec.ts",
   "sourceMarks.spec.ts",
   "toolbarLayout.spec.ts",

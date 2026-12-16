@@ -9,6 +9,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
+import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Config
@@ -16,6 +17,8 @@ import HaskellReviewer.Core.Config
     SidebarView (..),
     Theme (..),
     UiDefaults (..),
+    defaultSidebarWidth,
+    sidebarWidth,
   )
 import HaskellReviewer.Core.Prefs (Effective (..), PrefsPatch, decodePatch)
 import HaskellReviewer.Core.Xdg (XdgProblem (..))
@@ -83,6 +86,14 @@ tests =
           BS.readFile path >>= (@?= "{\"version\":1,\"sidebarHidden\":true}\n")
           (b, _) <- fileStore path
           b.current >>= (@?= sidebarHiddenOn (effectiveOf config)),
+      testCase "sidebar width: saved, read back by another store" $
+        withState $ \_ path -> do
+          (a, _) <- fileStore path
+          r <- a.update =<< patch "{\"sidebarWidth\":24}"
+          r @?= widthOn 24 (effectiveOf config)
+          BS.readFile path >>= (@?= "{\"version\":1,\"sidebarWidth\":24}\n")
+          (b, _) <- fileStore path
+          b.current >>= (@?= widthOn 24 (effectiveOf config)),
       testCase "diff follows focus: an old ui.json value is ignored and kept" $
         withState $ \_ path -> do
           writeState path "{\"version\":1,\"diffFollowsFocus\":true}\n"
@@ -360,6 +371,7 @@ config =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
+      sidebarWidth = defaultSidebarWidth,
       diffFollowsFocus = False
     }
 
@@ -373,6 +385,7 @@ effectiveOf d =
       changedOnly = d.changedOnly,
       diffLayout = d.diffLayout,
       sidebarHidden = d.sidebarHidden,
+      sidebarWidth = d.sidebarWidth,
       diffFollowsFocus = d.diffFollowsFocus
     }
 
@@ -388,6 +401,7 @@ eff t e s =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
+      sidebarWidth = defaultSidebarWidth,
       diffFollowsFocus = False
     }
 
@@ -401,6 +415,7 @@ shortcutsOff e =
       changedOnly = e.changedOnly,
       diffLayout = e.diffLayout,
       sidebarHidden = e.sidebarHidden,
+      sidebarWidth = e.sidebarWidth,
       diffFollowsFocus = e.diffFollowsFocus
     }
 
@@ -414,6 +429,7 @@ changedOnlyOn e =
       changedOnly = True,
       diffLayout = e.diffLayout,
       sidebarHidden = e.sidebarHidden,
+      sidebarWidth = e.sidebarWidth,
       diffFollowsFocus = e.diffFollowsFocus
     }
 
@@ -427,6 +443,7 @@ layoutSplit e =
       changedOnly = e.changedOnly,
       diffLayout = LayoutSplit,
       sidebarHidden = e.sidebarHidden,
+      sidebarWidth = e.sidebarWidth,
       diffFollowsFocus = e.diffFollowsFocus
     }
 
@@ -440,6 +457,21 @@ sidebarHiddenOn e =
       changedOnly = e.changedOnly,
       diffLayout = e.diffLayout,
       sidebarHidden = True,
+      sidebarWidth = e.sidebarWidth,
+      diffFollowsFocus = e.diffFollowsFocus
+    }
+
+widthOn :: Double -> Effective -> Effective
+widthOn w e =
+  Effective
+    { theme = e.theme,
+      exportedOnly = e.exportedOnly,
+      sidebar = e.sidebar,
+      singleKeyShortcuts = e.singleKeyShortcuts,
+      changedOnly = e.changedOnly,
+      diffLayout = e.diffLayout,
+      sidebarHidden = e.sidebarHidden,
+      sidebarWidth = fromJust (sidebarWidth w),
       diffFollowsFocus = e.diffFollowsFocus
     }
 

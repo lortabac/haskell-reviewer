@@ -13,7 +13,8 @@ type View = "modules" | "files";
 // mounted, so open groups and folders survive a switch. The pick is
 // remembered via api/prefs (D-205); "auto" (the default) is D-111's
 // rule. Diff mode: a "Changed only" box for both views, and the legend
-// of the markers (D-337).
+// of the markers (D-337). The toggle, the box and the legend stay at
+// the top; only the trees scroll (D-417).
 export function Sidebar(): JSX.Element {
   const session = useSession();
   const modules = useModules();
@@ -54,37 +55,41 @@ export function Sidebar(): JSX.Element {
   );
   return (
     <>
-      <div class="sidebar-toggle" role="group" aria-label="Sidebar view">
-        {button("modules", "Modules")}
-        {button("files", "Files")}
-      </div>
-      <Show when={session.mode === "diff"}>
-        <label class="changed-only">
-          <input
-            type="checkbox"
-            checked={prefs.changedOnly()}
-            onChange={(e) => prefs.setChangedOnly(e.currentTarget.checked)}
-          />{" "}
-          Changed only
-        </label>
-        <ChangeLegend />
-        <Show when={prefs.changedOnly() && diffFiles.files()?.truncated}>
-          <p class="tree-note">{truncatedText}</p>
+      <div class="sidebar-top">
+        <div class="sidebar-toggle" role="group" aria-label="Sidebar view">
+          {button("modules", "Modules")}
+          {button("files", "Files")}
+        </div>
+        <Show when={session.mode === "diff"}>
+          <label class="changed-only">
+            <input
+              type="checkbox"
+              checked={prefs.changedOnly()}
+              onChange={(e) => prefs.setChangedOnly(e.currentTarget.checked)}
+            />{" "}
+            Changed only
+          </label>
+          <ChangeLegend />
+          <Show when={prefs.changedOnly() && diffFiles.files()?.truncated}>
+            <p class="tree-note">{truncatedText}</p>
+          </Show>
         </Show>
-      </Show>
-      <div
-        ref={(el) => (modulesPanel = el)}
-        class="modules-panel"
-        hidden={view() !== "modules"}
-      >
-        <ModulesPanel />
       </div>
-      <div
-        ref={(el) => (filesPanel = el)}
-        class="files-panel"
-        hidden={view() !== "files"}
-      >
-        <FilesPanel />
+      <div class="sidebar-scroll">
+        <div
+          ref={(el) => (modulesPanel = el)}
+          class="modules-panel"
+          hidden={view() !== "modules"}
+        >
+          <ModulesPanel />
+        </div>
+        <div
+          ref={(el) => (filesPanel = el)}
+          class="files-panel"
+          hidden={view() !== "files"}
+        >
+          <FilesPanel />
+        </div>
       </div>
     </>
   );

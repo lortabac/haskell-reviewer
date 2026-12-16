@@ -77,7 +77,12 @@ a {
   grid-template-areas:
     "header header"
     "sidebar main";
-  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  /* The sidebar's width (D-417): what the user set (Frame.tsx), at
+     least 12rem, at most half the page. A narrow window shows less and
+     keeps the saved value. */
+  grid-template-columns:
+    clamp(12rem, var(--sidebar-width, 18rem), 50%)
+    minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   min-height: 100vh;
 }
@@ -149,18 +154,125 @@ a {
   border-right: 1px solid var(--color-border);
 }
 
-/* The sidebar content stays in view while the page scrolls, with its
-   own scroll bar. */
+/* The sidebar content stays in view while the page scrolls. The top
+   (view toggle, "Changed only", legend) stays put; only the trees
+   scroll (D-417). A flex column, not sticky inside a scroller: so
+   scrolling to a row, or Tab, never lands under the top. */
 .frame-sidebar-content {
   position: sticky;
   top: 0;
+  /* Over main's sticky headings (z-index 1 to 3), so the handle's part
+     over main stays on top; the hover card (4, later) and popups
+     (10) stay over it. */
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
   /* At the top of the page the header is above it: without the minus
      the end of the list would be off screen. dvh: mobile toolbars;
-     vh for older browsers. */
+     vh for older browsers. Full height: the handle runs down the whole
+     edge. */
+  height: calc(100vh - var(--header-height));
+  height: calc(100dvh - var(--header-height));
   max-height: calc(100vh - var(--header-height));
   max-height: calc(100dvh - var(--header-height));
+}
+
+/* At most 40% of the box: in a short window (or 200% text) the top
+   scrolls on its own and the tree keeps its room; it never spills
+   out of the box. */
+.sidebar-top {
+  flex: none;
+  max-height: 40%;
+  padding: var(--space-2) var(--space-2) 0;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: var(--space-2);
   overflow: auto;
+}
+
+/* The width handle (D-417): 9px to grab, on the sidebar's border.
+   Nothing shows at rest; hover and drag show a 3px line, focus a ring
+   too. */
+.frame-sidebar .frame-sidebar-handle {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  z-index: 3;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.frame-sidebar-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 0.5px);
+  width: 1px;
+}
+
+.frame-sidebar-handle:hover::before,
+html[data-resizing] .frame-sidebar-handle::before {
+  left: calc(50% - 1.5px);
+  width: 3px;
+  background: var(--color-accent);
+}
+
+.frame-sidebar-handle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.frame-sidebar-handle:focus-visible::before {
+  left: calc(50% - 1.5px);
+  width: 3px;
+  background: var(--color-focus);
+}
+
+/* The tip next to the handle, near the top: below it would be off
+   screen. None while dragging. */
+.frame .frame-sidebar-handle[data-tip]::after {
+  top: var(--space-2);
+  right: auto;
+  bottom: auto;
+  left: calc(100% + var(--space-1));
+  margin: 0;
+}
+
+html[data-resizing] .frame-sidebar-handle[data-tip]::after {
+  display: none;
+}
+
+/* Touch: a wider strip to grab. */
+@media (pointer: coarse) {
+  .frame-sidebar .frame-sidebar-handle {
+    right: -8px;
+    width: 16px;
+  }
+}
+
+/* Forced colours drop backgrounds: draw the line in a system colour. */
+@media (forced-colors: active) {
+  .frame-sidebar-handle:hover::before,
+  .frame-sidebar-handle:focus-visible::before,
+  html[data-resizing] .frame-sidebar-handle::before {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
+/* Dragging: the resize cursor everywhere, no text selection. */
+html[data-resizing],
+html[data-resizing] * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 
 .frame-main {
@@ -211,9 +323,21 @@ a {
     border-bottom: 1px solid var(--color-border);
   }
 
+  /* The whole block scrolls; nothing pinned, no handle. */
   .frame-sidebar-content {
     position: static;
+    display: block;
+    height: auto;
     max-height: 40vh;
+    overflow: auto;
+  }
+
+  .sidebar-scroll {
+    overflow: visible;
+  }
+
+  .frame-sidebar .frame-sidebar-handle {
+    display: none;
   }
 
   .frame-main {

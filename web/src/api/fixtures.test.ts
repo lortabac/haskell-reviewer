@@ -728,6 +728,7 @@ describe("API fixtures", () => {
       changedOnly: false,
       diffLayout: "unified",
       sidebarHidden: false,
+      sidebarWidth: 18,
       diffFollowsFocus: false,
     });
     // Every key off its default.
@@ -739,6 +740,7 @@ describe("API fixtures", () => {
     expect(other.changedOnly).toBe(true);
     expect(other.diffLayout).toBe("split");
     expect(other.sidebarHidden).toBe(true);
+    expect(other.sidebarWidth).toBe(22.5);
     expect(other.diffFollowsFocus).toBe(true);
     expect(diffLayouts).toContain(other.diffLayout);
     expect(themes).toContain(other.theme);
@@ -1215,9 +1217,12 @@ describe("decoders reject bad shapes", () => {
       changedOnly: true,
       diffLayout: "split",
       sidebarHidden: true,
+      sidebarWidth: 22.5,
       diffFollowsFocus: false,
     };
     expect(decodePrefs(good)).toEqual(good);
+    expect(decodePrefs({ ...good, sidebarWidth: 12 }).sidebarWidth).toBe(12);
+    expect(decodePrefs({ ...good, sidebarWidth: 400 }).sidebarWidth).toBe(400);
     for (const bad of [
       null,
       [],
@@ -1234,6 +1239,12 @@ describe("decoders reject bad shapes", () => {
       { ...good, diffLayout: "wide" },
       { ...good, diffLayout: true },
       { ...good, sidebarHidden: undefined },
+      { ...good, sidebarWidth: undefined },
+      { ...good, sidebarWidth: "18" },
+      { ...good, sidebarWidth: 11.9 },
+      { ...good, sidebarWidth: 401 },
+      { ...good, sidebarWidth: Number.POSITIVE_INFINITY },
+      { ...good, sidebarWidth: Number.NaN },
       { ...good, diffFollowsFocus: undefined },
       { ...good, diffFollowsFocus: "on" },
     ]) {

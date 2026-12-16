@@ -136,6 +136,8 @@ function PageFrame(props: ParentProps): JSX.Element {
     <Frame
       sidebar={<Sidebar />}
       sidebarHidden={prefs.sidebarHidden()}
+      sidebarWidth={prefs.sidebarWidth()}
+      onSidebarWidth={(w) => prefs.setSidebarWidth(w)}
       panel={<SidebarButton />}
       views={<ViewSwitch />}
       revisions={diff ? <RevisionInfo /> : undefined}

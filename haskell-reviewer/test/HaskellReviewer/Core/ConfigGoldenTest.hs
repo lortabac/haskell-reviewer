@@ -19,6 +19,7 @@ import HaskellReviewer.Core.Config
     parseConfig,
     renderConfigWarning,
     sidebarName,
+    sidebarWidthRem,
     themeName,
   )
 import HaskellReviewer.Core.DeclSimilarity (thresholdValue)
@@ -57,6 +58,10 @@ cases =
     "empty",
     "full-valid",
     "one-bad-key",
+    "sidebar-width",
+    "sidebar-width-big",
+    "sidebar-width-nan",
+    "sidebar-width-small",
     "syntax-error",
     "ui-not-table",
     "ui-subtable",
@@ -83,6 +88,7 @@ dump f = do
       "changed-only: " <> bool d.changedOnly,
       "diff-layout: " <> diffLayoutName d.diffLayout,
       "sidebar-hidden: " <> bool d.sidebarHidden,
+      "sidebar-width: " <> Text.pack (show (sidebarWidthRem d.sidebarWidth)),
       "diff-follows-focus: " <> bool d.diffFollowsFocus,
       "rename-threshold: " <> threshold,
       "== warnings"

@@ -132,6 +132,18 @@ describe("PrefsProvider", () => {
     expect(JSON.parse(init.body as string)).toEqual({ sidebarHidden: true });
   });
 
+  it("sidebar width: 18 at first, a set posts only that key", () => {
+    const fetch = stubFetch({});
+    mount();
+    expect(current().sidebarWidth()).toBe(18);
+    current().setSidebarWidth(22.5);
+    expect(current().sidebarWidth()).toBe(22.5);
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ sidebarWidth: 22.5 });
+    // keepalive: a save right before a reload still gets there.
+    expect(init.keepalive).toBe(true);
+  });
+
   it("diff follows focus: off at first, only read, never posted", () => {
     const fetch = stubFetch({});
     mount();
@@ -150,6 +162,7 @@ describe("PrefsProvider", () => {
     current().setChangedOnly(false); // already off
     current().setDiffLayout("unified"); // already unified
     current().setSidebarHidden(false); // already shown
+    current().setSidebarWidth(18); // already 18
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -168,6 +181,7 @@ describe("PrefsProvider", () => {
           changedOnly: false,
           diffLayout: "unified",
           sidebarHidden: false,
+          sidebarWidth: 18,
           diffFollowsFocus: true,
         },
       ],
@@ -196,6 +210,7 @@ describe("PrefsProvider", () => {
       changedOnly: false,
       diffLayout: "unified",
       sidebarHidden: false,
+      sidebarWidth: 18,
       diffFollowsFocus: true,
     });
     await vi.waitFor(() => {
@@ -231,6 +246,7 @@ describe("PrefsProvider", () => {
       changedOnly: false,
       diffLayout: "unified",
       sidebarHidden: false,
+      sidebarWidth: 18,
       diffFollowsFocus: true,
     });
     // exportedOnly's own latest save succeeded, but theme's latest
@@ -260,6 +276,7 @@ describe("PrefsProvider", () => {
       changedOnly: true,
       diffLayout: "split",
       sidebarHidden: true,
+      sidebarWidth: 30,
       diffFollowsFocus: true,
     });
     await vi.waitFor(() => {
@@ -271,8 +288,24 @@ describe("PrefsProvider", () => {
     expect(current().changedOnly()).toBe(true);
     expect(current().diffLayout()).toBe("split");
     expect(current().sidebarHidden()).toBe(true);
+    expect(current().sidebarWidth()).toBe(30);
     // Never saved from the page: the late GET's value is read.
     expect(current().diffFollowsFocus()).toBe(true);
+  });
+
+  it("a late GET doesn't undo a width the user just set", async () => {
+    stubFetch({});
+    let resolvePending: ((p: Prefs) => void) | undefined;
+    const pending = new Promise<Prefs>((resolve) => {
+      resolvePending = resolve;
+    });
+    mount(pending);
+    current().setSidebarWidth(25);
+    resolvePending?.({ ...defaultPrefs, theme: "dark", sidebarWidth: 30 });
+    await vi.waitFor(() => {
+      expect(current().theme()).toBe("dark");
+    });
+    expect(current().sidebarWidth()).toBe(25);
   });
 
   it("failure keeps the chosen value and shows a polite status", async () => {

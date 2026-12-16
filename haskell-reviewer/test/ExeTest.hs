@@ -129,7 +129,8 @@ prefsTests =
           writeFile
             config
             "[ui]\ntheme = 1\nsidebar = \"files\"\nsingle-key-shortcuts = false\n\
-            \changed-only = true\ndiff-layout = \"split\"\ndiff-follows-focus = true\n"
+            \changed-only = true\ndiff-layout = \"split\"\ndiff-follows-focus = true\n\
+            \sidebar-width = 30\n"
           withServerXdg xdg id [dir] $ \server -> do
             seen <- readIORef server.seen
             seen
@@ -143,7 +144,7 @@ prefsTests =
               @?= "{\"theme\":\"system\",\"exportedOnly\":false,\"sidebar\":\"files\",\
                   \\"singleKeyShortcuts\":false,\"changedOnly\":true,\
                   \\"diffLayout\":\"split\",\"sidebarHidden\":false,\
-                  \\"diffFollowsFocus\":true}",
+                  \\"sidebarWidth\":30,\"diffFollowsFocus\":true}",
       testCase "--verbose: which config and ui.json" $
         withTemp $ \dir -> withFreshXdg $ \xdg ->
           withServerXdg xdg id ["--verbose", dir] $ \server -> do
@@ -162,7 +163,7 @@ prefsTests =
               @?= "{\"theme\":\"dark\",\"exportedOnly\":false,\"sidebar\":\"auto\",\
                   \\"singleKeyShortcuts\":true,\"changedOnly\":false,\
                   \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-                  \\"diffFollowsFocus\":false}"
+                  \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
             readFile' state >>= (@?= "{\"version\":1,\"theme\":\"dark\"}\n")
           withServerXdg xdg id [dir] $ \server -> do
             r <- getPath server "api/prefs"
@@ -170,7 +171,7 @@ prefsTests =
               @?= "{\"theme\":\"dark\",\"exportedOnly\":false,\"sidebar\":\"auto\",\
                   \\"singleKeyShortcuts\":true,\"changedOnly\":false,\
                   \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-                  \\"diffFollowsFocus\":false}",
+                  \\"sidebarWidth\":18,\"diffFollowsFocus\":false}",
       testCase "read-only state dir, unreadable config dir: works, one line each" $
         withTemp $ \dir -> withFreshXdg $ \xdg -> do
           Dir.createDirectory xdg.configHome
@@ -198,7 +199,7 @@ prefsTests =
                   @?= "{\"theme\":\"dark\",\"exportedOnly\":true,\"sidebar\":\"auto\",\
                       \\"singleKeyShortcuts\":true,\"changedOnly\":false,\
                       \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-                      \\"diffFollowsFocus\":false}"
+                      \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
                 g <- getPath server "api/prefs"
                 g.body @?= r2.body
                 -- Logged before the first answer: on stderr by now.

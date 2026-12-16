@@ -183,6 +183,19 @@ describe("Sidebar in diff mode", () => {
       "Changed only",
     );
     expect(nav.querySelector(".change-legend")?.textContent).toContain("added");
+    // Pinned at the top, over the trees (D-417).
+    const top = nav.querySelector(".sidebar-top");
+    expect(top?.querySelector('[role="group"]')).not.toBeNull();
+    expect(top?.querySelector(".changed-only")).not.toBeNull();
+    expect(top?.querySelector(".change-legend")).not.toBeNull();
+    const scroll = nav.querySelector(".sidebar-scroll");
+    expect(scroll?.querySelector(".modules-panel")).not.toBeNull();
+    expect(scroll?.querySelector(".files-panel")).not.toBeNull();
+    expect(top?.nextElementSibling).toBe(scroll);
+    // The width handle comes last.
+    expect(
+      nav.querySelector(".frame-sidebar-content")?.lastElementChild?.role,
+    ).toBe("separator");
     unmountApp();
     const b = mount({ browse: true });
     await vi.waitFor(() => {

@@ -1,6 +1,7 @@
 // GET and POST api/prefs: the UI preferences, defaults filled in
 // (D-197). No generation: they don't belong to a snapshot.
-import { bool, field, object, oneOf } from "./decode";
+import { defaultRem, minRem, savedMaxRem } from "../sidebarWidth";
+import { bool, DecodeError, field, object, oneOf } from "./decode";
 
 export const themes = ["system", "light", "dark"] as const;
 export type Theme = (typeof themes)[number];
@@ -23,6 +24,8 @@ export type Prefs = {
   diffLayout: DiffLayout;
   // The sidebar is hidden (D-363).
   sidebarHidden: boolean;
+  // The sidebar's width in rem, 12 to 400 (D-417).
+  sidebarWidth: number;
   // Changes view: moving to an entry opens its diff (D-404). Only in
   // config.toml, never saved from the page (D-409).
   diffFollowsFocus: boolean;
@@ -38,8 +41,21 @@ export const defaultPrefs: Prefs = {
   changedOnly: false,
   diffLayout: "unified",
   sidebarHidden: false,
+  sidebarWidth: defaultRem,
   diffFollowsFocus: false,
 };
+
+function width(value: unknown, path: string): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < minRem ||
+    value > savedMaxRem
+  ) {
+    throw new DecodeError(path, `a number from ${minRem} to ${savedMaxRem}`);
+  }
+  return value;
+}
 
 export function decodePrefs(value: unknown, path = "$"): Prefs {
   const o = object(value, path);
@@ -51,6 +67,7 @@ export function decodePrefs(value: unknown, path = "$"): Prefs {
     changedOnly: field(o, "changedOnly", path, bool),
     diffLayout: field(o, "diffLayout", path, oneOf(diffLayouts)),
     sidebarHidden: field(o, "sidebarHidden", path, bool),
+    sidebarWidth: field(o, "sidebarWidth", path, width),
     diffFollowsFocus: field(o, "diffFollowsFocus", path, bool),
   };
 }

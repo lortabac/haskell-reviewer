@@ -1,0 +1,3 @@
+# Not a number: a warning, keeps 18. Shown as nan, as in TOML.
+[ui]
+sidebar-width = nan

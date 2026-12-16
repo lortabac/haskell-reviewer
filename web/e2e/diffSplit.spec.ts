@@ -353,6 +353,31 @@ test("too narrow: unified with a note, back to split when wide", async ({
   await focusIn(half(g, "removed line 10"));
 });
 
+test("a wider sidebar: unified while dragging, split again when narrowed (D-417)", async ({
+  page,
+  startServer,
+  diffviewProject,
+}) => {
+  const server = await start(startServer, diffviewProject.root);
+  const g = await open(page, server, "src/Pairs.hs?layout=split", 1400);
+  const status = page.locator("main .file-note", { hasText: note });
+  await expect(g.locator(".diff-half").first()).toBeVisible();
+  const handle = page.getByRole("separator", { name: "Sidebar width" });
+  const box = await handle.boundingBox();
+  if (box === null) throw new Error("no handle");
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, 400);
+  await page.mouse.down();
+  await page.mouse.move(x + 300, 400, { steps: 6 });
+  // Still dragging: the check follows.
+  await expect(status).toBeVisible();
+  await expect(g.locator(".diff-half")).toHaveCount(0);
+  await page.mouse.move(x, 400, { steps: 6 });
+  await expect(status).toHaveCount(0);
+  await expect(g.locator(".diff-half").first()).toBeVisible();
+  await page.mouse.up();
+});
+
 test("the sidebar hidden: side by side fits at 1280 px, kept over a reload (D-363)", async ({
   page,
   startServer,
