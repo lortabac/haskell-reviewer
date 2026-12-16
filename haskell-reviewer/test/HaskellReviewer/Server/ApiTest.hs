@@ -632,13 +632,13 @@ prefsTests =
           @?= "{\"theme\":\"dark\",\"exportedOnly\":false,\"sidebar\":\"auto\",\
               \\"singleKeyShortcuts\":true,\"changedOnly\":false,\
               \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-              \\"diffFollowsFocus\":false}"
+              \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
         r2 <- post api "{\"sidebar\":\"files\",\"exportedOnly\":true}"
         r2.body
           @?= "{\"theme\":\"dark\",\"exportedOnly\":true,\"sidebar\":\"files\",\
               \\"singleKeyShortcuts\":true,\"changedOnly\":false,\
               \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-              \\"diffFollowsFocus\":false}"
+              \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
         g <- getApi api prefsPath
         g.body @?= r2.body
         r3 <- post api "{\"singleKeyShortcuts\":false}"
@@ -646,7 +646,7 @@ prefsTests =
           @?= "{\"theme\":\"dark\",\"exportedOnly\":true,\"sidebar\":\"files\",\
               \\"singleKeyShortcuts\":false,\"changedOnly\":false,\
               \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-              \\"diffFollowsFocus\":false}"
+              \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
         g3 <- getApi api prefsPath
         g3.body @?= r3.body
         r4 <- post api "{\"changedOnly\":true,\"diffLayout\":\"unified\"}"
@@ -654,7 +654,7 @@ prefsTests =
           @?= "{\"theme\":\"dark\",\"exportedOnly\":true,\"sidebar\":\"files\",\
               \\"singleKeyShortcuts\":false,\"changedOnly\":true,\
               \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-              \\"diffFollowsFocus\":false}"
+              \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
         g4 <- getApi api prefsPath
         g4.body @?= r4.body
         r5 <- post api "{\"diffLayout\":\"split\"}"
@@ -662,7 +662,7 @@ prefsTests =
           @?= "{\"theme\":\"dark\",\"exportedOnly\":true,\"sidebar\":\"files\",\
               \\"singleKeyShortcuts\":false,\"changedOnly\":true,\
               \\"diffLayout\":\"split\",\"sidebarHidden\":false,\
-              \\"diffFollowsFocus\":false}"
+              \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
         g5 <- getApi api prefsPath
         g5.body @?= r5.body
         r6 <- post api "{\"sidebarHidden\":true}"
@@ -670,13 +670,21 @@ prefsTests =
           @?= "{\"theme\":\"dark\",\"exportedOnly\":true,\"sidebar\":\"files\",\
               \\"singleKeyShortcuts\":false,\"changedOnly\":true,\
               \\"diffLayout\":\"split\",\"sidebarHidden\":true,\
-              \\"diffFollowsFocus\":false}"
+              \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
         g6 <- getApi api prefsPath
         g6.body @?= r6.body
         r7 <- post api "{\"diffFollowsFocus\":true}"
         (r7.status, r7.body) @?= (400, "unknown preference \"diffFollowsFocus\"")
         g7 <- getApi api prefsPath
-        g7.body @?= r6.body,
+        g7.body @?= r6.body
+        r8 <- post api "{\"sidebarWidth\":22.5}"
+        r8.body
+          @?= "{\"theme\":\"dark\",\"exportedOnly\":true,\"sidebar\":\"files\",\
+              \\"singleKeyShortcuts\":false,\"changedOnly\":true,\
+              \\"diffLayout\":\"split\",\"sidebarHidden\":true,\
+              \\"sidebarWidth\":22.5,\"diffFollowsFocus\":false}"
+        g8 <- getApi api prefsPath
+        g8.body @?= r8.body,
       testCase "POST: bad bodies are 400, with the reason" $ do
         api <- withStore
         mapM_
@@ -702,6 +710,12 @@ prefsTests =
               "diffLayout: expected one of \"unified\", \"split\""
             ),
             ("{\"sidebarHidden\":0}", "sidebarHidden: expected true or false"),
+            ( "{\"sidebarWidth\":5}",
+              "sidebarWidth: expected a number from 12 to 400"
+            ),
+            ( "{\"sidebarWidth\":\"wide\"}",
+              "sidebarWidth: expected a number from 12 to 400"
+            ),
             ( "{\"diffFollowsFocus\":\"on\"}",
               "unknown preference \"diffFollowsFocus\""
             )
@@ -797,7 +811,7 @@ prefsTests =
                 @?= "{\"theme\":\"dark\",\"exportedOnly\":false,\"sidebar\":\"auto\",\
                     \\"singleKeyShortcuts\":true,\"changedOnly\":false,\
                     \\"diffLayout\":\"unified\",\"sidebarHidden\":false,\
-                    \\"diffFollowsFocus\":false}"
+                    \\"sidebarWidth\":18,\"diffFollowsFocus\":false}"
               g <- getApi api prefsPath
               g.body @?= r.body
     ]
@@ -810,7 +824,8 @@ prefsTests =
     defaults =
       "{\"theme\":\"system\",\"exportedOnly\":false,\"sidebar\":\"auto\",\
       \\"singleKeyShortcuts\":true,\"changedOnly\":false,\"diffLayout\":\"unified\",\
-      \\"sidebarHidden\":false,\"diffFollowsFocus\":false}"
+      \\"sidebarHidden\":false,\"sidebarWidth\":18,\
+      \\"diffFollowsFocus\":false}"
     -- One store for all the requests of a test.
     withStore = do
       let silent = newLogger LevelInfo (\_ -> pure ())

@@ -1,0 +1,3 @@
+# Below 12: a warning, keeps 18. Shown as 0.001, not 1.0e-3.
+[ui]
+sidebar-width = 1e-3

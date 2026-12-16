@@ -1,6 +1,14 @@
-import { type JSX, onCleanup, type ParentProps } from "solid-js";
+import {
+  createEffect,
+  type JSX,
+  onCleanup,
+  type ParentProps,
+  Show,
+} from "solid-js";
 import { ConnectionNotice } from "./events/ConnectionNotice";
 import { IndexingStatus } from "./events/IndexingStatus";
+import { SidebarHandle } from "./SidebarHandle";
+import { defaultRem } from "./sidebarWidth";
 import { setVar } from "./ui/cssom";
 
 // The sidebar's id, for the sidebar button's aria-controls.
@@ -22,6 +30,9 @@ export function Frame(
   props: ParentProps<{
     sidebar?: JSX.Element;
     sidebarHidden?: boolean;
+    // In rem (D-417). With onSidebarWidth, the sidebar gets a handle.
+    sidebarWidth?: number;
+    onSidebarWidth?: (rem: number) => void;
     panel?: JSX.Element;
     views?: JSX.Element;
     revisions?: JSX.Element;
@@ -42,7 +53,9 @@ export function Frame(
     document.getElementById("main")?.focus();
   };
   // The sidebar's height leaves room for the header, which can take two
-  // rows (narrow windows): measure it.
+  // rows (narrow windows): measure it. This callback resizes the
+  // sidebar, so the sidebar handle has no ResizeObserver of its own
+  // (WebKit reports a loop).
   let frame!: HTMLDivElement;
   const watchHeader = (header: HTMLElement): void => {
     // None (old browsers, tests): the CSS default stays.
@@ -54,6 +67,11 @@ export function Frame(
     ro.observe(header);
     onCleanup(() => ro.disconnect());
   };
+  // The width the CSS uses (frame.css clamps it).
+  createEffect(() => {
+    const w = props.sidebarWidth;
+    if (w !== undefined) setVar(frame, "--sidebar-width", `${String(w)}rem`);
+  });
   return (
     <div
       class="frame"
@@ -88,7 +106,20 @@ export function Frame(
         aria-label="Project"
         hidden={props.sidebarHidden === true}
       >
-        <div class="frame-sidebar-content">{props.sidebar}</div>
+        <div class="frame-sidebar-content">
+          {props.sidebar}
+          <Show when={props.onSidebarWidth}>
+            {(onChange) => (
+              <SidebarHandle
+                frame={() => frame}
+                sidebar={sidebarId}
+                width={props.sidebarWidth ?? defaultRem}
+                hidden={props.sidebarHidden === true}
+                onChange={(w) => onChange()(w)}
+              />
+            )}
+          </Show>
+        </div>
       </nav>
       <main id="main" class="frame-main" tabindex="-1">
         <ConnectionNotice />

@@ -5,6 +5,7 @@ module HaskellReviewer.Core.Config
     Theme (..),
     SidebarView (..),
     DiffLayout (..),
+    SidebarWidth,
     UiDefaults (..),
     DiffDefaults (..),
     Config (..),
@@ -15,6 +16,12 @@ module HaskellReviewer.Core.Config
     builtinDefaults,
     builtinDiffDefaults,
     builtinConfig,
+
+    -- * Sidebar width
+    sidebarWidth,
+    defaultSidebarWidth,
+    sidebarWidthRem,
+    sidebarWidthExpected,
 
     -- * Parsing
     parseConfig,
@@ -50,7 +57,7 @@ import HaskellReviewer.Core.DeclSimilarity
     thresholdValue,
   )
 import HaskellReviewer.Core.Span (Col (..), Line (..))
-import Numeric (showHex)
+import Numeric (showFFloat, showHex)
 import Toml.Semantics
   ( SemanticError (..),
     SemanticErrorKind (..),
@@ -74,6 +81,7 @@ two tables:
   changed-only = false    # diff mode: only changed entries in the sidebar
   diff-layout = "unified" # unified or split (side by side)
   sidebar-hidden = false  # hide the sidebar
+  sidebar-width = 18      # in rem, 12 to 400
   diff-follows-focus = false # Changes view: j/k and landings open the
                              # entry's diff (only here, not in the page)
 
@@ -122,6 +130,41 @@ data DiffLayout
     LayoutSplit
   deriving (Eq, Show)
 
+-- | The sidebar's width in rem, 12 to 400 (D-417).
+newtype SidebarWidth = SidebarWidth Double
+  deriving (Eq, Show)
+
+-- | A width, if the number is from 12 to 400.
+sidebarWidth :: Double -> Maybe SidebarWidth
+sidebarWidth x
+  | x >= minWidth && x <= maxWidth = Just (SidebarWidth x)
+  | otherwise = Nothing
+
+-- | "a number from 12 to 400", for messages.
+sidebarWidthExpected :: Text
+sidebarWidthExpected =
+  "a number from " <> showNumber minWidth <> " to " <> showNumber maxWidth
+
+-- | A number for the user: @24@, @22.5@, @0.001@, @inf@ (as in TOML).
+-- Never @24.0@ or @1.0e-3@.
+showNumber :: Double -> Text
+showNumber x
+  | isNaN x = "nan"
+  | isInfinite x = if x > 0 then "inf" else "-inf"
+  | abs x >= 1e15 = Text.pack (show x)
+  | x == fromInteger n = Text.pack (show n)
+  | otherwise = Text.pack (showFFloat Nothing x "")
+  where
+    n = round x :: Integer
+
+-- | 18rem.
+defaultSidebarWidth :: SidebarWidth
+defaultSidebarWidth = SidebarWidth 18
+
+-- | The number, in rem.
+sidebarWidthRem :: SidebarWidth -> Double
+sidebarWidthRem (SidebarWidth x) = x
+
 -- | The @[ui]@ table: defaults for the page's preferences.
 data UiDefaults = UiDefaults
   { theme :: !Theme,
@@ -135,6 +178,8 @@ data UiDefaults = UiDefaults
     diffLayout :: !DiffLayout,
     -- | The sidebar is hidden. D-363.
     sidebarHidden :: !Bool,
+    -- | The sidebar's width. D-417.
+    sidebarWidth :: !SidebarWidth,
     -- | Changes view: moving to an entry shows its diff. Only here, not in
     -- ui.json. D-404, D-409.
     diffFollowsFocus :: !Bool
@@ -183,6 +228,7 @@ builtinDefaults =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
+      sidebarWidth = defaultSidebarWidth,
       diffFollowsFocus = False
     }
 
@@ -321,6 +367,10 @@ uiKey acc@(found, ws) key (keyPos, value) = case key of
   "diff-layout" ->
     enum diffLayoutFromName "unified or split" (\l -> d {diffLayout = l})
   "sidebar-hidden" -> bool (\b -> d {sidebarHidden = b})
+  "sidebar-width" -> case value of
+    Double' pos x -> width pos x (showNumber x)
+    Integer' pos n -> width pos (fromInteger n) (Text.pack (show n))
+    _ -> wrongType "a number"
   "diff-follows-focus" -> bool (\b -> d {diffFollowsFocus = b})
   _ -> case value of
     Table' _ _ -> warn acc keyPos ("unknown table [ui." <> key <> "]")
@@ -341,6 +391,16 @@ uiKey acc@(found, ws) key (keyPos, value) = case key of
     wrongType expected =
       warn acc (valueAnn value) $
         "ui." <> key <> ": expected " <> expected <> ", got " <> typeName value
+    width pos x shown = case sidebarWidth x of
+      Just w -> (found {uiTable = d {sidebarWidth = w}}, ws)
+      Nothing ->
+        warn acc pos $
+          "ui.sidebar-width: "
+            <> shown
+            <> " is out of range, expected "
+            <> sidebarWidthExpected
+            <> "; keeping "
+            <> showNumber (sidebarWidthRem defaultSidebarWidth)
 
 diffKey :: Acc -> Text -> (Position, Value' Position) -> Acc
 diffKey acc@(found, ws) key (keyPos, value) = case key of
@@ -362,6 +422,11 @@ diffKey acc@(found, ws) key (keyPos, value) = case key of
             <> shown
             <> " is out of range, expected a number in (0, 1]; keeping "
             <> Text.pack (show (thresholdValue defaultRenameThreshold))
+
+-- | The sidebar width's range, in rem.
+minWidth, maxWidth :: Double
+minWidth = 12
+maxWidth = 400
 
 warn :: Acc -> Position -> Text -> Acc
 warn (d, ws) pos msg = (d, (pos, msg) : ws)

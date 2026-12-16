@@ -134,6 +134,49 @@ for (const t of themes) {
   });
 }
 
+test("the sidebar width handle: a Tab stop with a ring; axe while focused (D-417)", async ({
+  page,
+  startServer,
+  docsProject,
+  browserName,
+}) => {
+  const tab = tabKey(browserName);
+  const server = await startServer({ root: docsProject.root });
+  await page.goto(server.base + "docs/tree/Shapes");
+  await expect(page.locator("section.decl").first()).toBeVisible();
+  await settle(page);
+  const handle = page.getByRole("separator", { name: "Sidebar width" });
+  // From the Files button, Tab walks the tree and then reaches it,
+  // before main.
+  await page
+    .getByRole("navigation", { name: "Project" })
+    .getByRole("button", { name: "Files", exact: true })
+    .focus();
+  let reached = false;
+  for (let i = 0; i < 60 && !reached; i++) {
+    await page.keyboard.press(tab);
+    reached = await handle.evaluate((el) => el === document.activeElement);
+    const inMain = await page.evaluate(
+      () => document.activeElement?.closest("#main") != null,
+    );
+    if (inMain) break;
+  }
+  expect(reached).toBe(true);
+  const ring = await handle.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { kind: s.outlineStyle, width: Number.parseFloat(s.outlineWidth) };
+  });
+  expect(ring.kind).not.toBe("none");
+  expect(ring.width).toBeGreaterThanOrEqual(2);
+  await axe(page, "the width handle focused");
+  // The next stop is in main.
+  await page.keyboard.press(tab);
+  const inMain = await page.evaluate(
+    () => document.activeElement?.closest("#main") != null,
+  );
+  expect(inMain).toBe(true);
+});
+
 test("skip link, then Tab, lands on the first focusable thing in main", async ({
   page,
   startServer,

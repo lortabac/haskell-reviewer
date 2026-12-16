@@ -31,6 +31,9 @@ module HaskellReviewer.Core.Prefs
     -- * POST bodies
     decodePatch,
     renderPatchError,
+
+    -- * JSON values, also for the wire
+    sidebarWidthEncoding,
   )
 where
 
@@ -48,12 +51,16 @@ import Data.Text qualified as Text
 import HaskellReviewer.Core.Config
   ( DiffLayout,
     SidebarView,
+    SidebarWidth,
     Theme,
     UiDefaults (..),
     diffLayoutFromName,
     diffLayoutName,
     sidebarFromName,
     sidebarName,
+    sidebarWidth,
+    sidebarWidthExpected,
+    sidebarWidthRem,
     themeFromName,
     themeName,
   )
@@ -94,7 +101,8 @@ data Prefs = Prefs
     singleKeyShortcuts :: !(Maybe Bool),
     changedOnly :: !(Maybe Bool),
     diffLayout :: !(Maybe DiffLayout),
-    sidebarHidden :: !(Maybe Bool)
+    sidebarHidden :: !(Maybe Bool),
+    sidebarWidth :: !(Maybe SidebarWidth)
   }
   deriving (Eq, Show)
 
@@ -114,6 +122,7 @@ data Effective = Effective
     changedOnly :: !Bool,
     diffLayout :: !DiffLayout,
     sidebarHidden :: !Bool,
+    sidebarWidth :: !SidebarWidth,
     -- | From the config only (D-409): not in 'Prefs'.
     diffFollowsFocus :: !Bool
   }
@@ -182,7 +191,8 @@ noPrefs =
       singleKeyShortcuts = Nothing,
       changedOnly = Nothing,
       diffLayout = Nothing,
-      sidebarHidden = Nothing
+      sidebarHidden = Nothing,
+      sidebarWidth = Nothing
     }
 
 -- | No ui.json yet.
@@ -201,6 +211,7 @@ effective d p =
       changedOnly = fromMaybe d.changedOnly p.changedOnly,
       diffLayout = fromMaybe d.diffLayout p.diffLayout,
       sidebarHidden = fromMaybe d.sidebarHidden p.sidebarHidden,
+      sidebarWidth = fromMaybe d.sidebarWidth p.sidebarWidth,
       diffFollowsFocus = d.diffFollowsFocus
     }
 
@@ -218,7 +229,8 @@ overridePrefs new old =
       singleKeyShortcuts = orElse new.singleKeyShortcuts old.singleKeyShortcuts,
       changedOnly = orElse new.changedOnly old.changedOnly,
       diffLayout = orElse new.diffLayout old.diffLayout,
-      sidebarHidden = orElse new.sidebarHidden old.sidebarHidden
+      sidebarHidden = orElse new.sidebarHidden old.sidebarHidden,
+      sidebarWidth = orElse new.sidebarWidth old.sidebarWidth
     }
   where
     orElse a b = maybe b Just a
@@ -242,6 +254,7 @@ patchKeys (PrefsPatch new) =
     <> ["changedOnly" | Just _ <- [new.changedOnly]]
     <> ["diffLayout" | Just _ <- [new.diffLayout]]
     <> ["sidebarHidden" | Just _ <- [new.sidebarHidden]]
+    <> ["sidebarWidth" | Just _ <- [new.sidebarWidth]]
 
 -- | The keys a patch sets.
 patchPrefs :: PrefsPatch -> Prefs
@@ -286,6 +299,10 @@ encodePrefsFile file =
         (Encoding.pair "diffLayout" . Encoding.text . diffLayoutName)
         p.diffLayout
       <> maybe mempty (Encoding.pair "sidebarHidden" . Encoding.bool) p.sidebarHidden
+      <> maybe
+        mempty
+        (Encoding.pair "sidebarWidth" . sidebarWidthEncoding)
+        p.sidebarWidth
       <> foldMap
         (\(k, v) -> Encoding.pair k (Aeson.toEncoding v))
         (KeyMap.toAscList file.others)
@@ -330,6 +347,17 @@ renderPatchError = \case
   PatchUnknownKey k -> "unknown preference " <> quoted k
   PatchBadValue bad -> renderBadValue bad
 
+-- * JSON values
+
+-- | A whole number without ".0" (24, not 24.0), as the page sends it.
+sidebarWidthEncoding :: SidebarWidth -> Aeson.Encoding
+sidebarWidthEncoding w
+  | x == fromInteger n = Encoding.integer n
+  | otherwise = Encoding.double x
+  where
+    x = sidebarWidthRem w
+    n = round x
+
 -- * Internal
 
 -- | One of our keys: how it changes the prefs, or why its value is bad.
@@ -343,8 +371,13 @@ readKey key v = case key of
   "changedOnly" -> Just (bool setChangedOnly)
   "diffLayout" -> Just (enum diffLayoutFromName ["unified", "split"] setDiffLayout)
   "sidebarHidden" -> Just (bool setSidebarHidden)
+  "sidebarWidth" -> Just width
   _ -> Nothing
   where
+    -- Through Double: a huge number is Infinity, so out of range.
+    width = case Aeson.fromJSON v of
+      Aeson.Success x | Just w <- sidebarWidth x -> Right (setSidebarWidth w)
+      _ -> Left BadValue {key = key, expected = sidebarWidthExpected}
     bool :: (Bool -> Prefs -> Prefs) -> Either BadValue (Prefs -> Prefs)
     bool set = case v of
       Aeson.Bool b -> Right (set b)
@@ -375,7 +408,8 @@ setTheme x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing
+        sidebarHidden = Nothing,
+        sidebarWidth = Nothing
       }
 
 setExportedOnly :: Bool -> Prefs -> Prefs
@@ -388,7 +422,8 @@ setExportedOnly x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing
+        sidebarHidden = Nothing,
+        sidebarWidth = Nothing
       }
 
 setSidebar :: SidebarView -> Prefs -> Prefs
@@ -401,7 +436,8 @@ setSidebar x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing
+        sidebarHidden = Nothing,
+        sidebarWidth = Nothing
       }
 
 setSingleKeyShortcuts :: Bool -> Prefs -> Prefs
@@ -414,7 +450,8 @@ setSingleKeyShortcuts x =
         singleKeyShortcuts = Just x,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Nothing
+        sidebarHidden = Nothing,
+        sidebarWidth = Nothing
       }
 
 setChangedOnly :: Bool -> Prefs -> Prefs
@@ -427,7 +464,8 @@ setChangedOnly x =
         singleKeyShortcuts = Nothing,
         changedOnly = Just x,
         diffLayout = Nothing,
-        sidebarHidden = Nothing
+        sidebarHidden = Nothing,
+        sidebarWidth = Nothing
       }
 
 setDiffLayout :: DiffLayout -> Prefs -> Prefs
@@ -440,7 +478,8 @@ setDiffLayout x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Just x,
-        sidebarHidden = Nothing
+        sidebarHidden = Nothing,
+        sidebarWidth = Nothing
       }
 
 setSidebarHidden :: Bool -> Prefs -> Prefs
@@ -453,7 +492,22 @@ setSidebarHidden x =
         singleKeyShortcuts = Nothing,
         changedOnly = Nothing,
         diffLayout = Nothing,
-        sidebarHidden = Just x
+        sidebarHidden = Just x,
+        sidebarWidth = Nothing
+      }
+
+setSidebarWidth :: SidebarWidth -> Prefs -> Prefs
+setSidebarWidth x =
+  overridePrefs
+    Prefs
+      { theme = Nothing,
+        exportedOnly = Nothing,
+        sidebar = Nothing,
+        singleKeyShortcuts = Nothing,
+        changedOnly = Nothing,
+        diffLayout = Nothing,
+        sidebarHidden = Nothing,
+        sidebarWidth = Just x
       }
 
 quoted :: Text -> Text

@@ -92,7 +92,7 @@ import HaskellReviewer.Core.Modules
   )
 import HaskellReviewer.Core.NameTable (NameEntry (..))
 import HaskellReviewer.Core.Names (DeclId (..), DeclNs (..), renderDeclId)
-import HaskellReviewer.Core.Prefs (Effective (..))
+import HaskellReviewer.Core.Prefs (Effective (..), sidebarWidthEncoding)
 import HaskellReviewer.Core.Project
   ( BrokenPackage (..),
     ModuleName (..),
@@ -544,7 +544,8 @@ encodeReloaded (Generation g) =
 --
 -- > {"theme":"system","exportedOnly":false,"sidebar":"auto",
 -- >  "singleKeyShortcuts":true,"changedOnly":false,
--- >  "diffLayout":"unified","sidebarHidden":false,"diffFollowsFocus":false}
+-- >  "diffLayout":"unified","sidebarHidden":false,"sidebarWidth":18,
+-- >  "diffFollowsFocus":false}
 --
 -- @diffFollowsFocus@ comes from config.toml, not ui.json, so a POST can't
 -- set it (D-409).
@@ -560,6 +561,7 @@ encodePrefs e =
       <> ("changedOnly" .= e.changedOnly)
       <> ("diffLayout" .= diffLayoutName e.diffLayout)
       <> ("sidebarHidden" .= e.sidebarHidden)
+      <> Encoding.pair "sidebarWidth" (sidebarWidthEncoding e.sidebarWidth)
       <> ("diffFollowsFocus" .= e.diffFollowsFocus)
 
 -- | GET api\/search\/\<side>?q=…:

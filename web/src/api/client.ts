@@ -35,12 +35,14 @@ export async function postJson<T>(
   path: string,
   body: unknown,
   decode: (value: unknown) => T,
+  opts?: { keepalive?: boolean },
 ): Promise<Result<T>> {
   try {
     const res = await fetch(basePath(window.location.pathname) + path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      keepalive: opts?.keepalive === true,
     });
     if (!res.ok) {
       return {

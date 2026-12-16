@@ -9,13 +9,18 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (sort)
+import Data.Maybe (fromJust)
 import Data.Text (Text)
 import HaskellReviewer.Core.Config
   ( DiffLayout (..),
     SidebarView (..),
+    SidebarWidth,
     Theme (..),
     UiDefaults (..),
     builtinDefaults,
+    defaultSidebarWidth,
+    sidebarWidth,
+    sidebarWidthRem,
   )
 import HaskellReviewer.Core.Prefs
 import Hedgehog (Gen, Property, forAll, property, (===))
@@ -42,6 +47,7 @@ tests =
                   changedOnly = False,
                   diffLayout = LayoutUnified,
                   sidebarHidden = False,
+                  sidebarWidth = defaultSidebarWidth,
                   diffFollowsFocus = False
                 }
             configOff =
@@ -53,6 +59,7 @@ tests =
                   changedOnly = True,
                   diffLayout = LayoutSplit,
                   sidebarHidden = True,
+                  sidebarWidth = defaultSidebarWidth,
                   diffFollowsFocus = False
                 }
         effective builtinDefaults noPrefs @?= eff ThemeSystem False SidebarAuto
@@ -93,6 +100,7 @@ tests =
                   changedOnly = False,
                   diffLayout = LayoutUnified,
                   sidebarHidden = False,
+                  sidebarWidth = defaultSidebarWidth,
                   diffFollowsFocus = True
                 }
         (effective builtinDefaults noPrefs).diffFollowsFocus @?= False
@@ -133,6 +141,56 @@ tests =
         p7 <- decoded "{\"singleKeyShortcuts\":false,\"sidebarHidden\":false}"
         patchPrefs p7 @?= withShortcuts (Just False) (withHidden (Just False) noPrefs)
         patchKeys p7 @?= ["singleKeyShortcuts", "sidebarHidden"],
+      testCase "decodePatch: sidebarWidth from 12 to 400" $
+        mapM_
+          ( \(body, w) -> do
+              p <- decoded body
+              (body, patchPrefs p) @?= (body, withWidth (Just (widthOf w)) noPrefs)
+              patchKeys p @?= ["sidebarWidth"]
+          )
+          [ ("{\"sidebarWidth\":12}", 12),
+            ("{\"sidebarWidth\":400}", 400),
+            ("{\"sidebarWidth\":22.5}", 22.5),
+            ("{\"sidebarWidth\":24}", 24),
+            ("{\"sidebarWidth\":2.4e1}", 24)
+          ],
+      testCase "sidebarWidth: ui.json over config over built-in" $ do
+        let config =
+              UiDefaults
+                { theme = ThemeSystem,
+                  exportedOnly = False,
+                  sidebar = SidebarAuto,
+                  singleKeyShortcuts = True,
+                  changedOnly = False,
+                  diffLayout = LayoutUnified,
+                  sidebarHidden = False,
+                  sidebarWidth = widthOf 30,
+                  diffFollowsFocus = False
+                }
+        sidebarWidthRem (effective builtinDefaults noPrefs).sidebarWidth @?= 18
+        sidebarWidthRem (effective config noPrefs).sidebarWidth @?= 30
+        let picked = withWidth (Just (widthOf 24)) noPrefs
+        sidebarWidthRem (effective config picked).sidebarWidth @?= 24,
+      testCase "ui.json: a bad sidebarWidth is kept, and counts as not set" $ do
+        d <- either assertFailure pure (current "{\"version\":1,\"sidebarWidth\":5}")
+        d.file.prefs @?= noPrefs
+        d.oddValues
+          @?= [BadValue {key = "sidebarWidth", expected = "a number from 12 to 400"}]
+        encodePrefsFile d.file @?= "{\"version\":1,\"sidebarWidth\":5}\n"
+        (effective builtinDefaults d.file.prefs).sidebarWidth @?= defaultSidebarWidth
+        patch <- decoded "{\"sidebarWidth\":22.5}"
+        encodePrefsFile (applyPatchFile patch d.file)
+          @?= "{\"version\":1,\"sidebarWidth\":22.5}\n"
+        big <- either assertFailure pure (current "{\"version\":1,\"sidebarWidth\":1000}")
+        big.file.prefs @?= noPrefs,
+      testCase "ui.json: sidebarWidth after sidebarHidden" $ do
+        d <-
+          either
+            assertFailure
+            pure
+            (current "{\"version\":1,\"sidebarWidth\":24,\"sidebarHidden\":true}")
+        encodePrefsFile d.file
+          @?= "{\"version\":1,\"sidebarHidden\":true,\"sidebarWidth\":24}\n",
       testCase "decodePatch: bad ones, with a reason" $
         mapM_
           ( \(body, why) ->
@@ -161,6 +219,13 @@ tests =
             ("{\"diffLayout\":\"Split\"}", badLayout),
             ("{\"diffLayout\":true}", badLayout),
             ("{\"sidebarHidden\":\"yes\"}", "sidebarHidden: expected true or false"),
+            ("{\"sidebarWidth\":11.9}", badWidth),
+            ("{\"sidebarWidth\":401}", badWidth),
+            ("{\"sidebarWidth\":1e400}", badWidth),
+            ("{\"sidebarWidth\":-20}", badWidth),
+            ("{\"sidebarWidth\":\"18\"}", badWidth),
+            ("{\"sidebarWidth\":null}", badWidth),
+            ("{\"sidebarWidth\":true}", badWidth),
             ("{\"diffFollowsFocus\":true}", "unknown preference \"diffFollowsFocus\""),
             ("{\"diffFollowsFocus\":1}", "unknown preference \"diffFollowsFocus\"")
           ],
@@ -233,7 +298,7 @@ goldens =
         ( "full",
           PrefsFile
             { prefs =
-                withHidden (Just True) $
+                withWidth (Just (widthOf 22.5)) . withHidden (Just True) $
                   withLayout (Just LayoutSplit) . withChangedOnly (Just True) $
                     withShortcuts
                       (Just False)
@@ -273,6 +338,8 @@ genFile = do
   changed <- Gen.maybe Gen.bool
   layout <- Gen.maybe (Gen.element [LayoutUnified, LayoutSplit])
   hidden <- Gen.maybe Gen.bool
+  -- Sixteenths: they survive the trip through JSON exactly.
+  width <- Gen.maybe (Gen.int (Range.linear (12 * 16) (400 * 16)))
   others <- Gen.list (Range.linear 0 5) ((,) <$> genKey <*> genValue)
   pure
     PrefsFile
@@ -284,7 +351,8 @@ genFile = do
               singleKeyShortcuts = shortcuts,
               changedOnly = changed,
               diffLayout = layout,
-              sidebarHidden = hidden
+              sidebarHidden = hidden,
+              sidebarWidth = widthOf . (/ 16) . fromIntegral <$> width
             },
         others = KeyMap.fromList [(Key.fromText k, v) | (k, v) <- others]
       }
@@ -302,7 +370,8 @@ genFile = do
         "singleKeyShortcuts",
         "changedOnly",
         "diffLayout",
-        "sidebarHidden"
+        "sidebarHidden",
+        "sidebarWidth"
       ]
     genValue =
       Gen.choice
@@ -334,6 +403,13 @@ badSidebar = "sidebar: expected one of \"auto\", \"modules\", \"files\""
 badLayout :: Text
 badLayout = "diffLayout: expected one of \"unified\", \"split\""
 
+badWidth :: Text
+badWidth = "sidebarWidth: expected a number from 12 to 400"
+
+-- | A width we know is in range.
+widthOf :: Double -> SidebarWidth
+widthOf = fromJust . sidebarWidth
+
 badShortcuts :: Text
 badShortcuts = "singleKeyShortcuts: expected true or false"
 
@@ -352,6 +428,7 @@ eff t e s =
       changedOnly = False,
       diffLayout = LayoutUnified,
       sidebarHidden = False,
+      sidebarWidth = defaultSidebarWidth,
       diffFollowsFocus = False
     }
 
@@ -365,6 +442,7 @@ shortcutsEff k e =
       changedOnly = e.changedOnly,
       diffLayout = e.diffLayout,
       sidebarHidden = e.sidebarHidden,
+      sidebarWidth = e.sidebarWidth,
       diffFollowsFocus = e.diffFollowsFocus
     }
 
@@ -378,6 +456,7 @@ changedEff c e =
       changedOnly = c,
       diffLayout = e.diffLayout,
       sidebarHidden = e.sidebarHidden,
+      sidebarWidth = e.sidebarWidth,
       diffFollowsFocus = e.diffFollowsFocus
     }
 
@@ -391,6 +470,7 @@ layoutEff l e =
       changedOnly = e.changedOnly,
       diffLayout = l,
       sidebarHidden = e.sidebarHidden,
+      sidebarWidth = e.sidebarWidth,
       diffFollowsFocus = e.diffFollowsFocus
     }
 
@@ -405,7 +485,8 @@ prefsOf t e s =
       singleKeyShortcuts = Nothing,
       changedOnly = Nothing,
       diffLayout = Nothing,
-      sidebarHidden = Nothing
+      sidebarHidden = Nothing,
+      sidebarWidth = Nothing
     }
 
 withShortcuts :: Maybe Bool -> Prefs -> Prefs
@@ -417,7 +498,8 @@ withShortcuts k p =
       singleKeyShortcuts = k,
       changedOnly = p.changedOnly,
       diffLayout = p.diffLayout,
-      sidebarHidden = p.sidebarHidden
+      sidebarHidden = p.sidebarHidden,
+      sidebarWidth = p.sidebarWidth
     }
 
 withChangedOnly :: Maybe Bool -> Prefs -> Prefs
@@ -429,7 +511,8 @@ withChangedOnly c p =
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = c,
       diffLayout = p.diffLayout,
-      sidebarHidden = p.sidebarHidden
+      sidebarHidden = p.sidebarHidden,
+      sidebarWidth = p.sidebarWidth
     }
 
 withLayout :: Maybe DiffLayout -> Prefs -> Prefs
@@ -441,7 +524,8 @@ withLayout l p =
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = p.changedOnly,
       diffLayout = l,
-      sidebarHidden = p.sidebarHidden
+      sidebarHidden = p.sidebarHidden,
+      sidebarWidth = p.sidebarWidth
     }
 
 hiddenEff :: Bool -> Effective -> Effective
@@ -454,7 +538,21 @@ hiddenEff h e =
       changedOnly = e.changedOnly,
       diffLayout = e.diffLayout,
       sidebarHidden = h,
+      sidebarWidth = e.sidebarWidth,
       diffFollowsFocus = e.diffFollowsFocus
+    }
+
+withWidth :: Maybe SidebarWidth -> Prefs -> Prefs
+withWidth w p =
+  Prefs
+    { theme = p.theme,
+      exportedOnly = p.exportedOnly,
+      sidebar = p.sidebar,
+      singleKeyShortcuts = p.singleKeyShortcuts,
+      changedOnly = p.changedOnly,
+      diffLayout = p.diffLayout,
+      sidebarHidden = p.sidebarHidden,
+      sidebarWidth = w
     }
 
 withHidden :: Maybe Bool -> Prefs -> Prefs
@@ -466,5 +564,6 @@ withHidden h p =
       singleKeyShortcuts = p.singleKeyShortcuts,
       changedOnly = p.changedOnly,
       diffLayout = p.diffLayout,
-      sidebarHidden = h
+      sidebarHidden = h,
+      sidebarWidth = p.sidebarWidth
     }

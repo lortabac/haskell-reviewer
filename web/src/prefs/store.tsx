@@ -1,5 +1,6 @@
 // The UI preferences (theme, exported only, sidebar view, single-key
-// shortcuts, changed only, diff layout, sidebar hidden): kept in a
+// shortcuts, changed only, diff layout, sidebar hidden, sidebar
+// width): kept in a
 // signal each, changed optimistically, saved with api/prefs (D-197,
 // D-203). Diff follows focus is only read: it comes from config.toml
 // and is never saved (D-409). The first GET happens in main.tsx, before
@@ -42,6 +43,9 @@ export interface PrefsApi {
   setDiffLayout: (v: DiffLayout) => void;
   sidebarHidden: Accessor<boolean>;
   setSidebarHidden: (v: boolean) => void;
+  // In rem (D-417).
+  sidebarWidth: Accessor<number>;
+  setSidebarWidth: (v: number) => void;
   diffFollowsFocus: Accessor<boolean>;
   // A save failed: a polite status for the header's live region. Clears
   // once every key's latest save has succeeded.
@@ -57,6 +61,7 @@ const keys: readonly Key[] = [
   "changedOnly",
   "diffLayout",
   "sidebarHidden",
+  "sidebarWidth",
 ];
 
 const PrefsContext = createContext<PrefsApi>();
@@ -86,6 +91,9 @@ export function PrefsProvider(
   );
   const [sidebarHidden, setSidebarHiddenSignal] = createSignal(
     props.initial.sidebarHidden,
+  );
+  const [sidebarWidth, setSidebarWidthSignal] = createSignal(
+    props.initial.sidebarWidth,
   );
   const [diffFollowsFocus, setDiffFollowsFocusSignal] = createSignal(
     props.initial.diffFollowsFocus,
@@ -128,6 +136,7 @@ export function PrefsProvider(
     changedOnly: false,
     diffLayout: false,
     sidebarHidden: false,
+    sidebarWidth: false,
   };
   // A plain promise, read once (not a reactive value): no effect
   // needed, but onMount gives eslint-plugin-solid the "one-time" scope
@@ -141,6 +150,7 @@ export function PrefsProvider(
       if (!touched.changedOnly) setChangedOnlySignal(p.changedOnly);
       if (!touched.diffLayout) setDiffLayoutSignal(p.diffLayout);
       if (!touched.sidebarHidden) setSidebarHiddenSignal(p.sidebarHidden);
+      if (!touched.sidebarWidth) setSidebarWidthSignal(p.sidebarWidth);
       setDiffFollowsFocusSignal(p.diffFollowsFocus);
     });
   });
@@ -160,6 +170,7 @@ export function PrefsProvider(
     changedOnly: 0,
     diffLayout: 0,
     sidebarHidden: 0,
+    sidebarWidth: 0,
   };
   const failed: Record<Key, boolean> = {
     theme: false,
@@ -169,6 +180,7 @@ export function PrefsProvider(
     changedOnly: false,
     diffLayout: false,
     sidebarHidden: false,
+    sidebarWidth: false,
   };
   const updateStatus = (): void => {
     setStatus(
@@ -185,7 +197,8 @@ export function PrefsProvider(
   // either answer (C2) either way.
   const save = (key: Key, patch: Partial<Pick<Prefs, Key>>): void => {
     const mine = ++latest[key];
-    postJson("/api/prefs", patch, decodePrefs).then(
+    // keepalive: a save right before a reload still gets there.
+    postJson("/api/prefs", patch, decodePrefs, { keepalive: true }).then(
       (r) => {
         if (mine !== latest[key]) return;
         failed[key] = r.kind !== "ok";
@@ -252,6 +265,13 @@ export function PrefsProvider(
       touched.sidebarHidden = true;
       setSidebarHiddenSignal(v);
       save("sidebarHidden", { sidebarHidden: v });
+    },
+    sidebarWidth,
+    setSidebarWidth: (v) => {
+      if (v === sidebarWidth()) return;
+      touched.sidebarWidth = true;
+      setSidebarWidthSignal(v);
+      save("sidebarWidth", { sidebarWidth: v });
     },
     diffFollowsFocus,
     status,

@@ -119,7 +119,7 @@ warmUpPrefs = do
         json,
         "{\"theme\":\"light\",\"exportedOnly\":true,\"sidebar\":\"files\",\
         \\"singleKeyShortcuts\":false,\"changedOnly\":true,\"diffLayout\":\"split\",\
-        \\"sidebarHidden\":true}"
+        \\"sidebarHidden\":true,\"sidebarWidth\":22.5}"
       ),
       ("POST", json, "{"),
       ("POST", json, "[]"),
@@ -131,6 +131,7 @@ warmUpPrefs = do
       ("POST", json, "{\"changedOnly\":1}"),
       ("POST", json, "{\"diffLayout\":\"wide\"}"),
       ("POST", json, "{\"sidebarHidden\":1}"),
+      ("POST", json, "{\"sidebarWidth\":5}"),
       ("POST", json, "{\"diffFollowsFocus\":true}"),
       ("POST", json, BS.replicate (bodyLimit + 1) 32),
       ("POST", [], "{}"),
@@ -148,8 +149,8 @@ warmUpPrefs = do
     )
     [ "{\"version\":1,\"theme\":\"dark\",\"exportedOnly\":true,\
       \\"singleKeyShortcuts\":false,\"sidebar\":\"high\",\"changedOnly\":true,\
-      \\"diffLayout\":\"split\",\"sidebarHidden\":true,\"diffFollowsFocus\":false,\
-      \\"other\":[1,\"x\",null,{},2.5]}",
+      \\"diffLayout\":\"split\",\"sidebarHidden\":true,\"sidebarWidth\":1000,\
+      \\"diffFollowsFocus\":false,\"other\":[1,\"x\",null,{},2.5]}",
       "",
       "[]",
       "{\"version\":2}",

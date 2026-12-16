@@ -371,6 +371,19 @@ The UI has a fixed **frame** and one **main view** at a time.
     marker are hidden. Groups open by default when 500 entries or
     fewer remain. If the changes can't be loaded (pairing failed),
     nothing is filtered and a note says so. Browse mode has no box.
+  - The Modules / Files buttons, "Changed only" and the legend stay at
+    the top; only the tree under them scrolls (D-417). They take at
+    most 40% of the sidebar: in a short window they scroll on their
+    own. Below 40em the whole sidebar scrolls as one block.
+  - Width (D-417): a handle on the sidebar's edge. Drag it, or focus
+    it (a separator, "Sidebar width") and use ←/→ (1rem), Shift+←/→
+    (4rem), Home (12rem), End (half the window). Esc during a drag
+    puts the old width back. Double-click: 18rem. The width is
+    between 12rem and half the window; when the window is too narrow
+    for the saved width, the sidebar takes half and the saved width
+    comes back later. Saved as `sidebarWidth` (rem, default 18) when
+    the drag ends, or half a second after the last key. `t` keeps it.
+    Below 40em there is no handle.
 - **Home**, diff mode (D-338, D-342): the revisions as text, the
   changed files and modules counted by status, the rename-limit and
   truncated notes, the changed files (sign, path, "from <old> (n%)" for
@@ -1266,6 +1279,8 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 
 In the source view, ←/→ move between the links of the line and ↑/↓
 keep the column (D-284).
+On the sidebar's width handle, ←/→, Shift+←/→, Home and End set the
+width (§4.1, D-417).
 
 Following a link from the source view (a link in the code, `g d`,
 References, `1`/`2`) first adds the cursor's line to the history, so
@@ -1705,9 +1720,10 @@ as not configured (§8), with the reason.
   the same XDG path, defaulting to `~/.config`). It holds the LLM provider,
   endpoint, model, key source, the deny-list and UI defaults (`[ui]`:
   `theme`, `exported-only`, `sidebar`, `single-key-shortcuts`,
-  `changed-only`, `diff-layout`, `sidebar-hidden`,
+  `changed-only`, `diff-layout`, `sidebar-hidden`, `sidebar-width`
+  (rem, 12 to 400, default 18; a bad value is a warning and keeps 18),
   `diff-follows-focus`, false by default and only set here, not in the
-  page; D-199, D-297, D-336, D-345, D-363, D-404, D-409) and
+  page; D-199, D-297, D-336, D-345, D-363, D-404, D-409, D-417) and
   the diff defaults (`[diff]`: `rename-threshold`, a number in (0, 1]
   (`1` may be an integer), default 0.8; a bad value is a warning and
   keeps 0.8; D-380, D-382). A bad file is never fatal:
@@ -1721,7 +1737,7 @@ as not configured (§8), with the reason.
   read. The tool never writes there.
 - UI choices made in the page and "remembered across sessions" (theme
   override, diff layout, "exported only", single-key shortcuts,
-  "changed only", sidebar hidden) are stored by
+  "changed only", sidebar hidden, sidebar width) are stored by
   the tool in
   `$XDG_STATE_HOME/haskell-reviewer/ui.json` (D-68, D-200;
   default `~/.local/state`), written atomically. They take precedence over

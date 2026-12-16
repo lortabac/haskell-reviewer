@@ -34,7 +34,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromJust, fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -44,6 +44,7 @@ import HaskellReviewer.Core.Config
     SidebarView (..),
     Theme (..),
     UiDefaults (..),
+    sidebarWidth,
   )
 import HaskellReviewer.Core.Eol (Filtering (..))
 import HaskellReviewer.Core.FileContent
@@ -349,6 +350,7 @@ cases =
             changedOnly = True,
             diffLayout = LayoutSplit,
             sidebarHidden = True,
+            sidebarWidth = fromJust (sidebarWidth 22.5),
             diffFollowsFocus = True
           }
         (Left HomeUnset)
