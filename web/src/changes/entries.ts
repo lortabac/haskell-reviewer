@@ -579,6 +579,24 @@ export function hasNoMarks(e: ChangeEntry): boolean {
   );
 }
 
+// Kinds whose whole change shows in the head (D-418).
+const headOnly = new Set<UnitKind>(["type", "class", "faminst", "datainst"]);
+
+// The entry has a + and a diff (D-418). Not for a signature change of
+// a type, class or family instance with marks and no docs change: the
+// head shows it all. Values, methods, pattern synonyms and instances
+// keep it: the body may have changed too (D-40).
+export function hasEntryDiff(e: ChangeEntry): boolean {
+  const r = mainRef(e);
+  return !(
+    e.change === "signature" &&
+    !e.docsAlso &&
+    !hasNoMarks(e) &&
+    r !== undefined &&
+    headOnly.has(r.kind)
+  );
+}
+
 // The marked tokens of a head, by object.
 export function markSet(r: DeclRef): Set<CodeToken> {
   const code = r.code ?? [];

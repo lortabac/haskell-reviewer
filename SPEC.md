@@ -936,8 +936,18 @@ Layout:
   instance D Int" (also a newtype instance, D-406), a value's bare
   name), flags as pills ("moved from A", "renamed from old",
   "docs also changed", "follows Foo → Bar", "inferred" with the score
-  in its tip and description), then its head: one head, or for a
-  signature change base above head, marked − and +. A signature change
+  in its tip and description), then its head. A `data`, `newtype` or `class` head is laid out in
+  lines (D-418): the declaration, then one line per constructor, per
+  record field (indented), the closing brace, each `deriving` clause,
+  and a class's associated types, defaults and MINIMAL; a kind
+  signature, role or fixity gets its own line; other heads
+  flow as before (wrap at `->`/`=>`), and so does any head the cutting
+  can't read. A signature change in lines shows only the changed
+  lines, − above +, with one line of context, the first line and the
+  declaration line; the rest is "⋯ n lines", a button that shows
+  them. Another head in lines of more than 15 lines shows 12, then
+  "Show all n lines". A
+  flowed signature change shows base above head, marked − and +. A signature change
   with no marks shows its head once and a muted note: for an instance
   "The instance form or deriving strategy changed, or a
   WARNING/DEPRECATED pragma.", else "A WARNING or DEPRECATED pragma
@@ -989,7 +999,12 @@ Layout:
   pragma, changed).
 - Entry details (D-389). Under each entry an actions row: a + / −
   button, "Show diff" / "Hide diff" as in docs (key `s` on the
-  focused entry), always shown; the rest of the row shows on hover or
+  focused entry), always shown, except on a signature change of a
+  type, class or family instance without "docs also changed" when its
+  head has marks: the head shows the whole change, so there is no +
+  and no diff (D-418); `s` says "No diff for this entry: the head
+  shows the whole change.", and Diff follows focus opens nothing
+  there; the rest of the row shows on hover or
   with focus in the entry (always on touch screens, D-401): "Source"
   (the source view at the entry's first line, head's, base's for a
   removed one; `Enter` on a focused entry does the same, D-11), and
@@ -1265,7 +1280,7 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389); on an instance bundle: opens or closes it (D-405) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
-| `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389); on a diff opened by following focus (config.toml), hides it (D-404); on an instance bundle, opens or closes it (D-405) |
+| `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389; on an entry with no diff, D-418, says so); on a diff opened by following focus (config.toml), hides it (D-404); on an instance bundle, opens or closes it (D-405) |
 | `f` | Find in file (source and diff views) |
 | `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `1`, `2` and `4` act on the focused entry: the docs, the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. `3` lands on the entry (M4/T10, D-392): docs: the focused item's (a constructor or field: its parent's; a Removed item: its own); source and diff: the entry with the smallest span around the cursor's line on its side. No entry there: the top, and "No changed declaration here.". On `/changes`, with no entry focused, `1`, `2` and `4` say "No entry here." |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |

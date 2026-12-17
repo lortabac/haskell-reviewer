@@ -121,13 +121,13 @@ describe("ChangesView", () => {
       (e) => e.querySelector(".change-title")?.textContent === "class Named",
     );
     expect(named).toBeDefined();
-    const after = named!.querySelector(".change-head-after");
+    const after = named!.querySelector(".change-row-after");
     expect(
       [...(after?.querySelectorAll("mark.head-mark") ?? [])].map(
         (m) => m.textContent,
       ),
     ).toEqual(["Show", "a", "=>"]);
-    expect(named!.querySelector(".change-head-before")?.textContent).toBe(
+    expect(named!.querySelector(".change-row-before")?.textContent).toBe(
       "−Before: class Named a where",
     );
     const inferred = main.querySelector<HTMLElement>(".change-inferred");
@@ -1373,6 +1373,17 @@ describe("Diff follows focus (D-404)", () => {
     e.querySelector(".change-diff-toggle")?.getAttribute("aria-expanded") ===
     "true";
   const visible = (main: HTMLElement) => entries(main).filter(shownEntry);
+  // The first n entries in a row that have a diff (D-418: some don't).
+  const withDiffs = (main: HTMLElement, n: number) => {
+    const vs = visible(main);
+    const has = (e: HTMLElement) =>
+      e.querySelector(":scope > .change-actions > .change-diff-toggle") !==
+      null;
+    const at = vs.findIndex(
+      (_, i) => i + n <= vs.length && vs.slice(i, i + n).every(has),
+    );
+    return vs.slice(at, at + n);
+  };
   const decls = (calls: string[]) =>
     calls.filter((c) => c.startsWith("/tok/api/changes/decl?"));
   const expandedNow = () => readUi(window.history.state)?.expanded ?? [];
@@ -1381,7 +1392,7 @@ describe("Diff follows focus (D-404)", () => {
   it("j opens the entry's diff after a moment and closes the last one", async () => {
     const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
-    const [a, b, c] = visible(main);
+    const [a, b, c] = withDiffs(main, 3);
     a!.focus();
     press("j");
     expect(document.activeElement).toBe(b);
@@ -1404,7 +1415,7 @@ describe("Diff follows focus (D-404)", () => {
   it("a diff opened with s stays when j moves on", async () => {
     const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
-    const [a, b] = visible(main);
+    const [a, b] = withDiffs(main, 2);
     a!.focus();
     press("s");
     expect(shownIn(a!)).toBe(true);
@@ -1420,7 +1431,7 @@ describe("Diff follows focus (D-404)", () => {
   it("s on a followed diff hides it; s again keeps it open", async () => {
     const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
-    const [a, b, c] = visible(main);
+    const [a, b, c] = withDiffs(main, 3);
     a!.focus();
     press("j");
     await vi.waitFor(() => expect(shownIn(b!)).toBe(true));
@@ -1440,7 +1451,7 @@ describe("Diff follows focus (D-404)", () => {
   it("s before the diff opens makes it the reader's own", async () => {
     const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
-    const [a, b] = visible(main);
+    const [a, b] = withDiffs(main, 2);
     a!.focus();
     press("j");
     press("s");
@@ -1456,7 +1467,7 @@ describe("Diff follows focus (D-404)", () => {
   it("off by default: j and a hash landing open no diff, fetch no decl", async () => {
     const { main, calls } = openWith("/tok/changes", readyWith());
     await loaded(main);
-    const [a, b] = visible(main);
+    const [a, b] = withDiffs(main, 2);
     a!.focus();
     press("j");
     expect(document.activeElement).toBe(b);
@@ -1475,7 +1486,7 @@ describe("Diff follows focus (D-404)", () => {
   it("held j: one decl fetch, for the entry it stops on", async () => {
     const { main, calls } = openOn("/tok/changes", readyWith());
     await loaded(main);
-    const all = visible(main);
+    const all = withDiffs(main, 6);
     all[0]!.focus();
     for (let i = 0; i < 5; i++) press("j");
     expect(document.activeElement).toBe(all[5]);
@@ -1519,7 +1530,7 @@ describe("Diff follows focus (D-404)", () => {
   it("+ on a followed diff hides it; + again keeps it open", async () => {
     const { main } = openOn("/tok/changes", readyWith());
     await loaded(main);
-    const [a, b] = visible(main);
+    const [a, b] = withDiffs(main, 2);
     a!.focus();
     press("j");
     await vi.waitFor(() => expect(shownIn(b!)).toBe(true));
@@ -1827,5 +1838,214 @@ describe("instance bundles (D-405)", () => {
     expect(isOpen(b.closest("section.change-group"))).toBe(true);
     expect(isOpen(b)).toBe(false);
     expect(readUi(window.history.state)?.open.added).toBe(true);
+  });
+});
+
+describe("heads in lines (D-418)", () => {
+  // Rough wire tokens: words split by spaces, a space token between
+  // (none before a comma).
+  const words = new Set(["data", "type", "deriving", "where", "class"]);
+  const puns = new Set(["{", "}", ",", "=", "::", "|", "(", ")"]);
+  const toks = (s: string) =>
+    s.split(" ").flatMap((w, i) => {
+      const t = words.has(w)
+        ? ["kw", w]
+        : puns.has(w)
+          ? ["pun", w]
+          : /^[A-Z]/.test(w)
+            ? ["con", w]
+            : ["var", w];
+      return i === 0 || w === "," ? [t] : [["sp", " "], t];
+    });
+  const record = (n: number, f: (i: number) => string) =>
+    `data Big = Big { ${Array.from({ length: n }, (_, i) => `f${i + 1} :: ${f(i + 1)}`).join(" , ")} }`;
+  const decl = (code: unknown[][], marks: number[] = []) => ({
+    modules: ["Body"],
+    path: "sem/src/Body.hs",
+    id: "type:Big",
+    kind: "type",
+    lines: [10, 30],
+    code,
+    marks,
+  });
+  // A signature change of Big, f7's type changed.
+  const big = (docsAlso = false) => {
+    const base = toks(record(20, (i) => (i === 7 ? "Int" : "Int")));
+    const head = toks(record(20, (i) => (i === 7 ? "Bool" : "Int")));
+    const at = head.findIndex((t, i) => t[1] === "Bool" && i > 0);
+    return {
+      change: "signature",
+      docsAlso,
+      moved: false,
+      renamed: false,
+      link: { kind: "by-key" },
+      base: decl(base, [at]),
+      head: decl(head, [at]),
+    };
+  };
+  const withEntry = (e: unknown) =>
+    readyWith((a) => {
+      (a.entries as unknown[]).push(e);
+    });
+  const rows = (e: HTMLElement) => [
+    ...e.querySelectorAll<HTMLElement>(".change-row"),
+  ];
+  const text = (r: HTMLElement) =>
+    r.querySelector(".sig")?.textContent ?? undefined;
+
+  it("a signature change: changed lines, context, ⋯ n lines", async () => {
+    const { main } = open("/tok/changes", [200, withEntry(big())]);
+    await loaded(main);
+    const e = entryOf(main, "type Big");
+    expect(rows(e).map(text)).toEqual([
+      "data Big = Big",
+      "f6 :: Int,",
+      "f7 :: Int,",
+      "f7 :: Bool,",
+      "f8 :: Int,",
+    ]);
+    expect(e.querySelector(".change-row-before")?.textContent).toBe(
+      "−Before: f7 :: Int,",
+    );
+    expect(e.querySelector(".change-row-after")?.textContent).toBe(
+      "+After: f7 :: Bool,",
+    );
+    const elisions = [...e.querySelectorAll<HTMLElement>(".change-elide")];
+    expect(elisions.map((b) => b.textContent)).toEqual([
+      "Show ⋯ 5 lines",
+      "Show ⋯ 13 lines",
+    ]);
+    expect(elisions[0]?.dataset.tip).toBe("Show the 5 lines left out");
+    elisions[0]!.click();
+    await vi.waitFor(() =>
+      expect(text(document.activeElement as HTMLElement)).toBe("{ f1 :: Int,"),
+    );
+    expect(rows(e)).toHaveLength(10);
+    expect(e.querySelectorAll(".change-elide")).toHaveLength(1);
+    // Focus stays in the entry: keys still work there.
+    expect(document.activeElement?.closest(entrySel)).toBe(e);
+  });
+
+  it("no + and no diff when the head shows it all; s says so", async () => {
+    const { main } = open("/tok/changes", [200, withEntry(big())]);
+    await loaded(main);
+    const e = entryOf(main, "type Big");
+    expect(e.querySelector(".change-diff-toggle")).toBeNull();
+    expect(e.dataset.noDiff).toBe("");
+    e.focus();
+    press("s");
+    expect(status()).toBe(changesTexts.noDiff);
+    expect(e.querySelector(".decl-diff")).toBeNull();
+  });
+
+  it("docs also changed: the + stays", async () => {
+    const { main } = open("/tok/changes", [200, withEntry(big(true))]);
+    await loaded(main);
+    const e = entryOf(main, "type Big");
+    expect(e.querySelector(".change-diff-toggle")).not.toBeNull();
+    expect(e.dataset.noDiff).toBeUndefined();
+  });
+
+  it("an added head over 15 lines: 12, then Show all", async () => {
+    const added = {
+      change: "added",
+      docsAlso: false,
+      moved: false,
+      renamed: false,
+      link: null,
+      base: null,
+      head: decl(toks(record(20, () => "Int"))),
+    };
+    const { main } = open("/tok/changes", [200, withEntry(added)]);
+    await loaded(main);
+    const e = entryOf(main, "type Big");
+    expect(rows(e)).toHaveLength(12);
+    const all = e.querySelector<HTMLElement>(".change-show-all")!;
+    expect(all.textContent).toBe("Show all 22 lines");
+    all.click();
+    await vi.waitFor(() =>
+      expect(text(document.activeElement as HTMLElement)).toBe("f12 :: Int,"),
+    );
+    expect(rows(e)).toHaveLength(22);
+    expect(e.querySelector(".change-show-all")).toBeNull();
+  });
+
+  it("a synonym keeps the flowed heads", async () => {
+    const syn = (w: string) => ({
+      ...decl(toks(`type Syn = Maybe ${w}`), [6]),
+      id: "type:Syn",
+    });
+    const e0 = {
+      change: "signature",
+      docsAlso: false,
+      moved: false,
+      renamed: false,
+      link: { kind: "by-key" },
+      base: syn("Int"),
+      head: syn("Bool"),
+    };
+    const { main } = open("/tok/changes", [200, withEntry(e0)]);
+    await loaded(main);
+    const e = entryOf(main, "type Syn");
+    expect(e.querySelector(".change-head-before")?.textContent).toBe(
+      "−Before: type Syn = Maybe Int",
+    );
+    expect(e.querySelector(".change-head-after")).not.toBeNull();
+    expect(e.querySelector(".change-row")).toBeNull();
+  });
+
+  it("diff follows focus skips an entry with no diff", async () => {
+    const { main, calls } = openOn("/tok/changes", readyWith());
+    await loaded(main);
+    const vs = entries(main).filter(shownEntry);
+    const none = vs.findIndex(
+      (x, i) =>
+        i > 0 &&
+        x.dataset.noDiff !== undefined &&
+        vs[i - 1]!.querySelector(".change-diff-toggle") !== null,
+    );
+    const prev = vs[none - 1]!;
+    const target = vs[none]!;
+    prev.focus();
+    press("s");
+    press("s");
+    // Followed, not the reader's own: k then j.
+    press("j");
+    expect(document.activeElement).toBe(target);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(target.querySelector(".decl-diff")).toBeNull();
+    press("k");
+    await vi.waitFor(() =>
+      expect(prev.querySelector(".decl-diff")).not.toBeNull(),
+    );
+    press("j");
+    expect(document.activeElement).toBe(target);
+    // The last followed diff closes; nothing opens.
+    expect(prev.querySelector(".decl-diff")).toBeNull();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(target.querySelector(".decl-diff")).toBeNull();
+    expect(
+      calls.some((c) =>
+        c.includes(encodeURIComponent(target.dataset.id ?? "")),
+      ),
+    ).toBe(false);
+  });
+
+  it("an old history entry with its diff open shows none", async () => {
+    const first = open("/tok/changes", [200, withEntry(big())]);
+    await loaded(first.main);
+    const key = entryOf(first.main, "type Big").dataset.key!;
+    unmountApp();
+    const { main } = openWith(
+      "/tok/changes",
+      withEntry(big()),
+      undefined,
+      undefined,
+      uiState({ ...emptyUi, expanded: [key] }),
+    );
+    await loaded(main);
+    const e = entryOf(main, "type Big");
+    expect(e.querySelector(".decl-diff")).toBeNull();
+    expect(e.querySelector(".dd-note")).toBeNull();
   });
 });

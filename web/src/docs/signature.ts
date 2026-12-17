@@ -4,14 +4,14 @@ import type { Code, CodeToken } from "../api/code";
 import { unqualified } from "./instId";
 
 // Tokens that never count as syntax: text inside them is just text.
-const notSyntax = new Set(["str", "chr", "com", "doc", "prag", "mac"]);
+export const notSyntax = new Set(["str", "chr", "com", "doc", "prag", "mac"]);
 
 const arrows = new Set(["->", "=>", "→", "⇒", "⊸"]);
 const opens = new Set(["(", "[", "{", "(#", "(|", "[|", "[||"]);
-const closes = new Set([")", "]", "}", "#)", "|)", "|]", "||]"]);
+export const closes = new Set([")", "]", "}", "#)", "|)", "|]", "||]"]);
 
 // Depth after each token: brackets count, nothing else.
-function depths(code: Code): number[] {
+export function depths(code: Code): number[] {
   let depth = 0;
   return code.map(([cls, text]) => {
     if (cls === "pun") {

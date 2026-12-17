@@ -359,6 +359,20 @@ const openEntries = (page: Page): Locator =>
     'section.change-group:has(> h2 > button[aria-expanded="true"]) section.change-entry',
   );
 const toggleOf = (e: Locator): Locator => e.locator(".change-diff-toggle");
+// The first n open entries in a row that have a diff: a type's
+// signature change has none (D-418).
+async function withDiffs(page: Page, n: number): Promise<Locator[]> {
+  const all = openEntries(page);
+  await expect(all.first()).toBeVisible();
+  const has = await all.evaluateAll((els) =>
+    els.map((el) => !el.hasAttribute("data-no-diff")),
+  );
+  const at = has.findIndex(
+    (_, i) => i + n <= has.length && has.slice(i, i + n).every(Boolean),
+  );
+  expect(at).toBeGreaterThanOrEqual(0);
+  return Array.from({ length: n }, (_, k) => all.nth(at + k));
+}
 // The diff box has something in it: rows, or a note.
 const diffIn = (e: Locator): Locator => e.locator(".decl-diff > *").first();
 // Its top, and where j puts it: its scroll margin.
@@ -377,7 +391,7 @@ test("diff follows focus: j and k open the diff and close the last one", async (
   await writeConfig(xdg.configHome, followOn);
   const server = await start(startServer, semanticProject.root);
   await openChanges(page, server);
-  const [a, b, c] = [0, 1, 2].map((i) => openEntries(page).nth(i));
+  const [a, b, c] = await withDiffs(page, 3);
   await a!.focus();
   await expect(a!).toBeFocused();
   await page.keyboard.press("j");
@@ -414,7 +428,7 @@ test("diff follows focus: no jump, the entry stays at its scroll margin", async 
   const server = await start(startServer, semanticProject.root);
   await page.setViewportSize({ width: 1024, height: 500 });
   await openChanges(page, server);
-  const [a, b, c] = [0, 1, 2].map((i) => openEntries(page).nth(i));
+  const [a, b, c] = await withDiffs(page, 3);
   await a!.focus();
   await expect(a!).toBeFocused();
   await page.keyboard.press("j");

@@ -557,6 +557,13 @@ export function makeSemanticProject(): Promise<Project> {
   return repoProject("semantic");
 }
 
+// heads.sh: heads in lines (D-418). Heads has Big (20 fields, one
+// changed, no docs), Doc (the same, docs changed), Shape, E (GADT),
+// class Logger, and Wide (added, 30 fields). Diff HEAD~1..HEAD.
+export function makeHeadsProject(): Promise<Project> {
+  return repoProject("heads");
+}
+
 // qualified.sh: instance keys keep the module (D-407). A has
 // instance C1.C T and instance C2.C T; C2's body changes.
 export function makeQualifiedProject(): Promise<Project> {

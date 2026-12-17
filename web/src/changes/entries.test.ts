@@ -19,6 +19,7 @@ import {
   entryLocation,
   entryTitle,
   groupEntries,
+  hasEntryDiff,
   hasNoMarks,
   idName,
   mainRef,
@@ -257,6 +258,26 @@ describe("entry texts", () => {
     expect(hasNoMarks({ ...e, change: "body" })).toBe(false);
     expect(noMarksNote("instance")).toMatch(/instance form or deriving/);
     expect(noMarksNote("value")).toMatch(/WARNING or DEPRECATED/);
+  });
+
+  it("no entry diff where the head shows it all (D-418)", () => {
+    const sig = (kind: DeclRef["kind"], over: Partial<ChangeEntry> = {}) =>
+      entry({
+        change: "signature",
+        base: ref({ kind }),
+        head: ref({ kind, marks: [0] }),
+        ...over,
+      });
+    for (const k of ["type", "class", "faminst", "datainst"] as const) {
+      expect(hasEntryDiff(sig(k))).toBe(false);
+      expect(hasEntryDiff(sig(k, { docsAlso: true }))).toBe(true);
+      expect(hasEntryDiff(sig(k, { head: ref({ kind: k }) }))).toBe(true);
+      expect(hasEntryDiff(sig(k, { change: "body" }))).toBe(true);
+      expect(hasEntryDiff(sig(k, { change: "added", base: null }))).toBe(true);
+    }
+    for (const k of ["value", "method", "patsyn", "instance"] as const) {
+      expect(hasEntryDiff(sig(k))).toBe(true);
+    }
   });
 
   it("marks are token objects", () => {

@@ -200,6 +200,94 @@ button.change-inferred {
   color: var(--color-change-added);
 }
 
+/* A head in lines (D-418): one row per line, − rows red, + rows green,
+   as the diff view's rows. Same rows have no glyph. */
+.change-rows {
+  display: block;
+}
+
+.change-row {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+}
+
+.change-row[data-indent="2"] > .sig {
+  margin-left: 2ch;
+}
+
+.change-row[data-indent="4"] > .sig {
+  margin-left: 4ch;
+}
+
+.change-row[data-indent="6"] > .sig {
+  margin-left: 6ch;
+}
+
+.change-row-before {
+  background: var(--color-diff-removed);
+}
+
+.change-row-after {
+  background: var(--color-diff-added);
+}
+
+.change-row-before > .change-glyph {
+  color: var(--color-change-removed);
+}
+
+.change-row-after > .change-glyph {
+  color: var(--color-change-added);
+}
+
+.change-row:focus {
+  outline: none;
+}
+
+.change-row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* "⋯ n lines": a full-width row, the text where the code starts. */
+.change-elide,
+.change-show-all {
+  font: inherit;
+  cursor: pointer;
+}
+
+.change-elide {
+  display: block;
+  width: 100%;
+  padding: 0 0 0 2ch;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  text-align: left;
+  color: var(--color-muted);
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border);
+  border-width: 1px 0;
+}
+
+.change-elide:hover {
+  color: var(--color-fg);
+}
+
+.change-show-all {
+  margin: var(--space-1) 0 0 2ch;
+  padding: 0 var(--space-1);
+  font-size: 0.9em;
+  color: var(--color-link);
+  background: var(--color-bg);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+}
+
+.change-elide:focus-visible,
+.change-show-all:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
 /* A token that differs from the other side: a tint and an underline,
    so not colour only. */
 .head-mark {

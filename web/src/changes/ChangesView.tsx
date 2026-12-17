@@ -27,7 +27,7 @@ import {
   Switch,
   untrack,
 } from "solid-js";
-import type { ChangesNotice, DeclRef, EntryChange } from "../api/changes";
+import type { ChangesNotice, EntryChange } from "../api/changes";
 import { docsHref } from "../api/module";
 import type { LexedSource } from "../api/source";
 import { CopyButton } from "../copy/CopyButton";
@@ -35,7 +35,6 @@ import { copyText } from "../copy/clipboard";
 import { lastFocus } from "../copy/lastFocus";
 import { useDiffLink } from "../diff/link";
 import { notDiffMode } from "../diff/words";
-import { Signature } from "../docs/Code";
 import { type Links, LinksContext } from "../docs/links";
 import { withBase } from "../files/paths";
 import { Dynamic } from "solid-js/web";
@@ -77,13 +76,13 @@ import {
   type Flag,
   type Group,
   groupEntries,
+  hasEntryDiff,
   hasNoMarks,
   idName,
   initiallyOpen,
   type Item,
   type MainSide,
   mainRef,
-  markSet,
   moduleRank,
   type ModuleSection,
   parseEntryHash,
@@ -91,6 +90,7 @@ import {
   splitEntries,
 } from "./entries";
 import { AffectedSection } from "./AffectedSection";
+import { ChangeHead } from "./ChangeHead";
 import { hasTargets } from "./affected";
 import { OtherChanges } from "./OtherChanges";
 import { useChanges } from "./store";
@@ -317,8 +317,12 @@ function ChangesPage(): JSX.Element {
   // now. Before the scroll, so nothing above the entry moves.
   const followTo = (el: HTMLElement) => {
     if (!untrack(prefs.diffFollowsFocus)) return;
-    // A bundle never opens by following (D-405): the last diff closes.
-    const key = isBundle(el) ? undefined : el.dataset.key;
+    // A bundle never opens by following (D-405), nor an entry with no
+    // diff (D-418): the last diff closes.
+    const key =
+      isBundle(el) || el.dataset.noDiff !== undefined
+        ? undefined
+        : el.dataset.key;
     const f = untrack(follow);
     if (key !== undefined && f?.key === key && f.shown) return;
     stopTimer();
@@ -482,7 +486,11 @@ function ChangesPage(): JSX.Element {
       const b = entry?.querySelector<HTMLElement>(
         ":scope > .change-actions > button.change-diff-toggle",
       );
-      if (b == null) return changesTexts.noEntry;
+      if (b == null) {
+        return entry?.dataset.noDiff !== undefined
+          ? changesTexts.noDiff
+          : changesTexts.noEntry;
+      }
       // Focus in the diff: it goes away, so focus goes to the button.
       const a = document.activeElement;
       const region = document.getElementById(
@@ -980,11 +988,8 @@ function Entry(props: {
     else if (section !== undefined) props.page.landOn(section);
   };
   const flags = () => entryFlags(e(), props.moduleName);
-  const twoHeads = () =>
-    e().change === "signature" &&
-    !hasNoMarks(e()) &&
-    e().base?.code != null &&
-    e().head?.code != null;
+  // No + where the head shows the whole change (D-418).
+  const withDiff = () => hasEntryDiff(e());
   const expanded = () => props.page.diffShown(key());
   const hint = useKeyHint("source", () =>
     expanded() ? changesTexts.hideDiff : changesTexts.showDiff,
@@ -1008,6 +1013,7 @@ function Entry(props: {
       data-id={main()?.id}
       data-key={key()}
       data-location={entryLocation(e())}
+      data-no-diff={withDiff() ? undefined : ""}
       ref={(el) => (section = el)}
       onKeyDown={(ev) => {
         // Enter on the entry itself: its source (D-11).
@@ -1036,32 +1042,24 @@ function Entry(props: {
         </Dynamic>
         <For each={flags()}>{(f) => <FlagView flag={f} />}</For>
       </div>
-      <Show
-        when={twoHeads()}
-        fallback={
-          <Show when={main()}>
-            {(r) => <Head decl={r()} glyph={undefined} />}
-          </Show>
-        }
-      >
-        <Head decl={e().base!} glyph="before" />
-        <Head decl={e().head!} glyph="after" />
-      </Show>
+      <ChangeHead entry={e()} />
       <Show when={hasNoMarks(e()) ? main() : undefined}>
         {(r) => <p class="change-note">{noMarksNote(r().kind)}</p>}
       </Show>
       <p class="change-actions">
-        <button
-          type="button"
-          class="change-action change-diff-toggle"
-          aria-expanded={expanded()}
-          aria-controls={regionId}
-          aria-label={`${expanded() ? changesTexts.hideDiff : changesTexts.showDiff} of ${title()}`}
-          data-glyph={expanded() ? "\u2212" : "+"}
-          data-tip={hint().tip}
-          aria-keyshortcuts={hint().shortcuts}
-          onClick={() => props.page.toggleDiff(key())}
-        />
+        <Show when={withDiff()}>
+          <button
+            type="button"
+            class="change-action change-diff-toggle"
+            aria-expanded={expanded()}
+            aria-controls={regionId}
+            aria-label={`${expanded() ? changesTexts.hideDiff : changesTexts.showDiff} of ${title()}`}
+            data-glyph={expanded() ? "\u2212" : "+"}
+            data-tip={hint().tip}
+            aria-keyshortcuts={hint().shortcuts}
+            onClick={() => props.page.toggleDiff(key())}
+          />
+        </Show>
         <Show when={links()}>
           {(l) => (
             <>
@@ -1131,7 +1129,8 @@ function Entry(props: {
         </Show>
       </p>
       <div id={regionId}>
-        <Show when={expanded()}>
+        {/* An old history entry may have it open: it shows none. */}
+        <Show when={withDiff() && expanded()}>
           <DeclDiff
             entry={e()}
             title={title()}
@@ -1169,38 +1168,6 @@ function FlagView(props: { flag: Flag }): JSX.Element {
           <Reason id={id} why={f().tip} />
         </>
       )}
-    </Show>
-  );
-}
-
-// One side's head. glyph: − before, + after; none for the only head.
-function Head(props: {
-  decl: DeclRef;
-  glyph: "before" | "after" | undefined;
-}): JSX.Element {
-  const code = () => props.decl.code ?? [];
-  const marks = () => markSet(props.decl);
-  return (
-    <Show when={code().length > 0}>
-      <div
-        class="change-head"
-        classList={{
-          "change-head-before": props.glyph === "before",
-          "change-head-after": props.glyph === "after",
-        }}
-      >
-        <span class="change-glyph" aria-hidden="true">
-          {props.glyph === "before" ? "−" : props.glyph === "after" ? "+" : ""}
-        </span>
-        <Show when={props.glyph}>
-          {(g) => (
-            <span class="sr-only">
-              {g() === "before" ? changesTexts.before : changesTexts.after}
-            </span>
-          )}
-        </Show>
-        <Signature code={code()} marks={marks()} />
-      </div>
     </Show>
   );
 }

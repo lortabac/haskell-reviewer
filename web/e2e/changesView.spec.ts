@@ -84,10 +84,11 @@ test("groups in order, closed ones, heads with marks", async ({
     "44 entries in 21 modules.",
   );
   const named = entry(page, "class Named");
-  await expect(named.locator(".change-head-before")).toHaveText(
+  // A class head in lines (D-418): − above +.
+  await expect(named.locator(".change-row-before")).toHaveText(
     "−Before: class Named a where",
   );
-  await expect(named.locator(".change-head-after mark")).toHaveText([
+  await expect(named.locator(".change-row-after mark")).toHaveText([
     "Show",
     "a",
     "=>",
