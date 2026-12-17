@@ -541,7 +541,9 @@ for (const wide of wideFont) {
     for (const width of [1024, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(headerResults(page).first()).toBeVisible();
-      await expect.poll(() => inside().then(() => true)).toBe(true);
+      // toPass retries on throw; expect.poll does not. The resize event
+      // can come after setViewportSize resolves.
+      await expect(inside).toPass();
     }
     // Closed, resized, opened again.
     const box = headerBox(page);
@@ -551,7 +553,8 @@ for (const wide of wideFont) {
     await box.focus();
     await box.press("ArrowDown");
     await expect(headerResults(page).first()).toBeVisible();
-    await expect.poll(() => inside().then(() => true)).toBe(true);
+    // Measured on open; retry anyway.
+    await expect(inside).toPass();
     await noSideways(page);
   });
 
