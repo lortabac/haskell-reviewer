@@ -9,7 +9,8 @@
    - 48 to 64rem: two rows; the status lines and the right group go to
      the second one.
    - Narrower: rows as needed, search on its own row.
-   - Under 30rem: the view groups may wrap too. */
+   - Under 30rem: the view groups may wrap too.
+   Segment side padding: 0.25rem from 48 to 88rem, else 0.5rem (D-419). */
 .frame-header {
   display: flex;
   flex-wrap: nowrap;
@@ -210,6 +211,20 @@
   background: currentColor;
 }
 
+/* Segment side padding (D-419): 0.5rem, as the buttons. 0.25rem from
+   48 to 88rem: there one row (or row 1) holds everything and a wide
+   font (wideFont.ts) didn't fit with 0.5rem (a worktree session at
+   1024 and 1280px, row 1 at 768px). */
+.frame-header {
+  --segment-pad: var(--space-2);
+}
+
+@media (48rem <= width < 88rem) {
+  .frame-header {
+    --segment-pad: var(--space-1);
+  }
+}
+
 /* Views and sides (D-419): segmented controls. A muted edge, hairline
    splits. Current: filled and bold. A link: underlined. Off: muted
    text. Not colour alone: fill, bold and underline tell them apart in
@@ -237,7 +252,7 @@
   flex-direction: column;
   align-items: center;
   margin: 0;
-  padding: var(--space-1);
+  padding: var(--space-1) var(--segment-pad);
   font: inherit;
   white-space: nowrap;
   color: var(--color-link);
