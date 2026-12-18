@@ -15,6 +15,7 @@ const ci = process.env.CI !== undefined && process.env.CI !== "";
 const engineOnly = [
   "a11y.spec.ts",
   "changesAffected.spec.ts",
+  "changesHeads.spec.ts",
   "changesKeys.spec.ts",
   "changesView.spec.ts",
   "copy.spec.ts",

@@ -24,6 +24,10 @@ export const changesTexts = {
   shownSplit: "Shown as removed + added.",
   pairedAgain: "Paired again.",
   noEntry: "No entry here.",
+  // s on an entry with no diff (D-418).
+  noDiff: "No diff for this entry: the head shows the whole change.",
+  // The words before an elision's count, for screen readers.
+  show: "Show ",
   // 3 from another view (Q6).
   noChangeHere: "No changed declaration here.",
   docs: "Docs",
@@ -53,6 +57,21 @@ export function pendingText(ready: number, total: number): string {
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+// An elided run of a head (D-418): "5 lines".
+export function linesText(n: number): string {
+  return plural(n, "line", "lines");
+}
+
+// Its tip.
+export function linesTip(n: number): string {
+  return `Show the ${linesText(n)} left out`;
+}
+
+// A long head cut short: "Show all 31 lines".
+export function showAllText(n: number): string {
+  return `Show all ${linesText(n)}`;
 }
 
 // "30 entries in 19 modules."

@@ -19,6 +19,7 @@ import {
   makeHlProject,
   makeLinksProject,
   makeProject,
+  makeHeadsProject,
   makeQualifiedProject,
   makeSearchProject,
   makeSemanticProject,
@@ -108,6 +109,7 @@ interface WorkerFixtures {
   linksProject: Project;
   sidesProject: Project;
   semanticProject: Project;
+  headsProject: Project;
   qualifiedProject: Project;
   editsProject: Project;
   diffviewProject: Project;
@@ -180,6 +182,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
       const p = await makeSemanticProject();
+      await use(p);
+      await p.remove();
+    },
+    { scope: "worker" },
+  ],
+
+  headsProject: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      const p = await makeHeadsProject();
       await use(p);
       await p.remove();
     },
