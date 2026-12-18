@@ -311,7 +311,10 @@ html[data-resizing] * {
       "header"
       "sidebar"
       "main";
-    grid-template-columns: 1fr;
+    /* minmax(0, …), not 1fr: 1fr can't go below the widest item's
+       min-content, so a long name in the sidebar tree made the whole
+       page, header too, wider than the window (D-419). */
+    grid-template-columns: minmax(0, 1fr);
     /* Sidebar sized to its content (capped at 40vh below), not 1fr:
        the base rule's "auto 1fr" would hand that extra row to the
        sidebar instead of main on a short page. */

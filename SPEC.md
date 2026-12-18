@@ -302,10 +302,12 @@ The UI has a fixed **frame** and one **main view** at a time.
     preference (`sidebarHidden`). With the sidebar hidden, main takes
     the whole width.
   - The project name (hidden below 80rem).
-  - The view switch: Docs · Source, and in diff mode Changes · Diff
-    (D-298, D-379). On every page; a view the page doesn't have is
-    muted and read as "(not available)". In diff mode Changes is live
-    on every page, Home and text search too (D-388).
+  - The view switch: Docs · Source, and in diff mode a second group
+    Changes · Diff after a small gap (D-298, D-379, D-419). One `nav`
+    "View"; in diff mode the groups are named "Browse" and "Compare".
+    Same items, same places on every page. A view the page doesn't
+    have is muted text, read as "(not available)". In diff mode
+    Changes is live on every page, Home and text search too (D-388).
   - Revisions, diff mode only (D-335): a button with the `--diff` text
     as typed (`main..feature`; with the working tree as head
     `HEAD..worktree`), cut when long. It opens a popover with the
@@ -318,12 +320,13 @@ The UI has a fixed **frame** and one **main view** at a time.
     (also the button's description). Esc, a press outside, the button,
     a new window width or the outside link close it.
   - The base / head group, diff mode only (§5.1, D-349): the page's side is
-    marked current; the other one goes to the same place on that side
-    (like `b`), or is off with the reason when the location is only on
-    this side ("Only on head."). Home and the top-level not-found page:
-    both off ("No other side for this page."). The diff page: both off
-    ("This page shows both sides: use Other side."). The Changes
-    view: both off ("This page shows both sides.", D-388).
+    current; the other one goes to the same place on that side (like
+    `b`), or is off with the reason when the location is only on this
+    side ("Only on head."). Home and the top-level not-found page: both
+    off, none marked ("No other side for this page."). The diff page
+    and the Changes view show both sides: both marked and joined, still
+    off ("This page shows both sides: use Other side."; Changes: "This
+    page shows both sides.", D-388, D-419).
   - The global search box.
   - Status lines (indexing, preference saves, key messages): one line,
     cut, taking the room left (at least 6rem).
@@ -333,8 +336,18 @@ The UI has a fixed **frame** and one **main view** at a time.
     (D-364, D-371): the theme (§5.5) and "Keyboard shortcuts" (the `?`
     overlay, with the single-key shortcuts switch, §5.3).
 
+  Look (D-419): views and sides are segmented controls. Current:
+  filled and bold. A link: underlined. Off: plain muted text. Changes
+  and Diff are compare views: their current item, the joined sides and
+  a thin line under the header use the compare colour. Never the only
+  cue: the group's place and the sides show it too. Revisions: a
+  normal button. Reload, Copy location, ⋯ and the sidebar button:
+  quiet buttons; off ones are muted text with no edge.
+
   One row from 64rem up, two rows from 48 to 64rem (status lines and
-  the right group on the second), more rows below. Small gaps
+  the right group on the second), more rows below. Below 30rem the
+  view switch may wrap between its groups, so the header fits 320px
+  with no sideways scroll. Small gaps
   between the header's items (D-388). Keys are not in
   labels: a control's tip says "Key: r" ("Keys: g then r" for a
   sequence), with `aria-keyshortcuts` for one-key bindings, only while

@@ -4,7 +4,11 @@
 // wait for).
 import type { Page } from "@playwright/test";
 import { expect, moduleNotFound404, tabKey, test } from "./support/fixtures";
-import { makeDotsProject, makeLongPathProject } from "./support/project";
+import {
+  makeDotsProject,
+  makeHeaderProject,
+  makeLongPathProject,
+} from "./support/project";
 import { settle } from "./support/settle";
 import {
   expectNoAxeViolations as axe,
@@ -12,6 +16,7 @@ import {
   noSideways,
   themes,
 } from "./support/a11y";
+import { widen } from "./support/wideFont";
 
 interface Stop {
   lost: false;
@@ -365,13 +370,25 @@ test.describe("reflow at 320 px (SPEC §5.4)", () => {
         );
         const lib = nav.locator(".tree-folder", { hasText: "lib" });
         await expect(lib).toHaveAccessibleName("lib · Top");
-        // The sidebar only: the diff mode header doesn't reflow at
-        // 320px yet (not this test's).
-        const side = page.locator(".frame-sidebar");
-        await expect(side).toBeVisible();
-        expect(
-          await side.evaluate((el) => el.scrollWidth <= el.clientWidth),
-        ).toBe(true);
+        // The long names don't widen the page (D-419).
+        await expect(page.locator(".frame-sidebar")).toBeVisible();
+        await noSideways(page);
+        await headerFits(page);
+        // The tree's own box doesn't scroll sideways: long names are
+        // cut with "…" (D-416).
+        const tree = await page
+          .locator(".frame-sidebar-content")
+          .evaluate((box) => ({
+            fits: box.scrollWidth <= box.clientWidth,
+            cut: [
+              ...box.querySelectorAll<HTMLElement>(".module-tree .tree-label"),
+            ]
+              .filter((l) => l.scrollWidth > l.clientWidth)
+              .map((l) => getComputedStyle(l).textOverflow),
+          }));
+        expect(tree.fits).toBe(true);
+        expect(tree.cut.length).toBeGreaterThan(0);
+        expect(new Set(tree.cut)).toEqual(new Set(["ellipsis"]));
         await axe(page, "module tree by name at 320px");
         // Closed, with changes inside.
         await lib.click();
@@ -391,6 +408,77 @@ test.describe("reflow at 320 px (SPEC §5.4)", () => {
       await expect(page.locator("#md-usage")).toBeVisible();
       await noSideways(page);
       await axe(page, "Markdown page at 320px");
+    });
+  }
+
+  // Diff mode (D-419): two view groups, revisions and sides. Each
+  // page, in the page's font and in a wide one.
+  test("diff mode: Home, docs, source, Changes, a diff, at 320 and 640 px", async ({
+    page,
+    startServer,
+  }) => {
+    test.setTimeout(120_000);
+    const hdr = await makeHeaderProject();
+    try {
+      const server = await startServer({
+        root: hdr.root,
+        diff: "HEAD~1..HEAD",
+      });
+      await server.waitForLog(/indexing: done/, 20_000);
+      for (const width of [320, 640]) {
+        await page.setViewportSize({ width, height: 640 });
+        for (const p of [
+          "",
+          "docs/head/A",
+          "src/head/A.hs",
+          "changes",
+          "diff/A.hs",
+        ]) {
+          await page.goto(server.base + p);
+          await expect(page.locator("#main h1").first()).toBeVisible();
+          await settle(page);
+          await page.evaluate(() => document.fonts.ready);
+          await noSideways(page);
+          await headerFits(page);
+          await widen(page);
+          await noSideways(page);
+          await headerFits(page);
+        }
+      }
+    } finally {
+      await hdr.remove();
+    }
+  });
+
+  for (const t of themes) {
+    test(`axe on docs and diff pages, focus on a view, ${t.scheme} theme`, async ({
+      page,
+      startServer,
+    }) => {
+      const hdr = await makeHeaderProject();
+      try {
+        await page.emulateMedia({ colorScheme: t.scheme });
+        const server = await startServer({
+          root: hdr.root,
+          diff: "HEAD~1..HEAD",
+        });
+        await server.waitForLog(/indexing: done/, 20_000);
+        for (const [p, name] of [
+          ["docs/head/A", "Source"],
+          ["diff/A.hs", "Changes"],
+        ] as const) {
+          await page.goto(server.base + p);
+          await expect(page.locator("#main h1").first()).toBeVisible();
+          const link = page
+            .getByRole("navigation", { name: "View" })
+            .getByRole("link", { name });
+          await link.focus();
+          await expect(link).toBeFocused();
+          await axe(page, `${p} (${t.scheme}), focus on ${name}`);
+        }
+      } finally {
+        await hdr.remove();
+      }
     });
   }
 

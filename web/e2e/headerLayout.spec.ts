@@ -141,13 +141,42 @@ function pages(mode: Mode): string[] {
 }
 
 // The slots each mode has (name: below 80rem).
+// views: the nav; browse and compare: its two groups (D-419).
+const diffViews = ["views", "browse", "compare"];
 const modeSlots: Record<Mode, string[]> = {
-  browse: ["panel", "views", "search", "status", "reload", "copy", "menu"],
-  diff: ["panel", "views", "revs", "sides", "search", "status", "copy", "menu"],
-  long: ["panel", "views", "revs", "sides", "search", "status", "copy", "menu"],
-  worktree: [
+  browse: [
     "panel",
     "views",
+    "browse",
+    "search",
+    "status",
+    "reload",
+    "copy",
+    "menu",
+  ],
+  diff: [
+    "panel",
+    ...diffViews,
+    "revs",
+    "sides",
+    "search",
+    "status",
+    "copy",
+    "menu",
+  ],
+  long: [
+    "panel",
+    ...diffViews,
+    "revs",
+    "sides",
+    "search",
+    "status",
+    "copy",
+    "menu",
+  ],
+  worktree: [
+    "panel",
+    ...diffViews,
     "revs",
     "sides",
     "search",
@@ -166,6 +195,42 @@ async function savePref(page: Page, act: () => Promise<void>) {
   );
   await act();
   await saved;
+}
+
+// The current view (its group's slot and label) and the compare line
+// under the header (D-419).
+async function look(
+  page: Page,
+): Promise<{ current: string | null; line: boolean }> {
+  return page.evaluate(() => {
+    const header = document.querySelector<HTMLElement>(".frame-header");
+    if (header === null) throw new Error("no header");
+    const cur = header.querySelector<HTMLElement>(
+      '.view-switch [aria-current="page"]',
+    );
+    const group = cur?.closest<HTMLElement>(".view-group")?.dataset.slot;
+    return {
+      current: cur === null ? null : `${group ?? "?"}:${cur.dataset.label}`,
+      line: getComputedStyle(header).boxShadow !== "none",
+    };
+  });
+}
+
+// What look() must give on a page (pages not listed: not checked).
+function wantLook(
+  mode: Mode,
+  p: string,
+): { current: string | null; line: boolean } | undefined {
+  if (p.startsWith("docs/") && !p.endsWith("Nope"))
+    return { current: "browse:Docs", line: false };
+  if (p.startsWith("src/") && p.endsWith(".hs"))
+    return { current: "browse:Source", line: false };
+  if (p === "changes")
+    return mode === "browse"
+      ? { current: null, line: false }
+      : { current: "compare:Changes", line: true };
+  if (p === "diff/A.hs") return { current: "compare:Diff", line: true };
+  return undefined;
 }
 
 const toggleSidebar = (page: Page) =>
@@ -222,9 +287,19 @@ async function checkMode(page: Page, server: Server, mode: Mode, wide = false) {
       }
       await squeeze(page, 0);
     }
+    expect(await look(page), where("Home look")).toEqual({
+      current: null,
+      line: false,
+    });
     for (const p of pages(mode)) {
       await go(p);
       expect(diffs(home, await layout(page)), where(p)).toEqual([]);
+      const want = wantLook(mode, p);
+      if (want !== undefined) {
+        await expect(async () => {
+          expect(await look(page), where(`${p} look`)).toEqual(want);
+        }).toPass();
+      }
     }
     // The outside-ROOT dot (none in this project): its room is kept.
     if (mode !== "browse") {

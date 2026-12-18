@@ -8,7 +8,9 @@
    - 64 to 80rem: one row, no app name.
    - 48 to 64rem: two rows; the status lines and the right group go to
      the second one.
-   - Narrower: rows as needed, search on its own row. */
+   - Narrower: rows as needed, search on its own row.
+   - Under 30rem: the view groups may wrap too.
+   Segment side padding: 0.25rem from 48 to 88rem, else 0.5rem (D-419). */
 .frame-header {
   display: flex;
   flex-wrap: nowrap;
@@ -117,8 +119,22 @@
   }
 }
 
-/* Header buttons and menu buttons (also the diff View menu). Off:
-   muted, dashed, still focusable. */
+/* 320px (SPEC §5.4): the Compare group may wrap under Browse, and the
+   revisions text is cut sooner. */
+@media (width < 30rem) {
+  .view-switch {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    row-gap: 6px;
+  }
+
+  .rev-text {
+    max-width: 10ch;
+  }
+}
+
+/* Header buttons and menu buttons (also the diff View menu). */
 .sidebar-button,
 .rev-button,
 .reload-button,
@@ -143,11 +159,34 @@
   cursor: pointer;
 }
 
+/* Quiet buttons (D-419): the sidebar button, Reload, Copy location and
+   ⋯. A hairline edge, darker on hover. Off: muted text, no edge, still
+   focusable. Not the diff toolbar's View menu. */
+.sidebar-button,
+.header-controls .reload-button,
+.header-controls .copy-location,
+.header-controls .menu-button {
+  background: transparent;
+  border-color: var(--color-border);
+}
+
+.sidebar-button:hover,
+.header-controls .reload-button:hover,
+.header-controls .copy-location:hover,
+.header-controls .menu-button:hover {
+  border-color: var(--color-muted);
+}
+
 .reload-button[aria-disabled="true"],
 .copy-location[aria-disabled="true"] {
   color: var(--color-muted);
-  border-style: dashed;
+  border-color: transparent;
   cursor: default;
+}
+
+.header-controls .reload-button[aria-disabled="true"]:hover,
+.header-controls .copy-location[aria-disabled="true"]:hover {
+  border-color: transparent;
 }
 
 /* A panel at the left of a box: the sidebar. Drawn, not a glyph, so
@@ -172,26 +211,83 @@
   background: currentColor;
 }
 
-/* Views and sides: the current one bold with a border, not colour
-   alone. ::before is a hidden bold copy of the label, so the box is as
-   wide bold or not. */
-.view-switch,
+/* Segment side padding (D-419): 0.5rem, as the buttons. 0.25rem from
+   48 to 88rem: there one row (or row 1) holds everything and a wide
+   font (wideFont.ts) didn't fit with 0.5rem (a worktree session at
+   1024 and 1280px, row 1 at 768px). */
+.frame-header {
+  --segment-pad: var(--space-2);
+}
+
+@media (48rem <= width < 88rem) {
+  .frame-header {
+    --segment-pad: var(--space-1);
+  }
+}
+
+/* Views and sides (D-419): segmented controls. A muted edge, hairline
+   splits. Current: filled and bold. A link: underlined. Off: muted
+   text. Not colour alone: fill, bold and underline tell them apart in
+   grey too. ::before is a hidden bold copy of the label, so a segment
+   is as wide bold or not. In diff mode the views are two groups,
+   Docs · Source and Changes · Diff, with a gap. */
+.view-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.view-group,
 .side-group {
   display: flex;
-  gap: 2px;
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
 }
 
 .view-link,
 .view-missing,
 .side-item {
+  position: relative;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) var(--segment-pad);
   font: inherit;
   white-space: nowrap;
-  border: 1px solid transparent;
-  border-radius: 4px;
+  color: var(--color-link);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Hairline splits. The sides by name: a hidden reason can follow
+   each one, so :first-child / :last-child don't work there. */
+.view-group > * + *,
+.side-item[data-label="head"] {
+  border-left: 1px solid var(--color-border);
+}
+
+.view-group > :first-child,
+.side-item[data-label="base"] {
+  border-radius: 3px 0 0 3px;
+}
+
+.view-group > :last-child,
+.side-item[data-label="head"] {
+  border-radius: 0 3px 3px 0;
+}
+
+.view-group > :only-child {
+  border-radius: 3px;
+}
+
+/* The ring over the next segment's fill. 5: the tip's level, so its
+   tip still goes over the sticky sidebar (4); popups (10) stay on top. */
+.view-group > :focus-visible,
+.side-group > :focus-visible {
+  z-index: 5;
 }
 
 .view-link::before,
@@ -205,27 +301,56 @@
 }
 
 .view-link[aria-current="page"],
-.side-item[aria-current="page"] {
+.side-item[aria-current="page"],
+.side-item[data-both] {
   font-weight: 600;
-  color: var(--color-fg);
+  color: var(--color-bg);
   text-decoration: none;
-  border-color: var(--color-fg);
+  background: var(--color-fg);
 }
 
-.view-missing {
-  color: var(--color-muted);
-}
-
+.view-missing,
 .side-item[aria-disabled="true"] {
   color: var(--color-muted);
-  background: none;
-  border-style: dashed;
-  border-color: var(--color-muted);
+  text-decoration: none;
   cursor: default;
 }
 
-/* The revisions button: the spec, cut, then a dot when files outside
-   ROOT changed (room kept when not), then ▾. */
+/* Compare views: the current one, both sides (joined: no split) and a
+   line under the header (an inset shadow: same height). */
+.view-group[data-slot="compare"] > [aria-current="page"],
+.side-item[data-both] {
+  color: var(--color-bg);
+  background: var(--color-compare);
+}
+
+.side-item[data-both][data-label="head"] {
+  border-left-color: var(--color-compare);
+}
+
+.frame-header:has(.view-group[data-slot="compare"] > [aria-current="page"]) {
+  box-shadow: inset 0 -3px 0 var(--color-compare);
+}
+
+/* Forced colours: Highlight for every filled item, compare ones too
+   (same or higher specificity than the rules above). */
+@media (forced-colors: active) {
+  .view-link[aria-current="page"],
+  .view-group[data-slot="compare"] > [aria-current="page"],
+  .side-item[aria-current="page"],
+  .side-item[data-both] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+  }
+
+  .side-item[data-both][data-label="head"] {
+    border-left-color: Highlight;
+  }
+}
+
+/* The revisions button: a normal button. The spec, cut, then a dot
+   when files outside ROOT changed (room kept when not), then ▾. */
 .rev-button {
   display: inline-flex;
   align-items: center;

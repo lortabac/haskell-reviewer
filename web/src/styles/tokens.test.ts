@@ -111,6 +111,7 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
       "head-mark",
       "diff-added-word",
       "diff-removed-word",
+      "compare",
     ]) {
       expect(t[name], `token --color-${name}`).toBeDefined();
     }
@@ -162,6 +163,9 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
     ...["diff-added-word", "diff-removed-word"].flatMap((b) =>
       ["fg", ...hl].map((f): [string, string] => [f, b]),
     ),
+    // Header (D-419): the current item's text on its fill.
+    ["bg", "fg"],
+    ["bg", "compare"],
   ];
 
   it.each(textPairs)("text %s on %s is >= 4.5:1 in both themes", (a, b) => {
@@ -190,6 +194,11 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
     ["hl-excluded", "surface"],
     // The focus ring on a diff row.
     ...diffBgs.map(([b]): [string, string] => ["focus", b]),
+    // Header (D-419): the current item's fill, and the compare line
+    // under the header (against main).
+    ["fg", "surface"],
+    ["compare", "surface"],
+    ["compare", "bg"],
   ];
 
   it.each(uiPairs)("non-text %s on %s is >= 3:1 in both themes", (a, b) => {

@@ -110,6 +110,9 @@ describe("SideGroup", () => {
     expect(a.getAttribute("aria-keyshortcuts")).toBe("b");
     // head: the page's side.
     expect(item("head")?.getAttribute("aria-current")).toBe("page");
+    // One side shown: neither painted as both (D-419).
+    expect(a.hasAttribute("data-both")).toBe(false);
+    expect(item("head")?.hasAttribute("data-both")).toBe(false);
     // Not in a nav (the link crawl in e2e/sides.spec.ts).
     expect(a.closest("nav")).toBeNull();
     await vi.waitFor(() =>
@@ -133,6 +136,7 @@ describe("SideGroup", () => {
     expect(b.getAttribute("aria-disabled")).toBe("true");
     expect(b.hasAttribute("disabled")).toBe(false);
     expect(b.getAttribute("data-tip")).toBe("Only on head.");
+    expect(b.hasAttribute("data-both")).toBe(false);
     const desc = document.getElementById(b.getAttribute("aria-describedby")!);
     expect(desc?.textContent).toBe("Only on head.");
     // The name is the label only.
@@ -165,6 +169,8 @@ describe("SideGroup", () => {
       expect(item(side)?.getAttribute("data-tip")).toBe(
         "No other side for this page.",
       );
+      // None marked.
+      expect(item(side)?.hasAttribute("data-both")).toBe(false);
     }
     press("b");
     expect(status()).toBe("No other side for this page.");
@@ -178,6 +184,11 @@ describe("SideGroup", () => {
       ),
     );
     expect(item("head")?.getAttribute("aria-disabled")).toBe("true");
+    // Both shown: both painted (D-419), still off, no aria-current.
+    for (const side of ["base", "head"]) {
+      expect(item(side)?.hasAttribute("data-both")).toBe(true);
+      expect(item(side)?.hasAttribute("aria-current")).toBe(false);
+    }
     item("head")?.click();
     expect(status()).toBe("This page shows both sides: use Other side.");
     expect(here()).toBe("/tok/diff/src/A.hs");

@@ -25,6 +25,7 @@ const engineOnly = [
   "diffLayout.spec.ts",
   "docsChanges.spec.ts",
   "headerLayout.spec.ts",
+  "headerLook.spec.ts",
   "hover.spec.ts",
   "instanceKeys.spec.ts",
   "keys.spec.ts",

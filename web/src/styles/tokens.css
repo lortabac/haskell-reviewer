@@ -18,6 +18,10 @@
    ones, change-removed on the removed ones; focus on all four.
    Changes view heads: fg and each hl-* on head-mark. Entry diffs
    (D-389): fg and each hl-* on diff-added-word and diff-removed-word.
+   Header (D-419): text bg on fg and on compare; fill only: fg and
+   compare on surface, compare on bg. The hairline splits and the quiet
+   buttons' edges (border) are decoration: the text names the control,
+   and a group's outer edge is muted (about 6:1 on surface).
    Don't put text in muted/border or muted/mark (dark theme): both are
    under 4.5:1.
 
@@ -91,6 +95,11 @@
   /* Changes view (D-388): the tint of a head token that differs from
      the other side (it also gets an underline). */
   --color-head-mark: light-dark(#fff0b3, #3a2f00);
+
+  /* Header (D-419): the compare views' colour. The fill of the current
+     Changes / Diff item and of both sides there, and the line under
+     the header. Text bg on it. */
+  --color-compare: light-dark(#8250df, #a371f7);
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
