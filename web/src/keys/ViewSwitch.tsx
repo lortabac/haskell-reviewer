@@ -6,6 +6,9 @@
 // top (for a new tab).
 // A plain click on the current one does nothing. data-label: a hidden
 // bold copy keeps the width the same, bold or not.
+// Two groups (D-419): Docs · Source, then in diff mode Changes · Diff.
+// In diff mode each is a named group ("Browse", "Compare"); in browse
+// mode the one group has no role (a lone name is noise).
 import { useResolvedPath } from "@solidjs/router";
 import { For, type JSX, Show } from "solid-js";
 import { withBase } from "../files/paths";
@@ -35,11 +38,27 @@ const diffViews: Item[] = [
 
 export function ViewSwitch(): JSX.Element {
   const session = useSession();
-  const list = () =>
-    session.mode === "diff" ? [...views, ...diffViews] : views;
+  const diff = session.mode === "diff";
   return (
     <nav class="view-switch" aria-label="View" data-slot="views">
-      <For each={list()}>{(v) => <ViewItem {...v} />}</For>
+      <div
+        class="view-group"
+        role={diff ? "group" : undefined}
+        aria-label={diff ? "Browse" : undefined}
+        data-slot="browse"
+      >
+        <For each={views}>{(v) => <ViewItem {...v} />}</For>
+      </div>
+      <Show when={diff}>
+        <div
+          class="view-group"
+          role="group"
+          aria-label="Compare"
+          data-slot="compare"
+        >
+          <For each={diffViews}>{(v) => <ViewItem {...v} />}</For>
+        </div>
+      </Show>
     </nav>
   );
 }

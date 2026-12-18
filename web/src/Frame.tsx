@@ -19,8 +19,9 @@ export const sidebarId = "frame-sidebar";
 // as props.
 //
 // The header has fixed slots (D-363), left to right: sidebar button,
-// app name, views, revisions, sides, search, status lines, then at the
-// right Reload, Copy location and the ⋯ menu. Each part carries its
+// app name, views (two groups in diff mode, D-419), revisions, sides,
+// search, status lines, then at the right Reload, Copy location and
+// the ⋯ menu. Each part carries its
 // own data-slot. A part that doesn't apply on a page is off, not gone,
 // so the others keep their place. Revisions, sides and Reload depend
 // only on the session's mode: the caller leaves them out when they

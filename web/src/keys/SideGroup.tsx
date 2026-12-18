@@ -4,6 +4,8 @@
 // but focusable, the reason in a tip and said on use. Home and other
 // pages with no side: both off. The diff page shows both sides: both
 // off, b works there. The Changes view: both off, b says why.
+// On those two (both sides shown) both get data-both: painted filled
+// and joined (D-419). Only the paint: still off.
 import { useLocation, useResolvedPath } from "@solidjs/router";
 import { createUniqueId, For, type JSX, Match, Switch } from "solid-js";
 import { withBase } from "../files/paths";
@@ -17,7 +19,7 @@ import { plainClick } from "./plainClick";
 type ItemState =
   | { kind: "current" }
   | { kind: "go"; href: string }
-  | { kind: "off"; why: string; key: boolean };
+  | { kind: "off"; why: string; key: boolean; both?: boolean };
 
 const groupSides: DiffSessionSide[] = ["base", "head"];
 
@@ -27,8 +29,9 @@ export function SideGroup(): JSX.Element {
     const t = keys?.sideTarget()?.();
     if (t === undefined) return { kind: "off", why: noOtherSide, key: false };
     if (t.kind === "here")
-      return { kind: "off", why: bothSidesText, key: true };
-    if (t.kind === "both-off") return { kind: "off", why: t.why, key: false };
+      return { kind: "off", why: bothSidesText, key: true, both: true };
+    if (t.kind === "both-off")
+      return { kind: "off", why: t.why, key: false, both: true };
     if (s === otherSide(t.side)) return { kind: "current" };
     return t.kind === "go"
       ? { kind: "go", href: t.top }
@@ -99,6 +102,7 @@ function SideItem(props: {
               type="button"
               class="side-item"
               data-label={props.side}
+              data-both={o().both === true ? "" : undefined}
               aria-disabled="true"
               aria-describedby={id}
               aria-keyshortcuts={offHint(o()).shortcuts}

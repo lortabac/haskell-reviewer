@@ -326,3 +326,57 @@ test("320 px: no sideways scroll with the item", async ({
   await expect(item(page)).toHaveAttribute("data-tip", "Only on head.");
   await noSideways(page);
 });
+
+// Pages that show both sides (D-419): both items painted and joined,
+// still off, the tip as before.
+test("diff page and Changes: both sides marked, still off", async ({
+  page,
+  startServer,
+  marksProject,
+}) => {
+  const server = await start(startServer, marksProject.root);
+  const sides = page.locator(".frame-header .side-item");
+  const check = async (tip: string) => {
+    await expect(sides).toHaveCount(2);
+    for (const s of await sides.all()) {
+      await expect(s).toHaveAttribute("data-both", "");
+      await expect(s).toHaveAttribute("aria-disabled", "true");
+      await expect(s).not.toHaveAttribute("aria-current", /./);
+      await expect(s).toHaveAttribute("data-tip", tip);
+    }
+  };
+  await openDiff(page, server, "src/Marks.hs#head-L9");
+  await check("This page shows both sides: use Other side.\nKey: b");
+  await page.goto(server.base + "changes");
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(sides.first()).toHaveAttribute("data-both", "");
+  const tip = await sides.first().getAttribute("data-tip");
+  expect(tip).not.toBeNull();
+  await check(tip!);
+  // A source page: one side current, none painted as both.
+  await openSource(page, server, "head/src/Marks.hs", "7, modified");
+  await expect(page.locator(".frame-header [data-both]")).toHaveCount(0);
+  await expect(
+    page.locator('.frame-header .side-item[aria-current="page"]'),
+  ).toHaveText("head");
+});
+
+for (const t of themes) {
+  test(`axe, ${t.scheme} theme: both sides marked`, async ({
+    page,
+    startServer,
+    marksProject,
+  }) => {
+    const server = await start(startServer, marksProject.root);
+    await page.emulateMedia({ colorScheme: t.scheme });
+    await openDiff(page, server, "src/Marks.hs#head-L9");
+    await page.locator(".frame-header .side-item").first().focus();
+    await expectNoAxeViolations(page, `both sides, diff page (${t.scheme})`);
+    await page.goto(server.base + "changes");
+    await expect(page.locator("main h1")).toBeVisible();
+    await expect(
+      page.locator(".frame-header .side-item").first(),
+    ).toHaveAttribute("data-both", "");
+    await expectNoAxeViolations(page, `both sides, Changes (${t.scheme})`);
+  });
+}

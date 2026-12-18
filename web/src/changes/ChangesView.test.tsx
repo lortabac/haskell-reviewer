@@ -675,8 +675,11 @@ describe("Changes entries (D-389)", () => {
   describe("1, 2, 4 and y on an entry (T10)", () => {
     const nav = (root: HTMLElement) =>
       root.querySelector('nav[aria-label="View"]')!;
+    // The items, in their groups (D-419).
     const item = (root: HTMLElement, label: string) =>
-      [...nav(root).children].find((c) => c.textContent?.startsWith(label));
+      [...nav(root).querySelectorAll(".view-group > *")].find((c) =>
+        c.textContent?.startsWith(label),
+      );
 
     it("1 goes to the focused entry's docs", async () => {
       const { main } = openWith("/tok/changes", readyWith());

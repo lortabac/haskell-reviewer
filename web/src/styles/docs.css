@@ -507,6 +507,12 @@
   text-decoration: underline;
 }
 
+/* A long name with no spaces in a comment wraps: no sideways scroll at
+   320px (D-419). */
+.doc {
+  overflow-wrap: break-word;
+}
+
 /* Comments. Tab stop and ring only while it scrolls (RichText.tsx):
    the global :focus-visible rule (frame.css) already covers the ring. */
 .doc pre {

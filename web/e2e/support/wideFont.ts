@@ -6,8 +6,9 @@ import type { Page } from "@playwright/test";
 
 // The letter-spacing is set so that a probe, "DocsSourceDiff" in bold (the view switch's
 // labels, as wide as their bold copies), is as wide as DejaVu Sans
-// Bold makes it on the Ubuntu CI runners (views slot 187.2 px at 1024
-// minus padding, borders and gaps: 137.2 px). 0 when the page's own
+// Bold makes it on the Ubuntu CI runners (measured on the old views
+// slot, before D-419: 187.2 px at 1024 minus padding, borders and
+// gaps: 137.2 px). 0 when the page's own
 // font is already that wide. A CSSOM write: the CSP blocks a style
 // attribute or tag.
 const wideProbe = "DocsSourceDiff";
