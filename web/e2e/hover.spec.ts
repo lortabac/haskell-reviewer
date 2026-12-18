@@ -443,7 +443,9 @@ for (const esc of [false, true]) {
       g,
     );
     await expect.poll(src.calls).toBe(2);
-    await expect(page.locator(".code-outline")).toBeVisible();
+    await expect(
+      page.locator("main .outline-button:not([aria-disabled])"),
+    ).toBeVisible();
     expect(await old?.evaluate((el) => el.isConnected)).toBe(false);
     await expect(area).toBeFocused();
     if (esc) {

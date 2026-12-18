@@ -23,14 +23,16 @@ import type { Side } from "../sides";
 // generation: the text's, undefined until known. Options: enabled,
 // nothing is asked until it is true (the docs page waits for a first
 // "Show source"); onAnswer, every lexed answer for this text, even an
-// equal one (the memo below hides those); side, the page's unless
-// given (the diff page has two).
+// equal one (the memo below hides those); onPlain, a plain or
+// not-local answer for this text (no highlight for it as it is); side, the
+// page's unless given (the diff page has two).
 export function createSource(
   path: () => string,
   generation: () => number | undefined,
   opts: {
     enabled?: () => boolean;
     onAnswer?: (s: LexedSource) => void;
+    onPlain?: () => void;
     side?: Accessor<Side>;
   } = {},
 ): () => LexedSource | undefined {
@@ -38,6 +40,7 @@ export function createSource(
   const side = opts.side ?? pageSide;
   const enabled = opts.enabled ?? (() => true);
   const onAnswer = opts.onAnswer;
+  const onPlain = opts.onPlain;
   const [latest, setLatest] = createSignal<LexedSource>();
   const fetchSource = createRefetchLoop(
     (signal) =>
@@ -52,7 +55,7 @@ export function createSource(
       if (s.highlight === "lexed") {
         setLatest(s);
         onAnswer?.(s);
-      }
+      } else onPlain?.();
       return s;
     },
     { side },

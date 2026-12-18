@@ -25,6 +25,12 @@ export function isMarkdownPath(path: string): boolean {
   return /\.(md|markdown)$/i.test(path);
 }
 
+// A Haskell module file, which gets an outline: .hs, .lhs, .hsig,
+// .lhsig (not .hs-boot: text only).
+export function isHaskellPath(path: string): boolean {
+  return /\.l?(hs|hsig)$/.test(path);
+}
+
 // The rendered view of a Markdown file, relative to the token.
 export function mdHref(
   side: Side,

@@ -58,7 +58,9 @@ const sections = (page: Page): Locator => page.locator("main section.decl");
 async function openSource(page: Page, base: string): Promise<void> {
   await page.goto(base + mainUrl);
   await expect(view(page).locator("a.code-link").first()).toBeAttached();
-  await expect(page.locator("main .code-outline")).toBeAttached();
+  await expect(
+    page.locator("main .outline-button:not([aria-disabled])"),
+  ).toBeAttached();
 }
 
 async function openDocs(page: Page, base: string): Promise<void> {
@@ -201,7 +203,9 @@ test("docs: 2 goes to the declaration's source, 1 comes back to it", async ({
     "aria-current",
     "page",
   );
-  await expect(page.locator("main .code-outline")).toBeAttached();
+  await expect(
+    page.locator("main .outline-button:not([aria-disabled])"),
+  ).toBeAttached();
   await page.keyboard.press("1");
   await expect(page).toHaveURL(new RegExp(`${shapesUrl}#type(%3A|:)Shape$`));
   await expect(sections(page).nth(0)).toBeFocused();

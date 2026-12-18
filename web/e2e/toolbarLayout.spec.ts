@@ -1,6 +1,7 @@
-// Toolbars and file steps across widths (D-366, D-367): the toolbar's
-// buttons on one row from 1024 px, the find bar and the hint under
-// them, the file steps beside the h1. Also with CI's wider font
+// Toolbars and file steps across widths (D-366, D-367, D-420): the
+// toolbar's buttons on one row from 1024 px, the hint beside them when
+// main is at least 67rem wide (else under them), the find bar under
+// both, the file steps beside the h1. Also with CI's wider font
 // (support/wideFont.ts). fixtures/repos/diffview.sh, --diff HEAD~1..HEAD.
 import type { Locator, Page } from "@playwright/test";
 import { noSideways } from "./support/a11y";
@@ -22,9 +23,22 @@ async function boxes(l: Locator): Promise<Box[]> {
   );
 }
 
-// The toolbar's first row: its buttons and the View menu's button.
+// The toolbar's first row: its buttons, the View menu's and the
+// Outline popup's.
 const rowOne = (page: Page) =>
-  page.locator("main .code-toolbar > button, main .code-toolbar .menu-button");
+  page.locator(
+    "main .code-toolbar > button, main .code-toolbar .menu-button, main .code-toolbar .outline-button",
+  );
+
+// main's content is at least 67rem wide: the hint's room (code.css).
+const hintBeside = (page: Page): Promise<boolean> =>
+  page.locator("main").evaluate((m) => {
+    const cs = getComputedStyle(m);
+    const w =
+      m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return w >= 67 * rem;
+  });
 
 async function open(
   page: Page,
@@ -89,7 +103,7 @@ for (const wide of [false, true]) {
     const pages: [string, string, number][] = [
       // URL, name, buttons on row one.
       ["diff/src/Pairs.hs", "diff", 5],
-      ["src/head/src/Pairs.hs", "source", 4],
+      ["src/head/src/Pairs.hs", "source", 5],
     ];
     for (const width of widths) {
       for (const [rest, name, n] of pages) {
@@ -102,14 +116,26 @@ for (const wide of [false, true]) {
         await expect(row).toHaveCount(n);
         const bs = await boxes(row);
         if (width >= 1024) oneRow(bs, what);
-        // The hint under the buttons.
+        // The hint beside the buttons, at the right, or under them.
         const hint = (await page.locator("main .code-hint").boundingBox())!;
-        const bottom = Math.max(...bs.map((b) => b.y + b.height));
-        expect(hint.y, `${what}: hint`).toBeGreaterThanOrEqual(bottom - 1);
+        const top = Math.min(...bs.map((b) => b.y));
+        const right = Math.max(...bs.map((b) => b.x + b.width));
+        let bottom = Math.max(...bs.map((b) => b.y + b.height));
+        if (await hintBeside(page)) {
+          expect(hint.y, `${what}: hint beside`).toBeLessThan(bottom);
+          expect(hint.y + hint.height, `${what}: hint beside`).toBeGreaterThan(
+            top,
+          );
+          expect(hint.x, `${what}: hint at the right`).toBeGreaterThan(right);
+          bottom = Math.max(bottom, hint.y + hint.height);
+        } else {
+          expect(hint.y, `${what}: hint`).toBeGreaterThanOrEqual(bottom - 1);
+        }
         await stepsBeside(page, what);
         await noSideways(page);
-        // Find open: the buttons stay put, the bar is under them.
-        if (width === 1024) {
+        // Find open: the buttons stay put, the bar is under them (and
+        // under the hint when it is beside them).
+        if (width === 1024 || width === 1440) {
           await page.locator("main .code-find-button").click();
           const bar = page.locator("main .code-find-bar");
           await expect(bar).toBeVisible();

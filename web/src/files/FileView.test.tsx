@@ -13,6 +13,7 @@ import { cbor, cborFixture, fixture, stubFetch } from "../../test/fixtures";
 import { fakeLayout } from "../../test/layout";
 import { fallbackRowHeight as h } from "../source/virtual";
 import { originOf } from "../source/origin";
+import { noOutline, outlineLoading } from "../source/OutlineButton";
 import { mountAppAt, unmountApp } from "../../test/mount";
 
 // Mounts the app at /tok/src/tree/<path>, with the API answering
@@ -237,7 +238,7 @@ describe("FileView", () => {
       expect(main.querySelector(".file-banner")?.textContent).toBe(text);
     });
     // Right under the heading.
-    expect(main.querySelector(".copy-host + .file-banner")).not.toBeNull();
+    expect(main.querySelector(".file-head + .file-banner")).not.toBeNull();
   });
 
   it.each([
@@ -649,16 +650,22 @@ describe("FileView highlighting", () => {
     ).toBe("Docs: instance Show T");
   });
 
-  it("the outline list: docs and line links", async () => {
+  // The toolbar's Outline button (D-420): off until the outline comes.
+  const outlineButton = (main: HTMLElement) =>
+    main.querySelector<HTMLButtonElement>(".code-toolbar .outline-button");
+
+  it("the outline popup: docs and line links", async () => {
     const { main, answer } = await openLate(200, lexed());
-    expect(main.querySelector(".code-outline")).toBeNull();
+    expect(outlineButton(main)?.getAttribute("aria-disabled")).toBe("true");
+    // A Haskell file: not in yet, not "no outline".
+    expect(outlineButton(main)?.dataset.tip).toBe(outlineLoading);
+    expect(main.querySelector(".outline-popup li")).toBeNull();
     answer();
     await vi.waitFor(() => {
-      expect(main.querySelector(".code-outline summary")?.textContent).toBe(
-        "Outline (2)",
-      );
+      expect(outlineButton(main)?.textContent).toBe("Outline (2) ▾");
     });
-    const nav = main.querySelector('.code-outline nav[aria-label="Outline"]');
+    expect(outlineButton(main)?.hasAttribute("aria-disabled")).toBe(false);
+    const nav = main.querySelector('.outline-popup nav[aria-label="Outline"]');
     expect(
       [...(nav?.querySelectorAll("a") ?? [])].map((a) => [
         a.textContent,
@@ -670,26 +677,46 @@ describe("FileView highlighting", () => {
       ["instance Show T", "/tok/docs/tree/Main#inst%3AShow%3AT"],
       ["line 5", "/tok/src/tree/app/Main.hs#L5"],
     ]);
-    // After the view: it comes late and must not push the view down.
-    const outline = main.querySelector(".code-outline");
-    const grid = main.querySelector(".code-view");
-    expect(
-      outline !== null &&
-        grid !== null &&
-        outline.compareDocumentPosition(grid) &
-          Node.DOCUMENT_POSITION_PRECEDING,
-    ).toBeTruthy();
+    // Nothing under the view any more.
+    expect(main.querySelector(".code-wrap ~ *")).toBeNull();
+  });
+
+  it("a plain answer on a .hs: off, no outline (none will come)", async () => {
+    const { main, answer } = await openLate(200, {
+      generation: 1,
+      path: "app/Main.hs",
+      ref: null,
+      tier: { kind: "syntactic", reason: "no-hie" },
+      partial: false,
+      filtered: false,
+      highlight: "plain",
+    });
+    expect(outlineButton(main)?.dataset.tip).toBe(outlineLoading);
+    answer();
+    await vi.waitFor(() => {
+      expect(outlineButton(main)?.dataset.tip).toBe(noOutline);
+    });
+    expect(outlineButton(main)?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("an empty outline: off, no outline", async () => {
+    const { main, answer } = await openLate(200, lexed({ outline: [] }));
+    answer();
+    await vi.waitFor(() => {
+      expect(outlineButton(main)?.dataset.tip).toBe(noOutline);
+    });
+    expect(outlineButton(main)?.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("no ref: no docs links, line links stay", async () => {
     const { main, answer } = await openLate(200, lexed({ ref: null }));
     answer();
     await vi.waitFor(() => {
-      expect(main.querySelector(".code-outline")).not.toBeNull();
+      expect(main.querySelector(".outline-popup li")).not.toBeNull();
     });
     expect(main.querySelector(".code-outline-mark")).toBeNull();
     expect(
-      [...main.querySelectorAll(".code-outline a")].map((a) => a.textContent),
+      [...main.querySelectorAll(".outline-popup a")].map((a) => a.textContent),
     ).toEqual(["line 4", "line 5"]);
   });
 
@@ -713,12 +740,16 @@ describe("FileView highlighting", () => {
     ["a bad body", 200, { generation: 1 }],
   ])("%s: stays plain, no message", async (_, status, body) => {
     const { main, answer } = await openLate(status, body);
-    const before = main.textContent;
+    // The outline button's reason may change (a plain answer: none
+    // will come); nothing else.
+    const text = () =>
+      main.textContent.replace(outlineLoading, "").replace(noOutline, "");
+    const before = text();
     answer();
     await new Promise((r) => setTimeout(r, 20));
     expect(main.querySelector(".code-cell span")).toBeNull();
-    expect(main.querySelector(".code-outline, .code-excluded")).toBeNull();
-    expect(main.textContent).toBe(before);
+    expect(main.querySelector(".outline-popup li, .code-excluded")).toBeNull();
+    expect(text()).toBe(before);
   });
 });
 

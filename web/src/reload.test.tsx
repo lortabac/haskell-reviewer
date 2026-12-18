@@ -434,7 +434,7 @@ describe("reload: the same code line (D-356)", () => {
   const box = () => document.querySelector<HTMLElement>(".code-view");
   const outlineIn = () =>
     vi.waitFor(() =>
-      expect(document.querySelector(".code-outline")).not.toBeNull(),
+      expect(document.querySelector(".outline-popup li")).not.toBeNull(),
     );
 
   // The page at generation 1, with its outline.

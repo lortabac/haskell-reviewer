@@ -144,7 +144,9 @@ test("a late highlight keeps focus on the line; a redraw on a link", async ({
   await expect(cell(page, n).locator("a.code-link").first()).toBeAttached();
   // Still the cell: the cursor was on it.
   await expect(cell(page, n)).toBeFocused();
-  await expect(page.locator(".code-outline")).toHaveCount(0);
+  await expect(
+    page.locator("main .outline-button:not([aria-disabled])"),
+  ).toHaveCount(0);
   // On a link, a redraw keeps focus on the new one.
   // total (a definition: docs), then go (xs is a binder: no link).
   await page.keyboard.press("ArrowRight");
@@ -163,7 +165,9 @@ test("a late highlight keeps focus on the line; a redraw on a link", async ({
     failed: 0,
   });
   await expect.poll(src.calls).toBe(2);
-  await expect(page.locator(".code-outline")).toBeVisible();
+  await expect(
+    page.locator("main .outline-button:not([aria-disabled])"),
+  ).toBeVisible();
   expect(await old?.evaluate((el) => el.isConnected)).toBe(false);
   await expect(go).toBeFocused();
   await expect(go).toHaveAttribute("tabindex", "0");
@@ -462,11 +466,11 @@ test("a drag from a link below the view scrolls it and selects on", async ({
     .boundingBox();
   const v = await view(page).boundingBox();
   if (a === null || v === null) throw new Error("no box");
-  // Below the view but inside the window: Firefox sends no mousemove
-  // outside it, and the view ends near the window's bottom.
+  // The view ends at the window's bottom (D-420), and Firefox sends no
+  // mousemove outside the window: the window's last pixels count as
+  // below the view.
   const h = page.viewportSize()!.height;
-  const below = Math.min(v.y + v.height + 30, h - 2);
-  expect(below).toBeGreaterThan(v.y + v.height + 2);
+  const below = h - 2;
   await page.mouse.move(a.x + 1, a.y + a.height / 2);
   await page.mouse.down();
   await page.mouse.move(v.x + 50, below, { steps: 5 });

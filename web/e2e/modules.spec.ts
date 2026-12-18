@@ -207,7 +207,7 @@ test.describe("cabal project", () => {
       if (text === null) {
         await expect(page.locator(".file-banner")).toHaveCount(0);
       } else {
-        await expect(page.locator("main .copy-host + .file-banner")).toHaveText(
+        await expect(page.locator("main .file-head + .file-banner")).toHaveText(
           text,
         );
       }
