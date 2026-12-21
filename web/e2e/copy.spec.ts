@@ -115,6 +115,174 @@ test("docs buttons: module, path, declaration, instance; Copied is polite", asyn
   expect(await text(inst)).toMatch(/^(data |type )?instance /);
 });
 
+test("copy icons: at least 24x24, no words, a check after a press (D-421)", async ({
+  page,
+  startServer,
+  docsProject,
+}) => {
+  await docs(page, startServer, docsProject.root);
+  await page.locator("main h1").hover();
+  const module = page
+    .locator("main")
+    .getByRole("button", { name: "Copy module name Shapes" });
+  await expect(module).toHaveCSS("opacity", "1");
+  for (const b of [module, headerCopy(page)]) await iconOk(b);
+  // The header button: copy icon, then a check, then the icon again.
+  const h = headerCopy(page);
+  const before = await h.boundingBox();
+  await expect(h.locator('[data-icon="copy"]')).toBeVisible();
+  await stubWriteText(page);
+  await h.click();
+  await expect(h.locator('[data-icon="check"]')).toBeVisible();
+  await expect(status(page)).toHaveText(/^Copied /);
+  expect(await h.boundingBox()).toEqual(before);
+  await expect(h.locator('[data-icon="copy"]')).toBeVisible();
+  // No "copy" word in what is shown (the status line is feedback).
+  const words = await page.locator("header, main").evaluateAll((els) =>
+    els
+      .map((e) => {
+        const c = e.cloneNode(true) as HTMLElement;
+        c.querySelector(".keys-status")?.remove();
+        return c.textContent ?? "";
+      })
+      .join("\n"),
+  );
+  expect(words).not.toMatch(/\bcop(y|ied)\b/i);
+});
+
+test("copy icon tip: the full name on hover and focus, Esc hides", async ({
+  page,
+  startServer,
+  docsProject,
+}) => {
+  await docs(page, startServer, docsProject.root);
+  const h = headerCopy(page);
+  await h.hover();
+  await expect(h).toHaveAttribute("data-tip", "Copy location");
+  await expect(
+    h.evaluate((e) => getComputedStyle(e, "::after").display),
+  ).resolves.toBe("block");
+  await page.keyboard.press("Escape");
+  await expect(async () => {
+    expect(
+      await h.evaluate((e) => getComputedStyle(e, "::after").display),
+    ).toBe("none");
+  }).toPass();
+});
+
+// A copy icon: at least 24x24, no text, no ::before word.
+async function iconOk(b: Locator): Promise<void> {
+  const box = await b.boundingBox();
+  expect(box?.width).toBeGreaterThanOrEqual(24);
+  expect(box?.height).toBeGreaterThanOrEqual(24);
+  expect(await b.innerText()).toBe("");
+  expect(
+    await b.evaluate((e) => getComputedStyle(e, "::before").content),
+  ).toMatch(/^(none|normal)$/);
+}
+
+test("copy icons: size and no words on /changes, a tree row, refs", async ({
+  page,
+  startServer,
+  semanticProject,
+  linksProject,
+}) => {
+  // Changes entries.
+  const changes = await startServer({
+    root: semanticProject.root,
+    diff: "HEAD~1..HEAD",
+  });
+  await changes.waitForLog(/indexing: done/, 20_000);
+  await page.goto(changes.base + "changes");
+  const entry = page.locator("#main section.change-entry").first();
+  await expect(entry).toBeVisible();
+  await entry.hover();
+  const eb = entry.locator(".change-actions .copy-button").first();
+  await expect(eb).toHaveCSS("opacity", "1");
+  await iconOk(eb);
+  // A tree row, hovered.
+  const server = await startServer({ root: linksProject.root });
+  await page.goto(server.base);
+  await showFiles(page);
+  await page.getByRole("button", { name: "Links", exact: true }).click();
+  const link = page.getByRole("link", { name: "Main.hs" });
+  await link.hover();
+  const tb = page.locator("nav button[aria-label='Copy path Links/Main.hs']");
+  await expect(tb).toHaveCSS("opacity", "1");
+  await iconOk(tb);
+  // Refs: the group buttons.
+  await page.goto(server.base + "refs/tree/Links.Types?decl=val%3Aarea");
+  const group = page.locator("main .refs-group").first();
+  await expect(group).toBeVisible();
+  const rb = group.locator(".copy-button").first();
+  await rb.locator("xpath=..").hover();
+  await expect(rb).toHaveCSS("opacity", "1");
+  await iconOk(rb);
+  const words = await page.evaluate(
+    () => (document.querySelector("main") as HTMLElement).innerText,
+  );
+  expect(words).not.toMatch(/\bcop(y|ied)\b/i);
+});
+
+test("an in-page copy button: keyboard focus shows the tip, a press shows the check", async ({
+  page,
+  startServer,
+  docsProject,
+}) => {
+  await docs(page, startServer, docsProject.root);
+  const b = page.locator("main .decl-actions .copy-button").first();
+  await page.keyboard.press("Tab");
+  await b.focus();
+  await expect(async () => {
+    expect(
+      await b.evaluate((e) => getComputedStyle(e, "::after").display),
+    ).toBe("block");
+  }).toPass();
+  const tip = await b.getAttribute("data-tip");
+  expect(tip).toMatch(/^Copy .+\nKey: y$/);
+  await b.click();
+  await expect(b).toHaveAttribute("data-state", "copied");
+  await expect(b.locator('[data-icon="check"]')).toBeVisible();
+  await expect(b.locator('[data-icon="copy"]')).toBeHidden();
+  await expect(b).not.toHaveAttribute("data-state", "copied");
+});
+
+test("320 px: a long copy tip stays inside the window", async ({
+  page,
+  startServer,
+  docsProject,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await docs(page, startServer, docsProject.root);
+  const long = "Copy " + "Some.Very.Long.Module.Name.".repeat(8) + "x";
+  for (const sel of [
+    "main .copy-host > .copy-button",
+    "main .decl-actions .copy-button",
+  ]) {
+    const b = page.locator(sel).first();
+    await b.evaluate((e, t) => e.setAttribute("data-tip", t), long);
+    await b.scrollIntoViewIfNeeded();
+    await b.focus();
+    await page.keyboard.press("Tab");
+    await b.focus();
+    await expect(async () => {
+      const r = await b.evaluate((e) => {
+        const cs = getComputedStyle(e, "::after");
+        const box = e.getBoundingClientRect();
+        const w = parseFloat(cs.width);
+        const left = parseFloat(cs.left);
+        const x0 = Number.isNaN(left) ? box.right - w : box.left + left;
+        return { w, x0, x1: x0 + w, vw: innerWidth, d: cs.display };
+      });
+      expect(r.d).toBe("block");
+      expect(r.w).toBeLessThanOrEqual(r.vw - 32 + 1);
+      expect(r.x0).toBeGreaterThanOrEqual(-1);
+      expect(r.x1).toBeLessThanOrEqual(r.vw + 1);
+    }).toPass();
+  }
+  await noSideways(page);
+});
+
 test("docs: y on a declaration and on a nested item; nothing to copy", async ({
   page,
   startServer,
@@ -404,7 +572,10 @@ test("Copy location on Home: there but off, says why (D-363)", async ({
   ).toBeVisible();
   const b = page.getByRole("button", { name: "Copy location", exact: true });
   await expect(b).toHaveAttribute("aria-disabled", "true");
-  await expect(b).toHaveAttribute("data-tip", "No location here.");
+  await expect(b).toHaveAttribute(
+    "data-tip",
+    "Copy location\nNo location here.",
+  );
   await expect(b).toHaveAccessibleDescription("No location here.");
   // Playwright won't click an aria-disabled button: the keyboard.
   await b.focus();

@@ -199,6 +199,12 @@ describe("design tokens: contrast (SPEC §5.4, tokens.css header)", () => {
     ["fg", "surface"],
     ["compare", "surface"],
     ["compare", "bg"],
+    // Copy icon (D-421): muted, and fg on hover, on the page and the
+    // surface (popover, sidebar).
+    ["muted", "bg"],
+    ["muted", "surface"],
+    ["fg", "bg"],
+    ["fg", "surface"],
   ];
 
   it.each(uiPairs)("non-text %s on %s is >= 3:1 in both themes", (a, b) => {

@@ -81,7 +81,7 @@ test("actions: short labels, full names", async ({
     ["Show source\nKey: s", "s"],
     ["Go to source\nKey: 2", "2"],
     ["Find references\nKeys: g then r", null],
-    ["Key: y", "y"],
+    ["Copy area\nKey: y", "y"],
   ]);
   await expect(sub).toHaveAttribute(
     "data-tip",

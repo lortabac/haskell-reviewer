@@ -273,7 +273,7 @@ describe("module page", () => {
       "Show source\nKey: s",
       "Go to source\nKey: 2",
       "Find references\nKeys: g then r",
-      "Key: y",
+      "Copy area\nKey: y",
     ]);
   });
 

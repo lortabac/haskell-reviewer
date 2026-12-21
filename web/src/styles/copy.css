@@ -1,15 +1,18 @@
-/* Copy buttons (D-299): shown on hover and focus. The word is CSS
-   content and not selectable, so it never gets into a copy. */
+/* Copy buttons (D-299, D-421): an icon, shown on hover and focus. No
+   text, so a copied selection never has one. At least 24x24. Quiet
+   look, as the header's buttons (D-419). */
 .copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  min-height: 24px;
   margin-left: var(--space-2);
-  padding: 0 var(--space-1);
-  font: inherit;
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
-  font-weight: normal;
-  line-height: 1.4;
+  padding: 0;
   color: var(--color-muted);
-  background: var(--color-bg);
+  background: transparent;
   border: 1px solid var(--color-border);
   border-radius: 4px;
   cursor: pointer;
@@ -18,12 +21,36 @@
   -webkit-user-select: none;
 }
 
-.copy-button::before {
-  content: "copy";
+/* The tip wraps, as the header's: a long name stays in the window. */
+.copy-button[data-tip]::after {
+  width: max-content;
+  max-width: min(40ch, calc(100vw - 2rem), var(--tip-max, 100vw));
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
-.copy-button[data-state="copied"]::before {
-  content: "copied";
+.copy-button:hover {
+  color: var(--color-fg);
+  border-color: var(--color-muted);
+}
+
+.copy-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.copy-button .icon {
+  flex: none;
+}
+
+/* The check shows for a moment after a copy; same box, same colour. */
+.copy-button > [data-icon="check"],
+.copy-button[data-state="copied"] > [data-icon="copy"] {
+  display: none;
+}
+
+.copy-button[data-state="copied"] > [data-icon="check"] {
+  display: block;
 }
 
 :hover > .copy-button,
@@ -58,8 +85,25 @@
 
 /* A tree row: the link and the button on one line. */
 .tree-row {
+  position: relative;
   display: flex;
   align-items: baseline;
+}
+
+/* The tip spans the row, below it, wrapped (as a rename's tip). */
+.tree-row > .copy-button {
+  position: static;
+}
+
+.tree-row > .copy-button[data-tip]::after {
+  top: 100%;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: none;
+  margin-top: 2px;
+  margin-bottom: 0;
 }
 
 .tree-row > .tree-file {
@@ -71,4 +115,14 @@
 .tree-row > .copy-button {
   flex: none;
   margin-left: 0;
+}
+
+/* A heading's button: the tip goes below, not up under the header. */
+.copy-host > .copy-button[data-tip]::after {
+  top: 100%;
+  bottom: auto;
+  left: auto;
+  right: 0;
+  margin-top: 2px;
+  margin-bottom: 0;
 }

@@ -4,6 +4,8 @@
 // or focus moves.
 // Only then it is ours (preventDefault, so it does not also clear a
 // selection); with no tip on screen, Esc goes on as usual.
+import { setVar } from "./cssom";
+
 const TIP = "[data-tip]";
 
 // Does the CSS show its tip now? (Same rule as the CSS.)
@@ -29,14 +31,27 @@ const keyFocused = new WeakSet<Element>();
 function place(el: Element, win: Window | null): void {
   if (win === null) return;
   el.removeAttribute("data-tip-side");
+  if (el instanceof HTMLElement) setVar(el, "--tip-max", "");
   win.requestAnimationFrame(() => {
     const w = Number.parseFloat(win.getComputedStyle(el, "::after").width);
     if (Number.isNaN(w)) return;
-    if (
-      el.getBoundingClientRect().left + w >
-      win.document.documentElement.clientWidth
-    ) {
-      el.setAttribute("data-tip-side", "right");
+    const vw = win.document.documentElement.clientWidth;
+    const r = el.getBoundingClientRect();
+    if (r.left + w <= vw) return;
+    el.setAttribute("data-tip-side", "right");
+    // Copy buttons only (the other tips ignore --tip-max). Not enough
+    // room on either side (a narrow window): the tip takes the wider
+    // side and wraps there (--tip-max, copy.css). A heading's button
+    // always grows left (copy.css), so its room is the left one.
+    if (el instanceof HTMLElement && el.matches(".copy-button")) {
+      if (r.right - w >= 0) return;
+      const growsLeft = el.matches(".copy-host > .copy-button");
+      const roomRight = vw - r.left;
+      if (!growsLeft && roomRight > r.right) {
+        el.removeAttribute("data-tip-side");
+      }
+      const room = growsLeft ? r.right : Math.max(r.right, roomRight);
+      setVar(el, "--tip-max", `${room - 4}px`);
     }
   });
 }
