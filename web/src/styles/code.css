@@ -7,6 +7,37 @@
   --code-find-bar: inset 3px 0 0 var(--color-focus);
 }
 
+/* The code fills the window (D-420; main is a column, frame.css). The
+   text takes the rest of main; in it, the box's wrapper takes what the
+   notes and the toolbar leave, at least 12rem. The box is placed in
+   the wrapper (absolute), so its rows never make the page taller: it
+   is as tall as its rows, at most the wrapper, so a short file stays
+   short. The wrapper reaches main's sides. file-text: also the diff's
+   diff-text. */
+.file-text {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-text > :not(.code-wrap) {
+  flex: none;
+}
+
+.file-text > .code-wrap {
+  flex: 1 0 auto;
+  min-height: 12rem;
+  margin-inline: calc(-1 * var(--main-pad-x, 0px));
+}
+
+.file-text > .code-wrap > .code-view {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  max-height: 100%;
+}
+
 /* Find (source/FindBar.tsx): the buttons, the bar on its own row, the
    hint. */
 .code-toolbar {
@@ -28,6 +59,27 @@
   flex: 1 1 100%;
   min-width: 0;
   color: var(--color-muted);
+}
+
+/* Room for it at the right of the buttons (D-420): two short lines.
+   Decided by main's width, not by wrapping: the References button's
+   width follows the cursor, and the rows (so the box) must not. The
+   bars and the References note go under both. 67rem: the widest
+   source row (References at 28ch, "Outline (9999)", CI's wider font)
+   plus the hint. */
+@container code-main (width >= 67rem) {
+  .code-hint {
+    flex: 0 0 21rem;
+    margin-left: auto;
+    line-height: 1.25;
+    text-align: right;
+  }
+
+  .code-find-bar,
+  .code-refs-bar,
+  .code-refs-note {
+    order: 1;
+  }
 }
 
 /* On a row of its own, under the buttons (D-366). */
@@ -88,26 +140,17 @@
   color: var(--color-muted);
 }
 
-/* The scroll box: both ways. As tall as the file, but at most the
-   window less the header, the path and the toolbar (two lines) and a
-   bit of room below (16rem in all). Fonts differ, so the page may
-   still scroll a little. */
+/* The scroll box: both ways (D-275). Its height comes from the
+   wrapper (D-420, above). No frame: a rule on top, under the toolbar. */
 .code-view {
   position: relative;
   --code-gutter: calc(var(--code-digits, 1) * 1ch + 2 * var(--space-2));
   --code-mark-width: 1.5ch;
-  max-height: max(12rem, calc(100dvh - 16rem - var(--code-bar-room, 0rem)));
   overflow: auto;
   overflow-anchor: none;
-  border: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-border);
   background: var(--color-surface);
   font-family: var(--font-mono);
-}
-
-/* An open find or refs bar is a row of its own (D-366): the box gives
-   up that row, so the page doesn't grow. */
-#main:has(.code-find-bar:not([hidden]), .code-refs-bar:not([hidden])) {
-  --code-bar-room: 2.5rem;
 }
 
 /* As tall as all rows, as wide as the widest line, so the scrollbars
@@ -531,4 +574,64 @@
 
 .code-refs-note:empty {
   display: none;
+}
+
+/* The outline popup (source/OutlineButton.tsx, D-420). Only the list
+   scrolls. The current entry: bold and a bar, not colour alone. */
+.outline-count {
+  display: inline-block;
+  min-width: 6ch;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+.outline-button[aria-disabled="true"] {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.outline-popup {
+  width: max-content;
+  max-width: min(40rem, calc(100vw - 1rem));
+  max-height: min(28rem, 60dvh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.outline-list {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+
+.outline-entry {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0 var(--space-2) 0 var(--space-3);
+}
+
+.outline-name,
+.outline-label {
+  font-family: var(--font-mono);
+}
+
+.outline-line {
+  flex: none;
+  white-space: nowrap;
+}
+
+.outline-current {
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--color-fg);
+}
+
+.outline-popup a:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .outline-current {
+    border-left: 3px solid CanvasText;
+  }
 }

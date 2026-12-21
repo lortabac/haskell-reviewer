@@ -386,7 +386,9 @@ const cursorRow = (page: Page): Locator =>
 async function openSource(page: Page, base: string, hash: string) {
   await page.goto(base + "src/tree/R.hs" + hash);
   // The outline: the place is kept by declaration.
-  await expect(page.locator("main .code-outline")).toBeVisible();
+  await expect(
+    page.locator("main .outline-button:not([aria-disabled])"),
+  ).toBeVisible();
 }
 
 test("source: lines put in above, Reload: the same code line", async ({
@@ -638,7 +640,9 @@ for (const view of ["diff", "source"] as const) {
     const box = page.locator("main .code-view");
     await expect(box.locator(".code-row").first()).toBeVisible();
     if (view === "source") {
-      await expect(page.locator("main .code-outline")).toBeVisible();
+      await expect(
+        page.locator("main .outline-button:not([aria-disabled])"),
+      ).toBeVisible();
     }
     await settle(page);
     await box.locator(".code-row").nth(1).locator(".code-cell").last().click();
@@ -763,7 +767,9 @@ test("source: scrolled, never clicked: the same top line (T17a review N3)", asyn
   await writeFile(join(project.root, "L.hs"), long(""));
   const server = await startServer({ root: project.root });
   await page.goto(server.base + "src/tree/L.hs");
-  await expect(page.locator("main .code-outline")).toBeVisible();
+  await expect(
+    page.locator("main .outline-button:not([aria-disabled])"),
+  ).toBeVisible();
   const box = page.locator("main .code-view");
   const top = () =>
     box.evaluate((b) => {

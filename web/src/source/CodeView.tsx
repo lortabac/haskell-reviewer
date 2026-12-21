@@ -503,11 +503,22 @@ export function CodeView(props: CodeViewProps): JSX.Element {
       sel.extend(p[0], p[1]);
     }
   };
+  // Above the box (-1), below it (1), else 0. The box may end at the
+  // window's bottom (D-420), and the pointer can't go below the window:
+  // its last few pixels count as below.
+  const pastEdge = (y: number): -1 | 0 | 1 => {
+    const b = box.getBoundingClientRect();
+    // clientHeight: not under a sideways page scrollbar.
+    const bottom = Math.min(
+      b.bottom,
+      document.documentElement.clientHeight - 4,
+    );
+    return y < b.top ? -1 : y > bottom ? 1 : 0;
+  };
   const dragStep = () => {
     const d = linkDrag;
     if (d === undefined) return;
-    const b = box.getBoundingClientRect();
-    const dy = d.y < b.top ? -1 : d.y > b.bottom ? 1 : 0;
+    const dy = pastEdge(d.y);
     if (dy === 0) {
       clearInterval(dragTimer);
       dragTimer = undefined;
@@ -525,8 +536,7 @@ export function CodeView(props: CodeViewProps): JSX.Element {
     }
     linkDrag = { x: e.clientX, y: e.clientY };
     extendTo(e.clientX, e.clientY);
-    const b = box.getBoundingClientRect();
-    const out = e.clientY < b.top || e.clientY > b.bottom;
+    const out = pastEdge(e.clientY) !== 0;
     if (out && dragTimer === undefined) dragTimer = setInterval(dragStep, 50);
   };
   function endDrag(): void {

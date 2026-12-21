@@ -675,12 +675,15 @@ function DiffPage(props: { path: string }): JSX.Element {
       </Match>
       <Match when={true}>
         <PageTitle text={props.path} />
-        <FileStepButtons />
-        <div class="copy-host">
-          <CopyButton text={() => props.path} label="Copy path" />
-          <h1 class="file-path" tabindex="-1" ref={(el) => (heading = el)}>
-            {props.path}
-          </h1>
+        {/* The heading row: the steps float right of the path. */}
+        <div class="file-head">
+          <FileStepButtons />
+          <div class="copy-host">
+            <CopyButton text={() => props.path} label="Copy path" />
+            <h1 class="file-path" tabindex="-1" ref={(el) => (heading = el)}>
+              {props.path}
+            </h1>
+          </div>
         </div>
         {/* One toolbar for rows and no rows (too slow, -w): a flip
             keeps the View menu, and focus on it. */}
@@ -1400,7 +1403,8 @@ function DiffBody(props: {
     onCleanup(() => wrap.removeEventListener("click", onClick));
   });
 
-  // file-text and diff-text: test hooks, no style.
+  // file-text: the code page's layout (code.css, frame.css); diff-text:
+  // a test hook.
   return (
     <div class="file-text diff-text" ref={(el) => (wrap = el)}>
       <p class="sr-only" role="status">

@@ -9,7 +9,7 @@ import {
   themes,
 } from "./support/a11y";
 import { type At, copy, recordCopies, select, textSlice } from "./support/copy";
-import { expect, tabKey, test } from "./support/fixtures";
+import { expect, test } from "./support/fixtures";
 import { hlHs, hlLine, litLhs } from "./support/project";
 
 // Each --color-hl-* token: [light, dark] as rgb().
@@ -105,7 +105,7 @@ for (const [i, t] of themes.entries()) {
     await expect(
       row(page, hlLine("astral =")).locator(".code-cell"),
     ).toHaveText('astral = "\u{1d465}" ++\t"y"');
-    await page.locator(".code-outline summary").click();
+    await page.locator("main .outline-button").click();
     await axe(page, `highlighted source, ${t.scheme}`);
   });
 }
@@ -130,35 +130,39 @@ test("outline markers link to the docs", async ({
   await expect(page.locator("main h1")).toHaveText("Hl");
 });
 
-test("the outline list, by keyboard", async ({
+test("the outline popup, by keyboard", async ({
   page,
   startServer,
   hlProject,
-  browserName,
 }) => {
   const server = await startServer({ root: hlProject.root });
   await open(page, server.base + "src/tree/Hl.hs");
-  const tab = tabKey(browserName);
-  const summary = page.locator(".code-outline summary");
-  await expect(summary).toHaveText(/^Outline \(\d+\)$/);
-  // Right after the line (the view's one stop) in Tab order.
-  await view(page).locator(".code-cell[tabindex='0']").focus();
-  await page.keyboard.press(tab);
-  await expect(summary).toBeFocused();
-  // Open: Tab goes to the first entry.
+  const button = page.locator("main .outline-button");
+  await expect(button).toHaveText(/^Outline \(\d+\) ▾$/);
+  await button.focus();
+  await expect(button).toBeFocused();
   await page.keyboard.press("Enter");
   const nav = page.getByRole("navigation", { name: "Outline" });
   await expect(nav).toBeVisible();
-  await page.keyboard.press(tab);
-  await expect(nav.getByRole("link").first()).toBeFocused();
+  // On the entry around the cursor (line 1: the first), marked.
+  const current = nav.locator('[aria-current="location"]');
+  await expect(current).toHaveCount(1);
+  await expect(current).toBeFocused();
   // "sorted"'s line link marks its line.
   const item = nav.getByRole("listitem").filter({ hasText: "sorted" });
-  await item.getByRole("link", { name: /^line \d+$/ }).focus();
+  await page.keyboard.press("s");
+  await expect(item.getByRole("link", { name: /^line \d+$/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`#L${hlLine("sorted ::")}$`));
   await expect(view(page).locator(".code-line-target")).toHaveCount(1);
+  await expect(nav).toBeHidden();
   // Its name goes to the docs.
-  await item.getByRole("link", { name: "sorted", exact: true }).focus();
+  await button.click();
+  await expect(item.getByRole("link", { name: /^line \d+$/ })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(
+    item.getByRole("link", { name: "sorted", exact: true }),
+  ).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(server.base + "docs/tree/Hl#val%3Asorted");
 });
@@ -170,7 +174,7 @@ test("the outline shows an instance as written", async ({
 }) => {
   const server = await startServer({ root: hlProject.root });
   await open(page, server.base + "src/tree/Hl.hs");
-  await page.locator(".code-outline summary").click();
+  await page.locator("main .outline-button").click();
   const nav = page.getByRole("navigation", { name: "Outline" });
   await expect(
     nav.getByRole("listitem").filter({ hasText: "instance" }),
@@ -303,7 +307,9 @@ for (const width of [1280, 320]) {
     expect(before).toBeDefined();
     release();
     await expect(view(page).locator(".hl-keyword").first()).toBeVisible();
-    await expect(page.locator(".code-outline")).toBeVisible();
+    await expect(
+      page.locator("main .outline-button:not([aria-disabled])"),
+    ).toBeVisible();
     expect(await top()).toBe(before);
     await expect(row(page, 1)).toBeInViewport();
   });

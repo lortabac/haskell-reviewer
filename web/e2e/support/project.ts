@@ -415,6 +415,68 @@ export async function makeHlProject(): Promise<Project> {
   };
 }
 
+// A project for the outline popup (D-420): Outline.hs has 90
+// top-level functions, three lines each from line 3 (signature,
+// equation, blank). Names cycle through a word list, then the number:
+// alpha1, bravo2, ... Also a text file and a Markdown file (no
+// outline).
+const outlineWords = [
+  "alpha",
+  "bravo",
+  "charlie",
+  "delta",
+  "echo",
+  "foxtrot",
+  "golf",
+  "hotel",
+  "india",
+  "juliet",
+  "kilo",
+  "lima",
+  "mike",
+  "november",
+  "oscar",
+  "papa",
+  "quebec",
+  "romeo",
+  "sierra",
+  "tango",
+  "uniform",
+  "victor",
+  "whiskey",
+  "xray",
+  "yankee",
+  "zulu",
+];
+
+// The name of entry i (1-based) and its line.
+export const outlineName = (i: number): string =>
+  `${outlineWords[(i - 1) % outlineWords.length]!}${i}`;
+export const outlineLine = (i: number): number => 3 + 3 * (i - 1);
+
+export const outlineHs = [
+  "module Outline where",
+  "",
+  ...Array.from({ length: 90 }, (_, k) => {
+    const n = outlineName(k + 1);
+    return [`${n} :: Int`, `${n} = ${k + 1}`, ""];
+  }).flat(),
+].join("\n");
+
+export async function makeOutlineProject(): Promise<Project> {
+  const root = await mkdtemp(join(tmpdir(), "hr-e2e-"));
+  git(root, "init", "-q");
+  await put(root, "Outline.hs", outlineHs);
+  await put(root, "notes.txt", "Just text.\n");
+  await put(root, "README.md", "# Notes\n\nNo code here.\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "fixture");
+  return {
+    root,
+    remove: () => rm(root, { recursive: true, force: true }),
+  };
+}
+
 // A project for source links (T08b): a cross-module use, a definition
 // with a signature and two equations, a local binder, an exact and a
 // heuristic external, a field of two types (a guess), and 200 lines of

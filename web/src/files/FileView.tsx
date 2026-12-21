@@ -6,7 +6,6 @@ import {
   createMemo,
   createResource,
   createSignal,
-  For,
   type JSX,
   Match,
   on,
@@ -19,7 +18,7 @@ import {
 import { getCbor } from "../api/client";
 import { decodeFileView, type FileView as View } from "../api/files";
 import { docsHref } from "../api/module";
-import { type LexedSource, type OutlineEntry } from "../api/source";
+import { type LexedSource } from "../api/source";
 import { useDiffLink } from "../diff/link";
 import { FileStepButtons } from "../diff/FileStepButtons";
 import { KeyButton } from "../ui/KeyButton";
@@ -62,6 +61,11 @@ import { FindBar, type FindHandle } from "../source/FindBar";
 import { createKeepLanding } from "../source/createKeepLanding";
 import { isCodeJump, shouldReland } from "../source/landing";
 import { onLeaveClick, originOf, saveOrigin } from "../source/origin";
+import {
+  noOutline,
+  OutlineButton,
+  outlineLoading,
+} from "../source/OutlineButton";
 import { RefsBar, type RefsHandle } from "../source/RefsBar";
 import { utf16Cols } from "../source/columns";
 import { highlightDecor, highlightedLine } from "../source/decor";
@@ -83,6 +87,7 @@ import { listState, otherFile, pathTarget, sourceTarget } from "./otherSide";
 import {
   apiFileUrl,
   hrefFor,
+  isHaskellPath,
   isMarkdownPath,
   lineHash,
   lineHref,
@@ -129,9 +134,12 @@ function FilePage(props: { path: string }): JSX.Element {
     return r?.kind === "ok" ? r.value : undefined;
   };
   useAnswerGeneration(() => view()?.generation);
+  // A plain answer: no outline will come (not a module, say).
+  const [plain, setPlain] = createSignal(false);
   const lexed = createSource(
     () => props.path,
     () => view()?.generation,
+    { onPlain: () => setPlain(true) },
   );
   // Docs / Source in the header. The module from the tree, else from
   // the highlight's answer.
@@ -205,12 +213,15 @@ function FilePage(props: { path: string }): JSX.Element {
   return (
     <Show when={!notFound()} fallback={<NotFound />}>
       <PageTitle text={props.path} />
-      <FileStepButtons />
-      <div class="copy-host">
-        <CopyButton text={() => props.path} label="Copy path" />
-        <h1 class="file-path" tabindex="-1">
-          {props.path}
-        </h1>
+      {/* The heading row: the steps float right of the path. */}
+      <div class="file-head">
+        <FileStepButtons />
+        <div class="copy-host">
+          <CopyButton text={() => props.path} label="Copy path" />
+          <h1 class="file-path" tabindex="-1">
+            {props.path}
+          </h1>
+        </div>
       </div>
       <Show when={banner()}>{(b) => <p class="file-banner">{b()}</p>}</Show>
       {/* Read from disk, and git would filter it (D-335). */}
@@ -230,6 +241,7 @@ function FilePage(props: { path: string }): JSX.Element {
               v,
               props.path,
               lexed,
+              plain,
               (f) => {
                 docsAt = f;
               },
@@ -254,6 +266,7 @@ function body(
   v: View,
   path: string,
   source: () => LexedSource | undefined,
+  plain: () => boolean,
   setDocsAt: (f: (() => ViewTarget | undefined) | undefined) => void,
   setDiffHooks: (f: DiffHooks | undefined) => void,
   setLeave: (f: (() => void) | undefined) => void,
@@ -265,6 +278,7 @@ function body(
           text={v.text}
           path={path}
           source={source()}
+          plain={plain()}
           generation={v.generation}
           setDocsAt={setDocsAt}
           setDiffHooks={setDiffHooks}
@@ -338,6 +352,8 @@ function FileText(props: {
   text: string;
   path: string;
   source: LexedSource | undefined;
+  // The server said plain: no highlight, so no outline.
+  plain?: boolean;
   generation: number;
   setDocsAt?: (f: (() => ViewTarget | undefined) | undefined) => void;
   setDiffHooks?: (f: DiffHooks | undefined) => void;
@@ -426,6 +442,23 @@ function FileText(props: {
   // A same-file link was followed: where the cursor goes, once the
   // hash changes (D-284).
   let jump: { line: number; col: number } | undefined;
+  // An outline line link was followed: focus goes to that line.
+  let outlineJump: number | undefined;
+  const outlineLine = (n: number, e: MouseEvent, a: HTMLAnchorElement) => {
+    const ap = api;
+    if (ap === undefined) return;
+    if (a.hash === location.hash) {
+      // Same URL: no navigation, so move here; then the page, if the
+      // view is off screen (as a landing does).
+      e.preventDefault();
+      ap.focusLine(n);
+      ap.scrollToLine(n, "center");
+      requestAnimationFrame(() => {
+        const r = ap.row(n);
+        if (r !== undefined) bringOnPage(r);
+      });
+    } else outlineJump = n;
+  };
   // Where a refs link landed before the highlight came.
   let land: { line: number; col: number } | undefined;
   // Before we leave for a link: Back comes to the cursor (D-339).
@@ -545,6 +578,9 @@ function FileText(props: {
     // The state too: a link to the line already in the URL (same
     // hash, new state) is a new landing.
     on([marks, () => location.state], ([marked]) => {
+      // Read once per landing, even one that returns early.
+      const oj = outlineJump;
+      outlineJump = undefined;
       const a = api;
       if (a !== undefined && keepLanding.land(a)) return;
       // Back to an origin with no hash: line 1 (D-339).
@@ -592,7 +628,7 @@ function FileText(props: {
         // No highlight yet: the token is no link. When it comes, once
         // more, if nothing else moved the cursor meanwhile.
         if (untrack(hl) === undefined) land = { line: m.from, col };
-      } else if (a.hasFocus() || codeJump) {
+      } else if (oj === m.from || a.hasFocus() || codeJump) {
         a.focusLine(m.from);
       } else a.setCursor(m.from);
       a.scrollToLine(m.from, "center");
@@ -793,7 +829,7 @@ function FileText(props: {
     wrap.addEventListener("click", onLinkClick);
     onCleanup(() => wrap.removeEventListener("click", onLinkClick));
   });
-  // file-text: a test hook, no style.
+  // file-text: the code page's layout (code.css, frame.css).
   return (
     <div class="file-text" ref={(el) => (wrap = el)}>
       <p class="sr-only" role="status">
@@ -819,6 +855,20 @@ function FileText(props: {
               {stepTexts.nextChange}
             </KeyButton>
           </Show>
+          <OutlineButton
+            entries={outline()}
+            why={
+              hl() === undefined &&
+              props.plain !== true &&
+              isHaskellPath(props.path)
+                ? outlineLoading
+                : noOutline
+            }
+            docs={docs}
+            line={line}
+            cursorLine={() => api?.cursor().line}
+            onLine={outlineLine}
+          />
           {/* Last: its width changes with the cursor (D-366). */}
           <RefsBar
             hl={hl}
@@ -834,39 +884,6 @@ function FileText(props: {
         </FindBar>
       </Show>
       {view}
-      {/* After the view: it comes late, and must not push the view. */}
-      <Show when={outline()} keyed>
-        {(entries) => <Outline entries={entries} docs={docs} line={line} />}
-      </Show>
     </div>
-  );
-}
-
-// The outline as a list, for the keyboard: the gutter markers are not
-// Tab stops (one stop in the view, G7). Each entry: its docs, its line.
-function Outline(props: {
-  entries: readonly OutlineEntry[];
-  docs: (id: string) => string | undefined;
-  // The href of line n.
-  line: (n: number) => string;
-}): JSX.Element {
-  return (
-    <details class="code-outline">
-      <summary>Outline ({props.entries.length})</summary>
-      <nav aria-label="Outline">
-        <ul>
-          <For each={props.entries}>
-            {(e) => (
-              <li>
-                <Show when={props.docs(e[1])} fallback={e[2]}>
-                  {(href) => <a href={href()}>{e[2]}</a>}
-                </Show>{" "}
-                <a href={props.line(e[3])}>line {e[3]}</a>
-              </li>
-            )}
-          </For>
-        </ul>
-      </nav>
-    </details>
   );
 }

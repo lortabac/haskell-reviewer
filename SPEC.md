@@ -585,9 +585,21 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
   references bar closes. Esc removes the mark; find is not prefilled
   (D-310).
 - A gutter outline shows the top-level declarations, with a link from each
-  back to the docs view. The same list, collapsed under the view
-  ("Outline (N)"), is the keyboard way in: each entry links to its docs
-  and its line (D-282).
+  back to the docs view. The toolbar's "Outline (N)" button opens the
+  same list in a popup, the keyboard way in: each entry links to its
+  docs and its line. It opens on the entry around the cursor, marked.
+  Arrows, Home and End move through it and first letters jump. Esc or a
+  press outside closes it. A line link puts focus on the line. A file
+  with no outline has the button off, with the reason; a Haskell file
+  says "The outline isn't in yet." until the server's highlight answer
+  comes (D-282, D-420).
+- **Layout** (D-420): the code box fills the window under the header,
+  the heading row and the toolbar. It is as tall as its lines, up to the
+  room left, which is at least 12rem; in a shorter window the page
+  scrolls. It is its own scroll box,
+  both ways (D-275). It has no frame and reaches the sides of the main
+  view, with a rule above it. An open find or references bar takes a row
+  from the box; the top line stays.
 - **Find in file** (D-70): `f`, or a toolbar button, opens a find bar that
   searches the whole file, with a match count announced to screen readers.
   Views are virtualised (§11.7), so the browser's own find (Ctrl-F, left
@@ -597,11 +609,12 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
   The search is literal and smart case; Enter and Shift+Enter go to the
   next and previous match (D-288).
 - **Toolbar** (D-366): Find, Previous change, Next change (diff mode, a
-  file with changes), References. References is last: its text changes
-  with the cursor, so it moves nothing; it is cut at 28ch, the full text
-  in its name (and in its tip when it is cut). The find bar and the
-  local references bar open on a row of their own under the buttons, the
-  hint under them. Keys are in the tips, not the labels. Previous file /
+  file with changes), Outline, References. References is last: its text
+  changes with the cursor, so it moves nothing; it is cut at 28ch, the
+  full text in its name (and in its tip when it is cut). The find bar
+  and the local references bar open on a row of their own under the
+  buttons. The hint sits at the right of the buttons' row when the main
+  view is at least 67rem wide, else on its own row (D-420). Keys are in the tips, not the labels. Previous file /
   Next file sit by the page heading (D-367).
 - In diff mode, changed lines carry gutter markers, and `4` (M4; also the
   header's Diff item, D-379) opens the diff view at the cursor's line on this
@@ -626,6 +639,7 @@ The whole file, syntax-highlighted (§5.6), with line numbers.
 ### 4.5 Diff view
 
 Available in diff mode only. It shows the textual diff file by file.
+- Layout as §4.4 (D-420); side by side too. No outline here.
 - Layouts: **unified** and **side-by-side**, toggled globally and
   remembered across sessions (the `diffLayout` preference, default
   unified; D-345). The View menu's Layout items (Unified, Side by side)
@@ -687,7 +701,8 @@ Available in diff mode only. It shows the textual diff file by file.
   file", "Ignore whitespace" and the Layout items. Too slow, or `-w`
   with no rows: only View, where only Ignore whitespace is on ("No
   lines here."). No rows at all (binary, notes only): no toolbar. The
-  find bar opens on a row of its own. Keys are in the tips (D-365).
+  find bar opens on a row of its own. The hint as in §4.4. Keys are in
+  the tips (D-365).
 - Option to ignore whitespace-only changes (as git's `-w`): "Ignore
   whitespace" in the View menu sets `?ws=ignore`, as a new history entry
   that keeps the hash and the other query params (D-342).

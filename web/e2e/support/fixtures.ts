@@ -15,6 +15,7 @@ import {
   makeDocsProject,
   makeDiffViewProject,
   makeMarksProject,
+  makeOutlineProject,
   makeEditsProject,
   makeHlProject,
   makeLinksProject,
@@ -115,6 +116,7 @@ interface WorkerFixtures {
   diffviewProject: Project;
   marksProject: Project;
   searchProject: Project;
+  outlineProject: Project;
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
@@ -222,6 +224,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
       const p = await makeSearchProject();
+      await use(p);
+      await p.remove();
+    },
+    { scope: "worker" },
+  ],
+
+  outlineProject: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      const p = await makeOutlineProject();
       await use(p);
       await p.remove();
     },

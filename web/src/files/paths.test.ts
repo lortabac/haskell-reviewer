@@ -3,6 +3,7 @@ import {
   apiFileUrl,
   apiSourceUrl,
   hrefFor,
+  isHaskellPath,
   lineHref,
   parseLineHash,
   pathFromPathname,
@@ -116,5 +117,20 @@ describe("line hashes", () => {
 
   it("lineHref", () => {
     expect(lineHref("tree", "a b/c.hs", 12)).toBe("/src/tree/a%20b/c.hs#L12");
+  });
+});
+
+describe("isHaskellPath", () => {
+  it.each([
+    ["src/A.hs", true],
+    ["Lit.lhs", true],
+    ["Sig.hsig", true],
+    ["Sig.lhsig", true],
+    ["A.hs-boot", false],
+    ["Lexer.x", false],
+    ["notes.txt", false],
+    ["README.md", false],
+  ])("%s: %s", (path, yes) => {
+    expect(isHaskellPath(path)).toBe(yes);
   });
 });
