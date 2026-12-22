@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { stepSection } from "./docsKeys";
+import { goToEnd, stepSection, topSections } from "./docsKeys";
 
 // docs.css gives sections a 16px scroll margin.
 beforeEach(() => {
@@ -59,5 +59,31 @@ describe("stepSection, no focus", () => {
     stepSection(root, -1);
     expect(document.activeElement).toBe(secs[0]);
     expect(stepSection(root, -1)).toBe(false);
+  });
+});
+
+describe("goToEnd", () => {
+  it("focuses the first or last top-level visible declaration", () => {
+    vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    const { root, secs } = page([16, 300, 600, 900]);
+    // An instance inside the last one, a closed <details> after it.
+    const inner = document.createElement("section");
+    inner.className = "decl";
+    secs[3]?.append(inner);
+    const d = document.createElement("details");
+    const hidden = document.createElement("section");
+    hidden.className = "decl";
+    d.append(hidden);
+    root.append(d);
+    const items = topSections(root);
+    expect(items).toEqual(secs);
+    expect(goToEnd(items, "last")).toBe(true);
+    expect(document.activeElement).toBe(secs[3]);
+    expect(goToEnd(items, "first")).toBe(true);
+    expect(document.activeElement).toBe(secs[0]);
+  });
+
+  it("false with nothing to focus", () => {
+    expect(goToEnd([], "first")).toBe(false);
   });
 });

@@ -13,7 +13,11 @@ describe("keymap", () => {
   it("no binding is the start of another (it would never fire)", () => {
     const presses = keymap
       .flatMap((r) => r.bindings)
-      .map((b) => parseKeybinding(b).map((p) => String(p[2])));
+      .map((b) =>
+        parseKeybinding(b).map(
+          (p) => `${p[0].join("+")}:${String(p[2]).toLowerCase()}`,
+        ),
+      );
     for (const a of presses) {
       for (const b of presses) {
         if (a === b || a.length >= b.length) continue;
@@ -54,6 +58,15 @@ describe("keymap", () => {
     expect(keymap.find((r) => r.id === "open")?.bindings).toEqual([]);
   });
 
+  it("g g and G have Ctrl+Home / Ctrl+End as their control", () => {
+    expect(keymap.find((r) => r.id === "firstLine")?.control).toContain(
+      "Ctrl+Home",
+    );
+    expect(keymap.find((r) => r.id === "lastLine")?.control).toContain(
+      "Ctrl+End",
+    );
+  });
+
   it("n / p work in docs too, with badges as their control (D-391)", () => {
     for (const id of ["nextChange", "prevChange"]) {
       const r = keymap.find((x) => x.id === id);
@@ -62,10 +75,12 @@ describe("keymap", () => {
     }
   });
 
-  it("Shift only on ? / 1 2 3 4", () => {
+  it("Shift only on ? / 1 2 3 4 and G", () => {
     const withShift = keymap
       .filter((r) => r.bindings.some((b) => b.includes("Shift")))
       .map((r) => r.keys.join(""));
-    expect(withShift.sort()).toEqual(["/", "1", "2", "3", "4", "?"].sort());
+    expect(withShift.sort()).toEqual(
+      ["/", "1", "2", "3", "4", "?", "Shift+G"].sort(),
+    );
   });
 });

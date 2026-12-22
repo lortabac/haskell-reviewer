@@ -453,9 +453,27 @@ export function KeysProvider(props: ParentProps): JSX.Element {
         }
         return runView(id) || sayNothing();
       }
+      case "firstLine":
+      case "lastLine":
+        return runView(id) || pageEnd(id === "firstLine");
       default:
         return runView(id) || (id === "escape" && clearSelection());
     }
+  };
+
+  // g g / G on a page with nothing to land on: the heading at the top,
+  // or the bottom of the page.
+  const pageEnd = (first: boolean): boolean => {
+    if (first) {
+      window.scrollTo({ top: 0 });
+      document
+        .querySelector<HTMLElement>("#main h1")
+        ?.focus({ preventScroll: true });
+    } else {
+      window.scrollTo({ top: document.documentElement.scrollHeight });
+      say("Bottom of the page.");
+    }
+    return true;
   };
 
   const sayNothing = (): boolean => {

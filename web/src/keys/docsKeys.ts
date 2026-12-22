@@ -91,3 +91,28 @@ export const topOf = (el: Element) => el.getBoundingClientRect().top;
 
 export const marginOf = (el: Element) =>
   Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+
+// The declarations not inside another one (instances are nested).
+export function topSections(root: ParentNode, sel = "section.decl") {
+  return sections(root, sel).filter(
+    (el) => el.parentElement?.closest(sel) == null,
+  );
+}
+
+// g g / G: focus the first or last of items. The page goes to its top
+// (bottom); the item is brought on screen only if that left it out.
+// False: no items.
+export function goToEnd(items: HTMLElement[], end: "first" | "last"): boolean {
+  const el = end === "first" ? items[0] : items.at(-1);
+  if (el === undefined) return false;
+  el.focus({ preventScroll: true });
+  const h = document.documentElement;
+  if (end === "first") {
+    window.scrollTo({ top: 0 });
+    if (topOf(el) > window.innerHeight) el.scrollIntoView({ block: "start" });
+  } else {
+    window.scrollTo({ top: h.scrollHeight });
+    if (topOf(el) < 0) el.scrollIntoView({ block: "start" });
+  }
+  return true;
+}

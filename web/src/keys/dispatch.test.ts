@@ -117,6 +117,74 @@ describe("createDispatcher", () => {
     expect(ran).toEqual(["next"]);
   });
 
+  it("g g: first line, the default stopped", () => {
+    press("g");
+    expect(ran).toEqual([]);
+    const e = press("g");
+    expect(ran).toEqual(["firstLine"]);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("g, a pause, g: nothing", () => {
+    press("g");
+    vi.advanceTimersByTime(1100);
+    press("g");
+    expect(ran).toEqual([]);
+  });
+
+  it("g g g: one first line, the third g starts again", () => {
+    press("g");
+    press("g");
+    press("g");
+    expect(ran).toEqual(["firstLine"]);
+    press("g");
+    expect(ran).toEqual(["firstLine", "firstLine"]);
+  });
+
+  it("g d and g r still fire next to g g", () => {
+    press("g");
+    press("d");
+    press("g");
+    press("r");
+    expect(ran).toEqual(["definition", "references"]);
+  });
+
+  it("Shift+G: last line; G without Shift does nothing alone", () => {
+    press("G", { shiftKey: true });
+    expect(ran).toEqual(["lastLine"]);
+    ran = [];
+    press("G");
+    expect(ran).toEqual([]);
+    press("G");
+    expect(ran).toEqual(["firstLine"]);
+  });
+
+  it("g then Shift+G: only the last line", () => {
+    press("g");
+    press("G", { shiftKey: true });
+    expect(ran).toEqual(["lastLine"]);
+  });
+
+  it("a held G is ignored", () => {
+    press("G", { shiftKey: true, repeat: true });
+    press("g", { repeat: true });
+    press("g", { repeat: true });
+    expect(ran).toEqual([]);
+  });
+
+  it("g g in a text input, or with shortcuts off: nothing", () => {
+    const i = document.createElement("input");
+    document.body.append(i);
+    press("g", {}, i);
+    press("g", {}, i);
+    press("G", { shiftKey: true }, i);
+    on = false;
+    press("g");
+    press("g");
+    press("G", { shiftKey: true });
+    expect(ran).toEqual([]);
+  });
+
   it("Shift: allowed on ? / 1, not on letters", () => {
     press("?", { shiftKey: true });
     press("/", { shiftKey: true });
