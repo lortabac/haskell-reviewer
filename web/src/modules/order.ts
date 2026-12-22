@@ -1,6 +1,11 @@
 // ] and [ in docs (D-350): the changed modules in tree order. Pure.
 import type { Marker, ModuleTree } from "../api/modules";
-import { type FileStep, stepIndex } from "../keys/fileSteps";
+import {
+  type FileStep,
+  lowerBound,
+  type Place,
+  stepIndex,
+} from "../keys/fileSteps";
 import { memoBy } from "../memo";
 import { isChanged, unionModules } from "./union";
 
@@ -68,4 +73,22 @@ export function moduleStep(
     href: href(m.ref),
     words: `${m.name}, changed module ${i + 1} of ${n}.`,
   };
+}
+
+// The place of the changed module ref among the changed ones, or
+// undefined if it is not changed.
+export function modulePlace(
+  order: ModuleOrder,
+  ref: string,
+): Place | undefined {
+  const pos = order.at.get(ref);
+  if (pos === undefined) return undefined;
+  // order.changed is ascending.
+  const i = lowerBound(
+    order.changed.length,
+    (k) => (order.changed[k] ?? 0) - pos,
+  );
+  return order.changed[i] === pos
+    ? { at: i + 1, total: order.changed.length, noun: "module" }
+    : undefined;
 }

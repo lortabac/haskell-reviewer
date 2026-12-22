@@ -1,8 +1,13 @@
 // The order of ] and [ (D-350): changed files in sidebar order. Pure.
-import type { DiffFiles } from "../api/diffFiles";
+import type { ChangedFile, DiffFiles } from "../api/diffFiles";
 import type { FileMarks } from "../files/changes";
-import { compareTreePaths, sortTreePaths } from "../files/tree";
-import { type FileStep, stepIndex } from "../keys/fileSteps";
+import { compareTreePaths, sortTreeBy, sortTreePaths } from "../files/tree";
+import {
+  type FileStep,
+  lowerBound,
+  type Place,
+  stepIndex,
+} from "../keys/fileSteps";
 import { memoBy } from "../memo";
 import { fileStepTexts } from "./words";
 
@@ -19,7 +24,20 @@ export function stepPath(
   );
 }
 
+// The place of path in paths, or undefined if it is not there.
+export function filePlace(
+  paths: readonly string[],
+  path: string,
+): Place | undefined {
+  const i = lowerBound(paths.length, (k) =>
+    compareTreePaths(paths[k] ?? "", path),
+  );
+  return paths[i] === path ? { at: i + 1, total: paths.length } : undefined;
+}
+
 export interface DiffOrder {
+  // The listed files in file tree order (SPEC §4.1): Home's list.
+  files: readonly ChangedFile[];
   // Every listed file at its head path (base path if removed).
   paths: readonly string[];
   // A rename's base path -> its head path.
@@ -33,7 +51,8 @@ export const diffOrder = memoBy((files: DiffFiles): DiffOrder => {
   for (const f of files.files) {
     if (f.oldPath !== null) heads.set(f.oldPath, f.path);
   }
-  return { paths: sortTreePaths(files.files.map((f) => f.path)), heads };
+  const sorted = sortTreeBy(files.files, (f) => f.path);
+  return { files: sorted, paths: sorted.map((f) => f.path), heads };
 });
 
 // The source view's order: this side's own marked files. No ghosts:

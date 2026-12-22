@@ -18,5 +18,8 @@ export const fileStepTexts = {
   nextFile: "Next file",
   noMoreFiles: "No more changed files.",
   noFiles: "No changed files.",
+  // Read before "3 of 857" (sr-only).
+  placeFile: "Changed file ",
+  placeModule: "Changed module ",
   elsewhere: "Changed files: from the diff, source or docs view.",
 };

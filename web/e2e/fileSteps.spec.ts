@@ -12,6 +12,8 @@ import {
 } from "./support/project";
 import type { Server } from "./support/server";
 import { settle } from "./support/settle";
+import { noSideways } from "./support/a11y";
+import { widen } from "./support/wideFont";
 
 async function start(
   startServer: (o: { root: string; diff?: string }) => Promise<Server>,
@@ -338,4 +340,85 @@ test.describe("by the heading", () => {
       }
     }
   });
+});
+
+// One order (D-422): Home's list, then ] (or the Next file button) from
+// its first link visits every file, in Home's order.
+for (const how of ["key", "button"] as const) {
+  test(`Home's first link, then ${how} to the end: Home's order`, async ({
+    page,
+    startServer,
+    marksProject,
+  }) => {
+    const server = await start(startServer, marksProject.root);
+    await page.goto(server.base);
+    const links = page.locator("main .home-files li a");
+    await expect(links).toHaveCount(5);
+    const listed = await links.allTextContents();
+    expect(listed).toEqual([
+      "ren/New.hs",
+      "src/Marks.hs",
+      "added.txt",
+      "eol.txt",
+      "removed.txt",
+    ]);
+    await links.first().click();
+    const seen: string[] = [];
+    for (const [i, path] of listed.entries()) {
+      await ready(page, path);
+      seen.push((await title(page).textContent()) ?? "");
+      await expect(page.locator(".file-steps-place")).toHaveText(
+        `Changed file ${i + 1} of 5`,
+      );
+      if (i === listed.length - 1) break;
+      if (how === "key") await page.keyboard.press("]");
+      else await page.getByRole("button", { name: "Next file" }).click();
+      await expect(title(page)).toHaveText(listed[i + 1] ?? "");
+    }
+    expect(seen).toEqual(listed);
+    if (how === "key") await page.keyboard.press("]");
+    else await page.getByRole("button", { name: "Next file" }).click();
+    await expect(status(page)).toHaveText("No more changed files.");
+    await expect(title(page)).toHaveText("removed.txt");
+  });
+}
+
+test("the place: left of Previous file, nothing off the list; hidden at 320px", async ({
+  page,
+  startServer,
+  marksProject,
+}) => {
+  const server = await start(startServer, marksProject.root);
+  await page.goto(server.base + "diff/src/Marks.hs");
+  await ready(page, "src/Marks.hs");
+  const place = page.locator(".file-steps-place");
+  await expect(place).toHaveText("Changed file 2 of 5");
+  const prev = page.getByRole("button", { name: "Previous file" });
+  const [p, b] = [await place.boundingBox(), await prev.boundingBox()];
+  expect(p!.x + p!.width).toBeLessThanOrEqual(b!.x);
+  // The buttons stay where they are on the next page.
+  const before = await prev.boundingBox();
+  await page.keyboard.press("]");
+  await expect(title(page)).toHaveText("added.txt");
+  await expect(place).toHaveText("Changed file 3 of 5");
+  const after = await prev.boundingBox();
+  expect(Math.abs(after!.x - before!.x)).toBeLessThanOrEqual(1);
+  // A path that is not changed: no place.
+  await page.goto(server.base + "src/head/same.txt");
+  await ready(page, "same.txt");
+  await settle(page);
+  await expect(place).toHaveCount(0);
+  // Narrow, with CI's wider font: no sideways scroll; the place is
+  // hidden (the h1 needs the room), the status line still says it.
+  await page.goto(server.base + "diff/src/Marks.hs");
+  await ready(page, "src/Marks.hs");
+  await widen(page, "#main");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await noSideways(page);
+  await expect(place).toBeHidden();
+  await page.getByRole("button", { name: "Next file" }).click();
+  await expect(status(page)).toHaveText("added.txt, changed file 3 of 5.");
+  // Wide again: shown.
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(place).toBeVisible();
 });

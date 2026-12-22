@@ -37,12 +37,33 @@ function StepButton(props: { dir: 1 | -1 }): JSX.Element {
   );
 }
 
+// "3 of 857", muted, before Previous file. Nothing off the list.
+function PlaceText(): JSX.Element {
+  const keys = useKeys();
+  return (
+    <Show when={keys?.filePlace()}>
+      {(p) => (
+        <span class="file-steps-place">
+          <span class="sr-only">
+            {p().noun === "module"
+              ? fileStepTexts.placeModule
+              : fileStepTexts.placeFile}
+          </span>
+          {p().at.toLocaleString("en-US")} of{" "}
+          {p().total.toLocaleString("en-US")}
+        </span>
+      )}
+    </Show>
+  );
+}
+
 // Put it right before the h1 (it floats right).
 export function FileStepButtons(): JSX.Element {
   const session = useSession();
   return (
     <Show when={session.mode === "diff"}>
       <div class="file-steps">
+        <PlaceText />
         <StepButton dir={-1} />
         <StepButton dir={1} />
       </div>

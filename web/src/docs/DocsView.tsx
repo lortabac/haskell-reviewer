@@ -65,7 +65,12 @@ import { location as locationText } from "../copy/names";
 import { declCopyText, declLine } from "./copyText";
 import { loadingModulesText, useModules } from "../modules/store";
 import { useModuleSide } from "../modules/otherModule";
-import { moduleOrder, moduleStep, moduleStepTexts } from "../modules/order";
+import {
+  moduleOrder,
+  modulePlace,
+  moduleStep,
+  moduleStepTexts,
+} from "../modules/order";
 import { firstCodeLine } from "./source";
 import { NotFound } from "../NotFound";
 import { PageTitle } from "../PageTitle";
@@ -176,15 +181,24 @@ function DocsPage(props: { moduleRef: string }): JSX.Element {
     },
   });
   // ] and [: this side's changed modules, at their top (D-350).
-  useFileSteps((dir) => {
-    const t = modules.ok();
-    if (t === undefined) {
-      return modules.loading() ? loadingModulesText : moduleStepTexts.failed;
-    }
-    const s = side();
-    const ref = modules.byRef().get(props.moduleRef)?.ref ?? props.moduleRef;
-    return moduleStep(moduleOrder(t), ref, dir, (r) => docsHref(s, r));
-  });
+  const stepRef = () =>
+    modules.byRef().get(props.moduleRef)?.ref ?? props.moduleRef;
+  useFileSteps(
+    (dir) => {
+      const t = modules.ok();
+      if (t === undefined) {
+        return modules.loading() ? loadingModulesText : moduleStepTexts.failed;
+      }
+      const s = side();
+      return moduleStep(moduleOrder(t), stepRef(), dir, (r) => docsHref(s, r));
+    },
+    () => {
+      const t = modules.ok();
+      return t === undefined
+        ? undefined
+        : modulePlace(moduleOrder(t), stepRef());
+    },
+  );
   // b: the module on the other side (ModulePage adds the
   // declaration).
   useModuleSide(

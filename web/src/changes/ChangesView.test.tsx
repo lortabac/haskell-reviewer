@@ -12,6 +12,7 @@ import {
   createGenerationState,
   type GenerationState,
 } from "../events/generation";
+import { sortTreePaths } from "../files/tree";
 import { emptyUi, readUi, uiState } from "./uiState";
 import { changesTexts } from "./words";
 
@@ -323,6 +324,9 @@ const bodyDecl = cbor({
   },
 });
 
+// Set by a test: the answer of api/diff-files, held until it resolves.
+let diffFilesGate: Promise<unknown> | undefined;
+
 // Like open, with a function for the routes stubFetch doesn't match.
 function openWith(
   url: string,
@@ -341,6 +345,15 @@ function openWith(
           ? input.pathname + input.search
           : input.url;
     calls.push(u);
+    if (u === "/tok/api/diff-files" && diffFilesGate !== undefined) {
+      return diffFilesGate.then(
+        (b) =>
+          new Response(JSON.stringify(b), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      );
+    }
     const [status, body] = u.startsWith("/tok/api/changes/decl?")
       ? decl(u)
       : u === "/tok/api/changes"
@@ -670,6 +683,58 @@ describe("Changes entries (D-389)", () => {
       l.textContent?.startsWith("flags:lib"),
     );
     expect(settings?.querySelector("a")).toBeNull();
+    // File tree order of the paths, settings last (D-422).
+    const lines = [...others.querySelectorAll("li")];
+    expect(lines.at(-1)).toBe(settings);
+    const paths = lines.flatMap((l) => {
+      const p = l.querySelector(".change-other-path")?.textContent;
+      return p == null ? [] : [p];
+    });
+    expect(paths).toEqual(sortTreePaths(paths));
+  });
+
+  it("diff-files arriving re-sorts Other changes, groups stay mounted", async () => {
+    let release!: (b: unknown) => void;
+    diffFilesGate = new Promise((r) => (release = r));
+    try {
+      const { main } = openWith("/tok/changes", readyWith());
+      await loaded(main);
+      const paths = () =>
+        [...main.querySelectorAll("a.change-other-path")].map(
+          (a) => a.textContent,
+        );
+      expect(paths().at(-1)).not.toBe("sem/src/Broken.hs");
+      const e = entryOf(main, "sigF");
+      e.focus();
+      const group = e.closest("section.change-group, section");
+      expect(document.activeElement).toBe(e);
+      const end = { label: "x", commit: null };
+      release({
+        generation: 1,
+        base: end,
+        head: end,
+        files: [
+          {
+            path: "zzz.txt",
+            oldPath: "sem/src/Broken.hs",
+            status: "renamed",
+            similarity: 90,
+            note: null,
+          },
+        ],
+        outside: null,
+        renameLimitHit: false,
+        truncated: false,
+      });
+      // Broken.hs now sits at zzz.txt's place: after the files.
+      await vi.waitFor(() => expect(paths().at(-1)).toBe("sem/src/Broken.hs"));
+      expect(entryOf(main, "sigF")).toBe(e);
+      expect(e.isConnected).toBe(true);
+      expect(group?.isConnected).toBe(true);
+      expect(document.activeElement).toBe(e);
+    } finally {
+      diffFilesGate = undefined;
+    }
   });
 
   describe("1, 2, 4 and y on an entry (T10)", () => {

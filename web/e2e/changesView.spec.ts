@@ -515,6 +515,16 @@ test("Other changes: a line each, links to the file diff", async ({
   const others = main(page).locator("section.changes-others");
   await expect(others.locator("h2")).toHaveText("Other changes (12)");
   await expect(others.locator("li")).toHaveCount(12);
+  // Same order as Home's list (D-422), settings lines last.
+  const paths = await others.locator("a.change-other-path").allTextContents();
+  await page.goto(server.base);
+  await expect(page.locator("main .home-files li a").first()).toBeVisible();
+  const home = await page.locator("main .home-files li a").allTextContents();
+  const want = home.filter((p) => paths.includes(p));
+  expect(paths).toEqual(want);
+  await expect(page.locator("main")).toBeVisible();
+  await openChanges(page, server);
+  await expect(others.locator("li").last()).toContainText("Settings changed");
   await others.getByRole("link", { name: "splice, line 7" }).click();
   await expect(page).toHaveURL(/\/diff\/sem\/src\/Splice\.hs#head-L7$/);
 });

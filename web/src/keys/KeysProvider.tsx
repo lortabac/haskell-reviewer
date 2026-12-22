@@ -22,7 +22,7 @@ import { copyText } from "../copy/clipboard";
 import { withBase } from "../files/paths";
 import type { DiffSessionSide } from "../sides";
 import { createDispatcher } from "./dispatch";
-import type { FileStep } from "./fileSteps";
+import type { FileStep, Place } from "./fileSteps";
 import type { ActionId } from "./keymap";
 import { KeysHelp } from "./KeysHelp";
 
@@ -138,7 +138,12 @@ export interface KeysApi {
   addLinks: (links: ViewLinks) => () => void;
   addLocation: (f: () => LocationText | undefined) => () => void;
   addSideTarget: (f: () => SideTarget | undefined) => () => void;
-  addFileSteps: (f: (dir: 1 | -1) => FileStep) => () => void;
+  addFileSteps: (
+    f: (dir: 1 | -1) => FileStep,
+    place?: () => Place | undefined,
+  ) => () => void;
+  // Where the page is in its ] / [ list. Undefined: nowhere to say.
+  filePlace: Accessor<Place | undefined>;
 }
 
 export const KeysContext = createContext<KeysApi>();
@@ -176,10 +181,14 @@ export function useSideTarget(f: () => SideTarget | undefined): void {
 }
 
 // ] and [ of a view, while it lives.
-export function useFileSteps(f: (dir: 1 | -1) => FileStep): void {
+// place: "3 of 857", if the page is in the list.
+export function useFileSteps(
+  f: (dir: 1 | -1) => FileStep,
+  place?: () => Place | undefined,
+): void {
   const keys = useKeys();
   if (keys === undefined) return;
-  onCleanup(keys.addFileSteps(f));
+  onCleanup(keys.addFileSteps(f, place));
 }
 
 // A stack of handlers: the top one wins; add gives the remover.
@@ -220,7 +229,10 @@ export function KeysProvider(props: ParentProps): JSX.Element {
   const locationFn = () => locations.all().at(-1);
   const sides = stack<() => SideTarget | undefined>();
   const sideTarget = () => sides.all().at(-1);
-  const steps = stack<(dir: 1 | -1) => FileStep>();
+  const steps = stack<{
+    step: (dir: 1 | -1) => FileStep;
+    place?: () => Place | undefined;
+  }>();
 
   // The same text again isn't read: it gets a no-break space at the
   // end, or loses it (as in FindBar). Cleared after a while.
@@ -381,7 +393,7 @@ export function KeysProvider(props: ParentProps): JSX.Element {
       say(notDiffMode);
       return;
     }
-    const f = steps.all().at(-1);
+    const f = steps.all().at(-1)?.step;
     const r = f === undefined ? fileStepTexts.elsewhere : f(dir);
     if (typeof r === "string") {
       say(r);
@@ -494,7 +506,8 @@ export function KeysProvider(props: ParentProps): JSX.Element {
     addLinks: linkStack.add,
     addLocation: locations.add,
     addSideTarget: sides.add,
-    addFileSteps: steps.add,
+    addFileSteps: (step, place) => steps.add({ step, place }),
+    filePlace: () => steps.all().at(-1)?.place?.(),
   };
 
   onMount(() => {

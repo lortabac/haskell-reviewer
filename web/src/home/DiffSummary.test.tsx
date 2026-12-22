@@ -254,6 +254,27 @@ describe("Home in diff mode", () => {
     );
   });
 
+  it("tree order: folders first, root files last; cut after sorting", async () => {
+    // Wire order is plain path order: root files come before folders.
+    const files = [
+      change("a.txt", "modified"),
+      ...Array.from({ length: firstRows }, (_, i) =>
+        change(`dir/${String(i).padStart(5, "0")}`, "added"),
+      ),
+      change("z/last", "added"),
+    ];
+    const root = mount({ diff: [200, diffFiles({ files })] });
+    await vi.waitFor(() => {
+      expect(rows(root)).toHaveLength(firstRows);
+    });
+    const paths = rows(root).map((r) => text(r.querySelector("a")));
+    expect(paths[0]).toBe("dir/00000");
+    expect(paths).not.toContain("a.txt");
+    main(root).querySelector<HTMLButtonElement>(".home-show-all")?.click();
+    const all = rows(root).map((r) => text(r.querySelector("a")));
+    expect(all.slice(-2)).toEqual(["z/last", "a.txt"]);
+  });
+
   it("loading: a note, no counts; failed: a note", async () => {
     let root = mount({ pending: ["/api/diff-files"] });
     await vi.waitFor(() => {
