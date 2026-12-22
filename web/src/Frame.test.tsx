@@ -24,9 +24,6 @@ afterEach(() => {
 describe("Frame", () => {
   it("has the landmarks", () => {
     const root = mount();
-    expect(root.querySelector("header")?.textContent).toContain(
-      "haskell-reviewer",
-    );
     const nav = root.querySelector("nav");
     expect(nav?.getAttribute("aria-label")).toBe("Project");
     const main = root.querySelector("main");
@@ -43,6 +40,7 @@ describe("Frame", () => {
       () => (
         <Frame
           panel={<button data-slot="panel">p</button>}
+          home={<a data-slot="name">haskell-reviewer</a>}
           views={<nav data-slot="views">v</nav>}
           revisions={<div data-slot="revs">r</div>}
           sides={<div data-slot="sides">s</div>}

@@ -1,6 +1,6 @@
-// The copy icon and the check (SPEC §5.7, D-421). Inline SVG in the
-// text colour, so hover, off and forced colours just work. Same box,
-// so nothing moves when one swaps for the other.
+// The copy icon, the check and the house (SPEC §5.7, D-421, D-424).
+// Inline SVG in the text colour, so hover, off and forced colours just
+// work. Same box, so nothing moves when one swaps for the other.
 import type { JSX } from "solid-js";
 
 const common = {
@@ -31,6 +31,15 @@ export function CheckIcon(): JSX.Element {
   return (
     <svg {...common} data-icon="check">
       <path d="M3 8.5l3.25 3.25L13 5" stroke-width="1.75" />
+    </svg>
+  );
+}
+
+// A house, for the header's Home link (D-424).
+export function HomeIcon(): JSX.Element {
+  return (
+    <svg {...common} data-icon="home">
+      <path d="M2.5 7.5L8 2.5l5.5 5M4 6.5v6.5h8V6.5M6.75 13V9.5h2.5V13" />
     </svg>
   );
 }

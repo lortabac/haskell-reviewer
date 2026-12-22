@@ -19,9 +19,9 @@ export const sidebarId = "frame-sidebar";
 // as props.
 //
 // The header has fixed slots (D-363), left to right: sidebar button,
-// app name, views (two groups in diff mode, D-419), revisions, sides,
-// search, status lines, then at the right Reload, Copy location and
-// the ⋯ menu. Each part carries its
+// project name (a link to Home, D-424), views (two groups in diff
+// mode, D-419), revisions, sides, search, status lines, then at the
+// right Reload, Copy location and the ⋯ menu. Each part carries its
 // own data-slot. A part that doesn't apply on a page is off, not gone,
 // so the others keep their place. Revisions, sides and Reload depend
 // only on the session's mode: the caller leaves them out when they
@@ -35,6 +35,8 @@ export function Frame(
     sidebarWidth?: number;
     onSidebarWidth?: (rem: number) => void;
     panel?: JSX.Element;
+    // The project name, a link to Home (data-slot name).
+    home?: JSX.Element;
     views?: JSX.Element;
     revisions?: JSX.Element;
     sides?: JSX.Element;
@@ -84,9 +86,7 @@ export function Frame(
       </a>
       <header class="frame-header" ref={watchHeader}>
         {props.panel}
-        <span class="app-name" data-slot="name">
-          haskell-reviewer
-        </span>
+        {props.home}
         {props.views}
         {props.revisions}
         {props.sides}

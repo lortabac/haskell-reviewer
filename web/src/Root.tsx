@@ -16,6 +16,7 @@ import { CopyLocation } from "./copy/CopyLocation";
 import { DiffFilesProvider } from "./diff/store";
 import { ReloadApply } from "./events/ReloadApply";
 import { Frame } from "./Frame";
+import { HomeLink } from "./header/HomeLink";
 import { ReloadButton } from "./header/ReloadButton";
 import { RevisionInfo } from "./header/RevisionInfo";
 import { SettingsMenu } from "./header/SettingsMenu";
@@ -139,6 +140,7 @@ function PageFrame(props: ParentProps): JSX.Element {
       sidebarWidth={prefs.sidebarWidth()}
       onSidebarWidth={(w) => prefs.setSidebarWidth(w)}
       panel={<SidebarButton />}
+      home={<HomeLink />}
       views={<ViewSwitch />}
       revisions={diff ? <RevisionInfo /> : undefined}
       sides={diff ? <SideGroup /> : undefined}

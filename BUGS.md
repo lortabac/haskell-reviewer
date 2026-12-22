@@ -24,7 +24,7 @@ implementation, except where a finding says so.
   has gaps); B-1, B-4, I-7 and I-8 got a "Re-check" note. N-6 was only
   re-run on identical sides.
 
-Totals: **9 bugs (B-5 to B-9 found later, in M4), 6 spec inconsistencies, 6 nits.**
+Totals: **10 bugs (B-5 to B-10 found later, in M4 and the UI work), 6 spec inconsistencies, 6 nits.**
 
 ## How to reproduce
 
@@ -392,6 +392,22 @@ during M4/T23 planning, not fixed.
 - No fix yet. A fix changes set contents (D-253, the differential model),
   so it needs its own plan. The generated modules of the property have no
   export list in U, so random runs don't hit it.
+
+## B-10. The revisions popover's Home link loses focus
+
+**Harm: a keyboard user who follows the link loses their place.** Found
+during UI/T10, not fixed.
+
+- where: the "N files changed outside ROOT" link in the revisions
+  popover (`RevisionInfo.tsx`).
+- repro: diff mode with changes outside ROOT, Tab to Revisions, open it,
+  Enter on the link.
+- cause: the link closes (hides) the popover, so the focused element is
+  gone. Home only focuses its h1 after a reload.
+- also: that link is a router `<A href="/" end>`, which can throw on a URL
+  with a bad %-escape (`/docs/tree/%E0`; the router calls `decodeURI`).
+- expected: focus goes to the h1 (or to the Revisions button).
+- No fix yet. Small, but it needs a choice of where focus goes.
 
 ---
 
