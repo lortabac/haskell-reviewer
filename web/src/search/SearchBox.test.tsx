@@ -161,6 +161,48 @@ describe("SearchBox", () => {
     expect(input(root).getAttribute("aria-expanded")).toBe("false");
   });
 
+  describe("Escape with nothing left to do", () => {
+    const withMain = () => {
+      const m = document.createElement("main");
+      m.id = "main";
+      m.tabIndex = -1;
+      document.body.append(m);
+      return m;
+    };
+    it("header, empty, popup closed: focus goes to #main", () => {
+      const m = withMain();
+      const { root } = mount({ placement: "header" });
+      input(root).focus();
+      const e = key("Escape");
+      input(root).dispatchEvent(e);
+      expect(document.activeElement).toBe(m);
+      expect(e.defaultPrevented).toBe(true);
+    });
+
+    it("an IME's Escape does nothing", () => {
+      withMain();
+      const { root } = mount({ placement: "header" });
+      input(root).focus();
+      input(root).dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          isComposing: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(document.activeElement).toBe(input(root));
+    });
+
+    it("page placement: focus stays", () => {
+      withMain();
+      const { root } = mount({ placement: "page" });
+      input(root).focus();
+      input(root).dispatchEvent(key("Escape"));
+      expect(document.activeElement).toBe(input(root));
+    });
+  });
+
   it("debounces: one fetch after 120 ms of quiet; empty never fetches", async () => {
     vi.useFakeTimers();
     const fetchMock = stubFetch({

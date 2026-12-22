@@ -1,7 +1,7 @@
 // The single-key shortcuts (SPEC §5.3, D-297, D-298): one table for
 // the dispatcher and the ? overlay. Bindings are tinykeys strings,
 // matched by event.key. Shift is allowed only where the key itself
-// may need it on some layouts (? / 1 2 3 4).
+// may need it on some layouts (? / 1 2 3 4), and on G.
 
 export type ActionId =
   | "search"
@@ -15,6 +15,8 @@ export type ActionId =
   | "open"
   | "definition"
   | "references"
+  | "firstLine"
+  | "lastLine"
   | "source"
   | "find"
   | "copy"
@@ -133,6 +135,24 @@ export const keymap: readonly KeyRow[] = [
     label: "Find references",
     where: "Docs, source",
     control: "refs link (Find references)",
+  },
+  {
+    id: "firstLine",
+    bindings: ["g g"],
+    keys: ["g", "g"],
+    label:
+      "First line, focus in the code (docs: first declaration; Changes: first entry; else the page's heading)",
+    where: "Everywhere",
+    control: "Ctrl+Home in the code; Tab elsewhere",
+  },
+  {
+    id: "lastLine",
+    bindings: ["Shift+G"],
+    keys: ["Shift+G"],
+    label:
+      "Last line (docs: last declaration; Changes: last entry; else the page's bottom)",
+    where: "Everywhere",
+    control: "Ctrl+End in the code; Tab elsewhere",
   },
   {
     id: "source",

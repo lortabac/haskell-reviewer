@@ -1188,10 +1188,11 @@ the source view (D-376).
 The box is in the header on every page, and the same box (prefilled) is what
 the "not found" and missing-declaration notices offer. It is a keyboard-usable
 combobox: arrow keys move the active result, `Enter` opens it (the first, if
-none is active), `Escape` closes the header's popup or clears the box
-(D-209). Keystrokes are debounced. While the index is still filling in,
-results are labelled *partial* and refresh as indexing continues, instead of
-the box waiting for it to finish (D-210).
+none is active), `Escape` closes the header's popup, then clears the
+box, then moves focus to the page (D-209, D-423). Keystrokes are
+debounced. While the index is still filling in, results are labelled
+*partial* and refresh as indexing continues, instead of the box waiting
+for it to finish (D-210).
 
 The header's popup is wider than the box (about 40rem, never past the
 window). A name result is one line (two on a phone, the module on the second): the name, its kind, a muted "private"
@@ -1301,8 +1302,9 @@ setting, **"single-key shortcuts: on/off"** (default on, toggle in the
 `?` overlay and the user config), turns them all off (D-45). Every action
 also has a UI control, so nothing is lost with shortcuts off. Keys match
 the character typed (`event.key`), so Shift is fine where a layout needs
-it for `?`, `/`, `1`, `2`, `3`, `4`; with Ctrl, Alt or Meta held no shortcut fires.
-`g d` and `g r` are sequences: the second key within 1 second. The
+it for `?`, `/`, `1`, `2`, `3`, `4`; `G` is the one key that needs Shift (a
+Caps Lock `G` is `g`). With Ctrl, Alt or Meta held no shortcut fires.
+`g d`, `g r` and `g g` are sequences: the second key within 1 second. The
 header's ⋯ menu has "Keyboard shortcuts", which opens the overlay (and
 its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 
@@ -1315,6 +1317,7 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389); on an instance bundle: opens or closes it (D-405) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
+| `g g` / `G` | First / last line, focus in the code (D-423). Source: line 1 (last), column 0, as Ctrl+Home / Ctrl+End. Diff: the first (last) row, a gap row's cell; side by side keeps the cursor's side. Docs: the first (last) top-level declaration, page at the top (bottom). Changes: the first (last) entry of the open groups, the diff following as with `j`/`k`. Other pages: `g g` focuses the heading, page at the top; `G` scrolls to the bottom, focus stays ("Bottom of the page."). No history entry, hash unchanged; the selection is kept as with Ctrl+Home; find and refs bars stay open. From the header's search box press Esc until focus leaves it (D-209).. |
 | `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389; on an entry with no diff, D-418, says so); on a diff opened by following focus (config.toml), hides it (D-404); on an instance bundle, opens or closes it (D-405) |
 | `f` | Find in file (source and diff views) |
 | `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `1`, `2` and `4` act on the focused entry: the docs, the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. `3` lands on the entry (M4/T10, D-392): docs: the focused item's (a constructor or field: its parent's; a Removed item: its own); source and diff: the entry with the smallest span around the cursor's line on its side. No entry there: the top, and "No changed declaration here.". On `/changes`, with no entry focused, `1`, `2` and `4` say "No entry here." |

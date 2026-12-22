@@ -1222,7 +1222,17 @@ function DiffBody(props: {
     (starts: readonly number[], dir: 1 | -1): KeyHandler =>
     () =>
       go(starts, dir, true) ?? false;
+  // g g / G: the first or last row, as Ctrl+Home / Ctrl+End (the side
+  // of the cursor's cell stays).
+  const endRow = (first: boolean): boolean => {
+    const a = api;
+    if (a === undefined || rows.count === 0) return false;
+    a.focusRow(first ? 0 : rows.count - 1, 0, a.cursor().cellSide);
+    return true;
+  };
   useKeyActions({
+    firstLine: () => endRow(true),
+    lastLine: () => endRow(false),
     next: key(hunks, 1),
     prev: key(hunks, -1),
     nextChange: key(blocks, 1),

@@ -41,7 +41,7 @@ import { sortOthers } from "./otherOrder";
 import { type Links, LinksContext } from "../docs/links";
 import { withBase } from "../files/paths";
 import { Dynamic } from "solid-js/web";
-import { findStep, goToSection } from "../keys/docsKeys";
+import { findStep, goToEnd, goToSection, sections } from "../keys/docsKeys";
 import { plainClick } from "../keys/plainClick";
 import { useKeyHint } from "../keys/useKeyHint";
 import { createSource } from "../source/createSource";
@@ -480,7 +480,17 @@ function ChangesPage(): JSX.Element {
     const e = shown();
     return e === undefined ? undefined : entryLinks(e, diffLink);
   };
+  // g g / G: the first or last entry, the diff following as j / k.
+  const endEntry = (end: "first" | "last") => () => {
+    const items = root === undefined ? [] : sections(root, entrySel);
+    const to = end === "first" ? items[0] : items.at(-1);
+    if (to === undefined) return false;
+    followTo(to);
+    return goToEnd(items, end);
+  };
   useKeyActions({
+    firstLine: endEntry("first"),
+    lastLine: endEntry("last"),
     next: step(1),
     prev: step(-1),
     nextChange: step(1),

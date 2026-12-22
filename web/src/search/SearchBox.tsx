@@ -514,6 +514,8 @@ export function SearchBox(props: {
   };
 
   const onKeyDown: JSX.EventHandler<HTMLInputElement, KeyboardEvent> = (e) => {
+    // An IME's Esc is not ours.
+    if (e.isComposing) return;
     const opts = options();
     switch (e.key) {
       case "ArrowDown": {
@@ -593,6 +595,10 @@ export function SearchBox(props: {
         } else if (query() !== "") {
           e.preventDefault();
           setQuery("");
+        } else if (isHeader()) {
+          // Nothing left to do: leave the box, so g g and j work.
+          e.preventDefault();
+          document.getElementById("main")?.focus({ preventScroll: true });
         }
         return;
       }

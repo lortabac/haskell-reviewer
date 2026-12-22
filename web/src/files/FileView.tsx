@@ -672,9 +672,18 @@ function FileText(props: {
     a.scrollToLine(to, "center");
     return true;
   };
+  // g g / G: the first or last line, as Ctrl+Home / Ctrl+End.
+  const endLine = (first: boolean): boolean => {
+    const n = index().count;
+    if (api === undefined || n === 0) return false;
+    api.focusAt(first ? 1 : n, 0);
+    return true;
+  };
   useKeyActions({
     next: () => step(1),
     prev: () => step(-1),
+    firstLine: () => endLine(true),
+    lastLine: () => endLine(false),
     definition: () => {
       const link = api?.cursorLink();
       if (link === undefined) return "No link here.";

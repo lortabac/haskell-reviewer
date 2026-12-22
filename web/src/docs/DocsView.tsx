@@ -32,8 +32,10 @@ import { pageLinkInfos } from "../source/links";
 import {
   currentItem,
   currentSection,
+  goToEnd,
   ownOf,
   stepSection,
+  topSections,
 } from "../keys/docsKeys";
 import {
   useCopyLocation,
@@ -546,6 +548,14 @@ function ModulePage(props: {
   useKeyActions({
     nextChange: changeStep(1),
     prevChange: changeStep(-1),
+    firstLine: () => {
+      const r = rootEl();
+      return r !== undefined && goToEnd(topSections(r), "first");
+    },
+    lastLine: () => {
+      const r = rootEl();
+      return r !== undefined && goToEnd(topSections(r), "last");
+    },
     copy: () => {
       const r = rootEl();
       const item = r === undefined ? undefined : currentItem(r);
