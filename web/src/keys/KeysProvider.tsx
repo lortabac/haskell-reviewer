@@ -124,7 +124,8 @@ export interface KeysApi {
   keepStatus: () => void;
   // The view's Copy location, if it has one (the header button).
   location: Accessor<(() => LocationText | undefined) | undefined>;
-  copyLocation: () => void;
+  // True when text was copied.
+  copyLocation: () => Promise<boolean>;
   // The page's side switch, if it has one (the header item).
   sideTarget: Accessor<(() => SideTarget | undefined) | undefined>;
   goSide: (fromKey?: boolean) => void;
@@ -461,11 +462,12 @@ export function KeysProvider(props: ParentProps): JSX.Element {
     return false;
   };
 
-  const copyLocation = (): void => {
+  const copyLocation = async (): Promise<boolean> => {
     const t = locationFn()?.();
     if (t === undefined) say(noLocation);
-    else if (typeof t === "string") void copyText(t, say);
+    else if (typeof t === "string") return copyText(t, say);
     else say(t.say);
+    return false;
   };
 
   const api: KeysApi = {

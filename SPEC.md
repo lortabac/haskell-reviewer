@@ -311,7 +311,7 @@ The UI has a fixed **frame** and one **main view** at a time.
   - Revisions, diff mode only (D-335): a button with the `--diff` text
     as typed (`main..feature`; with the working tree as head
     `HEAD..worktree`), cut when long. It opens a popover with the
-    full text, each side's label and full hash with a copy button
+    full text, each side's label and full hash with a copy icon
     (§5.7; for `...` base is "merge base of a and b", with "(1 of N)"
     when there are several; a working tree head has no hash) and the
     changed files outside ROOT (D-338): "3 files changed outside
@@ -330,9 +330,9 @@ The UI has a fixed **frame** and one **main view** at a time.
   - The global search box.
   - Status lines (indexing, preference saves, key messages): one line,
     cut, taking the room left (at least 6rem).
-  - At the right: Reload (browse mode and `--diff REV`, §5.2), "Copy
-    location" (§5.7; "Copy" below 80rem; off where there is no
-    location: "No location here.") and a ⋯ menu named Settings
+  - At the right: Reload (browse mode and `--diff REV`, §5.2), a copy
+    icon named "Copy location" (§5.7, D-421; off where there is no
+    location; the tip adds "No location here.") and a ⋯ menu named Settings
     (D-364, D-371): the theme (§5.5) and "Keyboard shortcuts" (the `?`
     overlay, with the single-key shortcuts switch, §5.3).
 
@@ -1158,7 +1158,7 @@ and not Tab stops; the heads have no hover yet. Clicking a declaration
 opens the **full-source view** at that declaration on the head side, or on
 the base side if the declaration was removed. Each entry's actions row has
 Docs, Source and Diff links (the same places as `1`, `2`, `4` on the
-focused entry; base side for a removed one) and a Copy button; the
+focused entry; base side for a removed one) and a copy icon; the
 header's Docs, Source and Diff follow the focused entry. `3` from docs,
 source and diff lands on the entry of the declaration or line (§5.3).
 
@@ -1338,6 +1338,7 @@ link in the grid, `1`/`2` (D-342).
 ### 5.4 Accessibility
 
 (D-29) Target: **WCAG 2.1 level AA**.
+- Copy icons are at least 24×24 CSS px (WCAG 2.2 2.5.8, D-421).
 - Keyboard-complete (§5.3), with visible focus on every interactive element
   and a logical focus order: header, sidebar, main view, LLM panel. There
   is a "skip to main content" link.
@@ -1385,14 +1386,16 @@ link in the grid, `1`/`2` (D-342).
   CSS (D-22).
 - **Light and dark** themes, following the OS by default, with a manual
   override: System / Light / Dark in the header's ⋯ menu, remembered
-  across sessions (D-203, D-364). No custom theming. Tokens use CSS `light-dark()`:
+  across sessions (D-203, D-364). No custom theming. Tokens use CSS
+  `light-dark()`:
   Chromium 123, Firefox 140 or Safari 17.5 at minimum (Firefox 140 for
   the CSS Custom Highlight API, D-288).
 - Docs declarations: short actions at the bottom of each item, `+`/`−`
-  (show/hide source), `source`, `refs`, then copy, with the long text in a
-  tip on hover and keyboard focus (Esc hides it) and as the accessible
-  name; a light band and a blue accent bar on each heading; a warn colour
-  for orphans and deprecations (D-300).
+  (show/hide source), `source`, `refs`, then a copy icon, with the long
+  text in a tip on hover and keyboard focus (Esc hides it) and as the
+  accessible name (the copy icon's tip is its name, the key on a second
+  line, D-421); a light band and a blue accent bar on each heading; a
+  warn colour for orphans and deprecations (D-300).
 - A monospace font for all code. Signatures wrap at `->` and `=>` the way
   Haddock does, and never scroll horizontally in the docs view.
 - Change colours carry meaning (added, removed, modified) and are always
@@ -1483,8 +1486,12 @@ link in the grid, `1`/`2` (D-342).
 ### 5.7 Copying
 
 (D-32) Copying important information must take one action.
-- A **copy button** appears on hover or focus next to (D-299; in the
-  sidebar trees it is mouse only, and `y` works there):
+- A **copy button** is an icon (two overlapping squares, no text, D-421)
+  that appears on hover or focus next to (D-299; in the sidebar trees it
+  is mouse only, and `y` works there). Its name is the full text ("Copy
+  Data.Foo.bar"), shown as the tip on hover and keyboard focus with the
+  key on a second line (D-300, D-365). At least 24×24 CSS px (§5.4).
+  Quiet look as the header's buttons (D-419):
   - file paths (copied relative to ROOT; not by a Markdown page's h1,
     where Copy location does it, D-369);
   - module names;
@@ -1496,16 +1503,19 @@ link in the grid, `1`/`2` (D-342).
   - LLM messages, both questions and answers (copied as raw Markdown);
   - each code block inside an LLM answer.
 - **Copy current location**, in the header, copies `path:line` (or
-  `path:12-15` for a selection) on the current side (D-299). Always
-  there; off on pages with no location (D-363). In the Changes view:
+  `path:12-15` for a selection) on the current side (D-299). An icon,
+  always there; off on pages with no location (D-363): the tip says
+  "Copy location" and "No location here.". In the Changes view:
   the focused entry's main side, `path:first-last` (D-388).
 - The `y` key copies the focused item's primary identifier.
-- Every copy gives brief visual feedback ("Copied" and the copied text,
-  cut in the middle when long, D-301), and the same message is announced
-  to screen readers. Copying never includes UI chrome such as
-  line numbers or gutter markers. Views are virtualised (§11.7), so a
-  copied selection is built from the file's text, not from the DOM, and a
-  long selection copies every line it spans. A plain text selection in the source and
+- Every copy gives brief visual feedback: the status line ("Copied" and
+  the copied text, cut in the middle when long, D-301), announced to
+  screen readers. A pressed copy icon also turns to a check for 1.5 s
+  (D-421); `y` and Ctrl+C have no icon. Copying never includes UI chrome
+  such as line numbers or gutter markers. Views are virtualised (§11.7),
+  so a copied selection is built from the file's text, not from the DOM,
+  and a long selection copies every line it spans. A plain text
+  selection in the source and
   diff views copies only the code; in the diff view, only one side's code
   (§4.5).
 

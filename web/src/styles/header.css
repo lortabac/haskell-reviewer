@@ -89,10 +89,6 @@
     display: none;
   }
 
-  .copy-location-more {
-    display: none;
-  }
-
   .frame-header {
     padding-inline: var(--space-2);
   }
@@ -187,6 +183,28 @@
 .header-controls .reload-button[aria-disabled="true"]:hover,
 .header-controls .copy-location[aria-disabled="true"]:hover {
   border-color: transparent;
+}
+
+/* Copy location (D-421): an icon, as wide as it is tall, the same box
+   for the copy icon and the check. The check shows after a copy. */
+.copy-location {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.copy-location > [data-icon="check"],
+.copy-location[data-state="copied"] > [data-icon="copy"] {
+  display: none;
+}
+
+.copy-location[data-state="copied"] > [data-icon="check"] {
+  display: block;
+}
+
+/* Two lines when off: the name, then the reason. */
+.frame-header .copy-location[data-tip]::after {
+  white-space: pre-line;
 }
 
 /* A panel at the left of a box: the sidebar. Drawn, not a glyph, so

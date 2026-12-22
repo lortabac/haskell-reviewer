@@ -32,7 +32,6 @@ export const changesTexts = {
   noChangeHere: "No changed declaration here.",
   docs: "Docs",
   diff: "Diff",
-  copy: "Copy",
   // An entry's diff.
   loadingDiff: "Loading diff…",
   diffFailed: "Couldn't load the diff.",

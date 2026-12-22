@@ -160,7 +160,7 @@ export const keymap: readonly KeyRow[] = [
     // The name at the cursor (source, diff) has no button: an accepted
     // D-45 exception (D-368).
     control:
-      "Copy buttons (Changes entries too), Copy location in the header; the name at the cursor (source, diff): key only",
+      "Copy icons (Changes entries too), Copy location in the header; the name at the cursor (source, diff): key only",
   },
   {
     id: "docsView",

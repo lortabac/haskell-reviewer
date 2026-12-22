@@ -220,8 +220,9 @@
   font-size: 0.9em;
 }
 
-/* The actions: + source refs copy. The words come from data-glyph (CSS
-   content, so a copied selection has none); the names are aria-label.
+/* The actions: + source refs, then the copy icon. The words come from
+   data-glyph (CSS content, so a copied selection has none); the names
+   are aria-label.
    Longer tip from data-tip on hover and focus (D-300). */
 .decl-actions {
   display: flex;

@@ -133,4 +133,40 @@ describe("tips", () => {
     el("b").dispatchEvent(new Event("pointerout", { bubbles: true }));
     expect(isOff("b")).toBe(false);
   });
+
+  // A tip too wide for both sides of a narrow window.
+  describe("neither side fits", () => {
+    const place = (id: string, cls: string | undefined) => {
+      const b = el(id);
+      if (cls !== undefined) b.className = cls;
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => {
+        f(0);
+        return 0;
+      });
+      vi.spyOn(window, "getComputedStyle").mockImplementation(
+        () => ({ width: "300px" }) as CSSStyleDeclaration,
+      );
+      vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(
+        320,
+      );
+      vi.spyOn(b, "getBoundingClientRect").mockReturnValue({
+        left: 140,
+        right: 160,
+      } as DOMRect);
+      b.dispatchEvent(new Event("pointerover", { bubbles: true }));
+      return b;
+    };
+
+    it("a copy button takes the wider side and gets --tip-max", () => {
+      const b = place("a", "copy-button");
+      expect(b.getAttribute("style")).toContain("--tip-max: 176px");
+      expect(b.hasAttribute("data-tip-side")).toBe(false);
+    });
+
+    it("another tip only flips (D-300)", () => {
+      const b = place("b", undefined);
+      expect(b.getAttribute("style") ?? "").not.toContain("--tip-max");
+      expect(b.getAttribute("data-tip-side")).toBe("right");
+    });
+  });
 });

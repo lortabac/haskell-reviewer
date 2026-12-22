@@ -1,10 +1,11 @@
-// A copy button (SPEC §5.7, D-299), shown on hover and focus. It has
-// no text: the word comes from CSS, so it is never in a copied
-// selection. text is read when pressed.
-import { createSignal, type JSX, onCleanup } from "solid-js";
+// A copy button (SPEC §5.7, D-299, D-421), shown on hover and focus.
+// An icon, no text. text is read when pressed.
+import type { JSX } from "solid-js";
 import type { KeyHint } from "../keys/keyHint";
 import { useKeys } from "../keys/KeysProvider";
 import { copyText } from "./clipboard";
+import { createCopied } from "./copied";
+import { CheckIcon, CopyIcon } from "./icons";
 
 export function CopyButton(props: {
   text: () => string | undefined;
@@ -17,18 +18,13 @@ export function CopyButton(props: {
   keyHint?: KeyHint | undefined;
 }): JSX.Element {
   const keys = useKeys();
-  const [done, setDone] = createSignal(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
+  const [done, flash] = createCopied();
   const onClick = () => {
     const t = props.text();
     if (t === undefined) return;
     // At once, in the click (WebKit).
     void copyText(t, keys?.say).then((ok) => {
-      if (!ok) return;
-      setDone(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setDone(false), 1500);
+      if (ok) flash();
     });
   };
   return (
@@ -36,7 +32,12 @@ export function CopyButton(props: {
       type="button"
       class="copy-button"
       aria-label={props.label}
-      data-tip={props.keyHint?.tip}
+      // The name is the tip (D-300), the key on a second line (D-365).
+      data-tip={
+        props.keyHint?.tip === undefined
+          ? props.label
+          : `${props.label}\n${props.keyHint.tip}`
+      }
       aria-keyshortcuts={props.keyHint?.shortcuts}
       tabindex={props.mouseOnly === true ? -1 : undefined}
       aria-hidden={props.mouseOnly === true ? "true" : undefined}
@@ -46,6 +47,9 @@ export function CopyButton(props: {
         if (props.mouseOnly === true) e.preventDefault();
       }}
       onClick={onClick}
-    />
+    >
+      <CopyIcon />
+      <CheckIcon />
+    </button>
   );
 }
