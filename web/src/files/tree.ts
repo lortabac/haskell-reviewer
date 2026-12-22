@@ -89,6 +89,21 @@ export function sortTreePaths(paths: Iterable<string>): string[] {
   return out;
 }
 
+// Items in file tree order of their key. Same key: input order.
+export function sortTreeBy<T>(
+  items: readonly T[],
+  key: (item: T) => string,
+): T[] {
+  const byKey = new Map<string, T[]>();
+  for (const item of items) {
+    const k = key(item);
+    const group = byKey.get(k);
+    if (group === undefined) byKey.set(k, [item]);
+    else group.push(item);
+  }
+  return sortTreePaths(byKey.keys()).flatMap((k) => byKey.get(k) ?? []);
+}
+
 // The folder tree of a flat list. Folders first, then files, each in
 // code point order (compareEntries).
 export function buildTree(entries: readonly TreeEntry[]): DirNode {

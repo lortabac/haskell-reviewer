@@ -11,6 +11,7 @@ import {
   truncatedText,
   useDiffFiles,
 } from "../diff/store";
+import { diffOrder } from "../diff/fileOrder";
 import { changeNoteWords } from "../diff/notes";
 import { diffHref } from "../diff/urls";
 import { mergeBaseCount, mergeBaseText, shortHash } from "../header/revText";
@@ -88,7 +89,7 @@ function Changes(props: { diff: DiffFiles }): JSX.Element {
       </Show>
       <Show when={props.diff.files.length > 0}>
         <h2>Changed files</h2>
-        <FileList files={props.diff.files} />
+        <FileList files={diffOrder(props.diff).files} />
       </Show>
       <h2>Outside ROOT</h2>
       <OutsideList outside={props.diff.outside} />

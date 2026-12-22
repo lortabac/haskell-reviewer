@@ -367,6 +367,11 @@ The UI has a fixed **frame** and one **main view** at a time.
   renamed, and "settings changed" for its parse settings or role; from
   `api/modules/<side>`, D-325) and a filter "changed only". The tree also has the "Other
   files" group, and shows "listed, no source" and banner entries (§2.3).
+  - **File tree order** (D-350, D-422): the order of the Files tree. In
+    each folder, folders first, then files, each in code point order.
+    A changed file is placed by its head path (base path if removed;
+    a rename's base path counts as its head path). Every list of
+    changed files uses it: Home, Other changes, `]`/`[`.
   - Markers, diff mode (D-337): a sign in colour after the name (`+`
     added, `−` removed, `~` modified, `→` renamed, `⚙` settings) and
     the word for screen readers; a legend under the box. Files get the
@@ -402,9 +407,10 @@ The UI has a fixed **frame** and one **main view** at a time.
   truncated notes, the changed files (sign, path, "from <old> (n%)" for
   renames, then the file's note in brackets: type changed, mode
   changed, line endings, git filter; the first 1000, then "Show
-  all"), and the changed files outside ROOT. Module counts match the
-  sidebar's markers and ghosts. Each file links to its diff
-  (`/diff/<path>`). Browse mode:
+  all": the list is sorted first, in file tree order, so the first
+  entry is where `]` starts), and the changed files outside ROOT.
+  Module counts match the sidebar's markers and ghosts. Each file
+  links to its diff (`/diff/<path>`). Browse mode:
   just the hint.
 - **LLM panel** (§6): a collapsible right-hand panel.
 
@@ -726,7 +732,8 @@ Available in diff mode only. It shows the textual diff file by file.
   `b` and the "Other side" toolbar button switch the cursor's side
   (§5.1, D-349); the button keeps focus and says the line.
   `]`/`[` and the "Next file" / "Previous file" buttons by the page
-  heading go to the next or previous changed file (§5.3, D-350, D-367).
+  heading go to the next or previous changed file, in file tree order
+  (§4.1, §5.3, D-350, D-367, D-422).
 
 ### 4.6 Changes view (semantic diff)
 
@@ -1143,7 +1150,7 @@ Layout:
   or removed files too (so a pure rename of one shows as removed and
   added). The section (D-389): "Other changes (n)", open at first (its
   heading is the toggle, D-408), after the groups, one line per item
-  in the answer's order: the path
+  in file tree order (§4.1, D-422; settings lines last): the path
   (head's, base's for a module only there) linking to its file diff,
   then "Not parsed on head: see the file diff", "Diff too slow: see
   the file diff", or each changed area as a link to the diff at its
@@ -1304,7 +1311,7 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `/` | Focus global search (`"text"` in quotes searches file contents) |
 | `j` / `k` | Next / previous declaration (docs, source, Changes view) or hunk (diff). On `/changes`, with diff-follows-focus on (config.toml, D-409), the entry reached shows its diff (D-404) |
 | `n` / `p` | Next / previous **change** (diff and source views; the Changes view: entry, as `j`/`k`, its diff following too with diff-follows-focus on). Docs (diff mode, D-391): the next / previous badged declaration or method; a closed instance list with changed ones opens and its first (`p`: last) changed instance gets focus; the "Removed in this change" button is the last stop. "No more changes." at the ends ("No more changes (2 hidden by Exported only)." when the toggle hides some), "No changed declarations in this module." with none, the loading words while the changes load. Tab reaches the badges too |
-| `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in sidebar order (modules: the tree top down, a module before the modules under it, D-416), in the same view; no wrap ("No more changed files."). The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
+| `]` / `[` | Next / previous changed file (diff and source views) or module (docs), in file tree order (§4.1; modules: the tree top down, a module before the modules under it, D-416), in the same view; no wrap ("No more changed files."; the buttons stay pressable). A muted "3 of 857" left of "Previous file" says the place (diff: all changed files; source: this side's; docs: changed modules); nothing for a page off the list. The diff view keeps `ws` and `layout`, source and docs open at the top; Back comes to where you were. Source and docs skip files and modules of the other side only. "Next file" / "Previous file" buttons by the page heading on every docs, source and diff page (D-350, D-367). Diff mode only |
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389); on an instance bundle: opens or closes it (D-405) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |

@@ -142,6 +142,34 @@ describe("] and [ in the app", () => {
     );
   });
 
+  const place = () => document.querySelector(".file-steps-place");
+
+  it("diff: the place by the buttons, left of Previous file", async () => {
+    open("/tok/diff/src/B.hs");
+    await vi.waitFor(() => expect(place()).not.toBeNull());
+    expect(place()?.textContent).toBe("Changed file 2 of 3");
+    expect(place()?.querySelector(".sr-only")?.textContent).toBe(
+      "Changed file ",
+    );
+    const box = place()?.parentElement;
+    expect(box?.classList.contains("file-steps")).toBe(true);
+    expect(box?.firstElementChild).toBe(place());
+    expect(place()?.getAttribute("aria-live")).toBeNull();
+  });
+
+  it("source: this side's list; a page off the list: nothing", async () => {
+    open("/tok/src/head/z.txt");
+    await vi.waitFor(() => expect(place()).not.toBeNull());
+    expect(place()?.textContent).toBe("Changed file 2 of 2");
+    unmountApp();
+    open("/tok/src/head/other.txt", false, {
+      "/tok/api/file/head/other.txt": [200, file(2)],
+    });
+    await vi.waitFor(() => expect(button("Next file")).toBeDefined());
+    await new Promise((r) => setTimeout(r, 40));
+    expect(place()).toBeNull();
+  });
+
   it("diff: removed files count, the end says so", async () => {
     open("/tok/diff/src/B.hs");
     await vi.waitFor(() => expect(button("Next file")).toBeDefined());

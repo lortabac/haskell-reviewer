@@ -89,7 +89,7 @@ import { type DiffApi, DiffGrid, type GridState } from "./DiffGrid";
 import type { SideText } from "./copy";
 import { createFits } from "./fit";
 import { FileStepButtons } from "./FileStepButtons";
-import { diffOrder, fileStep } from "./fileOrder";
+import { diffOrder, filePlace, fileStep } from "./fileOrder";
 import { filesWhy, useDiffFiles } from "./store";
 import { mapLine } from "./mapLine";
 import {
@@ -634,15 +634,26 @@ function DiffPage(props: { path: string }): JSX.Element {
   // ] and [: the changed files, in this view, ws and layout kept
   // (D-350). A rename's base path counts as its head path.
   const diffFiles = useDiffFiles();
-  useFileSteps((dir) => {
-    const f = diffFiles.files();
-    if (f === undefined) return filesWhy(diffFiles);
-    const o = diffOrder(f);
-    const layout = layoutFromSearch(location.search);
-    return fileStep(o.paths, o.heads.get(props.path) ?? props.path, dir, (p) =>
-      diffHref(p, { ws: ws(), layout }),
-    );
-  });
+  useFileSteps(
+    (dir) => {
+      const f = diffFiles.files();
+      if (f === undefined) return filesWhy(diffFiles);
+      const o = diffOrder(f);
+      const layout = layoutFromSearch(location.search);
+      return fileStep(
+        o.paths,
+        o.heads.get(props.path) ?? props.path,
+        dir,
+        (p) => diffHref(p, { ws: ws(), layout }),
+      );
+    },
+    () => {
+      const f = diffFiles.files();
+      if (f === undefined) return undefined;
+      const o = diffOrder(f);
+      return filePlace(o.paths, o.heads.get(props.path) ?? props.path);
+    },
+  );
   // Try again: say if it is still too slow; else focus goes to the
   // grid once it is in, or to the heading.
   let heading!: HTMLHeadingElement;

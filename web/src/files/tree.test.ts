@@ -7,6 +7,7 @@ import {
   compareCodePoints,
   compareTreePaths,
   type DirNode,
+  sortTreeBy,
   sortTreePaths,
 } from "./tree";
 
@@ -199,5 +200,21 @@ describe("tree order (D-350)", () => {
     expect(compareTreePaths("a", "b")).toBeLessThan(0);
     expect(compareTreePaths("\uFFFD", "\u{1F600}")).toBeLessThan(0);
     expect(compareTreePaths("a/b", "a/b")).toBe(0);
+  });
+});
+
+describe("sortTreeBy", () => {
+  it("file tree order of the key; same key keeps input order", () => {
+    const items = [
+      { k: "z.txt", n: 1 },
+      { k: "a/b.hs", n: 2 },
+      { k: "a.txt", n: 3 },
+      { k: "a/b.hs", n: 4 },
+      { k: "a/a/c.hs", n: 5 },
+    ];
+    expect(sortTreeBy(items, (i) => i.k).map((i) => i.n)).toEqual([
+      5, 2, 4, 3, 1,
+    ]);
+    expect(sortTreeBy([], (i: string) => i)).toEqual([]);
   });
 });

@@ -55,7 +55,8 @@ export interface DiffFiles {
   generation: number;
   base: DiffEnd;
   head: DiffEnd;
-  // Sorted by path. Unchanged files are left out.
+  // Sorted by path (Home and ] show file tree order: diffOrder).
+  // Unchanged files are left out.
   files: ChangedFile[];
   // null: not known (the working tree).
   outside: Outside | null;

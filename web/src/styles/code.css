@@ -123,6 +123,23 @@
   margin: 0.75rem 0 var(--space-2) var(--space-2);
 }
 
+/* "3 of 857": muted, one piece, digits of one width. */
+.file-steps-place {
+  position: relative;
+  align-self: center;
+  color: var(--color-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A narrow window (no sidebar beside main): the h1 needs the room. The
+   status line still says the place on a press. */
+@media (max-width: 30rem) {
+  .file-steps-place {
+    display: none;
+  }
+}
+
 .code-toolbar button:disabled {
   cursor: default;
 }

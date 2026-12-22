@@ -22,7 +22,7 @@ import { type LexedSource } from "../api/source";
 import { useDiffLink } from "../diff/link";
 import { FileStepButtons } from "../diff/FileStepButtons";
 import { KeyButton } from "../ui/KeyButton";
-import { fileStep, sourceOrder } from "../diff/fileOrder";
+import { filePlace, fileStep, sourceOrder } from "../diff/fileOrder";
 import { filesWhy, useDiffFiles } from "../diff/store";
 import { stepTo } from "../diff/rows";
 import { fileStepTexts, stepTexts } from "../diff/words";
@@ -191,13 +191,20 @@ function FilePage(props: { path: string }): JSX.Element {
     return sourceTarget(pathTarget(diffFiles, s, props.path), s);
   });
   // ] and [: this side's changed files, at their top (D-350).
-  useFileSteps((dir) => {
-    const s = side();
-    if (s === "tree") return fileStepTexts.elsewhere;
-    const m = diffFiles.marks();
-    if (m === undefined) return filesWhy(diffFiles);
-    return fileStep(sourceOrder(m), props.path, dir, (p) => hrefFor(s, p));
-  });
+  useFileSteps(
+    (dir) => {
+      const s = side();
+      if (s === "tree") return fileStepTexts.elsewhere;
+      const m = diffFiles.marks();
+      if (m === undefined) return filesWhy(diffFiles);
+      return fileStep(sourceOrder(m), props.path, dir, (p) => hrefFor(s, p));
+    },
+    () => {
+      const m = diffFiles.marks();
+      if (side() === "tree" || m === undefined) return undefined;
+      return filePlace(sourceOrder(m), props.path);
+    },
+  );
   // A link in main (like a symlink target) took us here: its page is
   // gone, so put focus on the new heading instead of letting it drop to
   // body. Again if a 404 swaps the heading.

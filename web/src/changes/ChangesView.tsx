@@ -34,7 +34,10 @@ import { CopyButton } from "../copy/CopyButton";
 import { copyText } from "../copy/clipboard";
 import { lastFocus } from "../copy/lastFocus";
 import { useDiffLink } from "../diff/link";
+import { diffOrder } from "../diff/fileOrder";
+import { useDiffFiles } from "../diff/store";
 import { notDiffMode } from "../diff/words";
+import { sortOthers } from "./otherOrder";
 import { type Links, LinksContext } from "../docs/links";
 import { withBase } from "../files/paths";
 import { Dynamic } from "solid-js/web";
@@ -260,6 +263,14 @@ function ChangesPage(): JSX.Element {
       base === undefined ? undefined : moduleOrder(base),
     );
   });
+  // Other changes sort again when diff-files arrives (renames).
+  const diffFiles = useDiffFiles();
+  const heads = () => {
+    const d = diffFiles.files();
+    return d === undefined ? undefined : diffOrder(d).heads;
+  };
+  // Its own memo: diff-files must not rebuild the groups.
+  const others = createMemo(() => sortOthers(ready()?.others ?? [], heads()));
   const grouped = createMemo(() => {
     const r = ready();
     const es = all();
@@ -267,7 +278,6 @@ function ChangesPage(): JSX.Element {
     return {
       ...groupEntries(es, r.notices, rank()),
       total: es.length,
-      others: r.others,
       affected: hasTargets(r.entries),
     };
   });
@@ -702,8 +712,8 @@ function ChangesPage(): JSX.Element {
                     />
                   )}
                 </For>
-                <Show when={g().others.length > 0}>
-                  <OtherChanges others={g().others} />
+                <Show when={others().length > 0}>
+                  <OtherChanges others={others()} />
                 </Show>
                 <Show when={g().affected}>
                   <AffectedSection

@@ -1,6 +1,7 @@
 // Other changes (SPEC §4.6, D-389): what no entry shows, one line
-// per item, in the answer's order. Each line links to the file diff;
-// an area links to its line. A settings line has no file: no link.
+// per item, in file tree order (otherOrder.ts, D-422). Each line links to
+// the file diff; an area links to its line. A settings line has no file:
+// no link.
 import { A } from "@solidjs/router";
 import { For, type JSX, Match, Switch } from "solid-js";
 import type { OtherChange } from "../api/changes";

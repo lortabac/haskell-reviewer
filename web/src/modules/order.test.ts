@@ -6,7 +6,12 @@ import type {
   OtherFile,
 } from "../api/modules";
 import { buildNameTree, type NameNode } from "./nameTree";
-import { type ModuleOrder, moduleOrder, moduleStep } from "./order";
+import {
+  type ModuleOrder,
+  moduleOrder,
+  modulePlace,
+  moduleStep,
+} from "./order";
 import { unionModules } from "./union";
 
 function mod(
@@ -151,5 +156,27 @@ describe("moduleStep", () => {
     expect(moduleStep({ ...order, changed: [] }, "A", 1, href)).toBe(
       "No changed modules.",
     );
+  });
+});
+
+describe("modulePlace", () => {
+  const order: ModuleOrder = {
+    all: ["A", "B", "C", "D"].map((r) => ({ ref: r, name: `M.${r}` })),
+    at: new Map(["A", "B", "C", "D"].map((r, i) => [r, i])),
+    changed: [1, 3],
+  };
+
+  it("among the changed modules", () => {
+    expect(modulePlace(order, "B")).toEqual({
+      at: 1,
+      total: 2,
+      noun: "module",
+    });
+    expect(modulePlace(order, "D")?.at).toBe(2);
+  });
+
+  it("an unchanged or unknown module: nothing", () => {
+    expect(modulePlace(order, "A")).toBeUndefined();
+    expect(modulePlace(order, "X")).toBeUndefined();
   });
 });

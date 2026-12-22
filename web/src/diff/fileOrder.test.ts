@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { ChangedFile, DiffFiles, FileStatus } from "../api/diffFiles";
 import { fileMarks } from "../files/changes";
 import { sortTreePaths } from "../files/tree";
-import { diffOrder, fileStep, sourceOrder, stepPath } from "./fileOrder";
+import {
+  diffOrder,
+  filePlace,
+  fileStep,
+  sourceOrder,
+  stepPath,
+} from "./fileOrder";
 
 describe("stepPath", () => {
   const paths = sortTreePaths(["src/A.hs", "src/C.hs", "x.txt"]);
@@ -67,6 +73,8 @@ describe("the orders per view", () => {
       "eol.txt",
       "removed.txt",
     ]);
+    expect(o.files.map((f) => f.path)).toEqual(o.paths);
+    expect(o.files[0]?.oldPath).toBe("ren/Old.hs");
     expect(o.heads.get("ren/Old.hs")).toBe("ren/New.hs");
     expect(diffOrder(files)).toBe(o);
   });
@@ -112,5 +120,20 @@ describe("fileStep", () => {
       "No more changed files.",
     );
     expect(fileStep([], "a", 1, href)).toBe("No changed files.");
+  });
+});
+
+describe("filePlace", () => {
+  const paths = diffOrder(files).paths;
+
+  it("1-based, of the total", () => {
+    expect(filePlace(paths, "ren/New.hs")).toEqual({ at: 1, total: 5 });
+    expect(filePlace(paths, "eol.txt")).toEqual({ at: 4, total: 5 });
+  });
+
+  it("not in the list: nothing", () => {
+    expect(filePlace(paths, "src/Other.hs")).toBeUndefined();
+    expect(filePlace(paths, "ren/Old.hs")).toBeUndefined();
+    expect(filePlace([], "a")).toBeUndefined();
   });
 });

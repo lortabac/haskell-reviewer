@@ -4,8 +4,16 @@
 // said there), or words why not.
 export type FileStep = { href: string; words: string } | string;
 
+// Where the page is in its list: 1-based, of total (the "3 of 857"
+// by the file buttons). noun: what the list has.
+export interface Place {
+  at: number;
+  total: number;
+  noun?: "file" | "module";
+}
+
 // The first i in 0..n with cmp(i) >= 0 (cmp ascending).
-function lowerBound(n: number, cmp: (i: number) => number): number {
+export function lowerBound(n: number, cmp: (i: number) => number): number {
   let lo = 0;
   let hi = n;
   while (lo < hi) {
