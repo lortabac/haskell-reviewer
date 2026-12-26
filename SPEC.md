@@ -301,7 +301,10 @@ The UI has a fixed **frame** and one **main view** at a time.
   - The sidebar button: hides or shows the sidebar (`t`). Saved as a
     preference (`sidebarHidden`). With the sidebar hidden, main takes
     the whole width.
-  - The project name (hidden below 80rem).
+  - The project name, a link to Home (D-424): the text from 80rem
+    up, bold, underlined on hover and focus; below 80rem a home icon
+    in a small box, named "Home". On Home it is the current page.
+    Tip "Home". No key.
   - The view switch: Docs · Source, and in diff mode a second group
     Changes · Diff after a small gap (D-298, D-379, D-419). One `nav`
     "View"; in diff mode the groups are named "Browse" and "Compare".

@@ -5,7 +5,8 @@
    Small gaps and item padding everywhere: the fourth view, Changes,
    must fit at 80rem with the app name too (D-388).
    - 80rem and up: one row.
-   - 64 to 80rem: one row, no app name.
+   - 64 to 80rem: one row, a home icon in place of the app name
+     (D-424).
    - 48 to 64rem: two rows; the status lines and the right group go to
      the second one.
    - Narrower: rows as needed, search on its own row.
@@ -24,9 +25,24 @@
   flex: none;
 }
 
+/* The project name, a link to Home (D-424). Bold fg, no underline at
+   rest; link colour and underline on hover and focus. Below 80rem a
+   home icon in a quiet box takes its place. */
 .app-name {
   font-weight: 600;
   white-space: nowrap;
+  color: var(--color-fg);
+  text-decoration: none;
+}
+
+.app-name:hover,
+.app-name:focus-visible {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+
+.app-name-home {
+  display: none;
 }
 
 /* The first to give way when the row is short (a wide font): down to
@@ -86,7 +102,29 @@
    status slot's 6rem, also in wider fonts (DejaVu Sans). */
 @media (width < 80rem) {
   .app-name {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 2.125rem;
+    height: 2.125rem;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+  }
+
+  .app-name:hover,
+  .app-name:focus-visible {
+    color: var(--color-fg);
+    text-decoration: none;
+    border-color: var(--color-muted);
+  }
+
+  .app-name-text {
     display: none;
+  }
+
+  .app-name-home {
+    display: inline-flex;
   }
 
   .frame-header {
@@ -99,8 +137,10 @@
     flex-wrap: wrap;
   }
 
+  /* 7rem, not 10rem: it grows to fill the row, but the home icon
+     (D-424) must not push it to a row of its own in a wide font. */
   .header-search {
-    flex: 1 1 10rem;
+    flex: 1 1 7rem;
     width: auto;
   }
 

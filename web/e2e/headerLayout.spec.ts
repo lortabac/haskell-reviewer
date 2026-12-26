@@ -5,7 +5,7 @@
 // nothing. Compared within one browser only.
 import type { Page } from "@playwright/test";
 import { stubWriteText } from "./support/copy";
-import { expect, test } from "./support/fixtures";
+import { expect, tabKey, test } from "./support/fixtures";
 import {
   headerLongBranch,
   makeHeaderProject,
@@ -42,7 +42,7 @@ async function layout(page: Page): Promise<Layout> {
       { x: number; y: number; w: number; h: number }
     > = {};
     for (const el of header.querySelectorAll<HTMLElement>("[data-slot]")) {
-      // display: none (the app name below 80rem).
+      // display: none (a slot that is off).
       if (el.getClientRects().length === 0) continue;
       const r = el.getBoundingClientRect();
       const name = el.dataset.slot ?? "?";
@@ -140,12 +140,13 @@ function pages(mode: Mode): string[] {
     : [...common, "docs/base/A", "diff/A.hs", "diff/data.bin"];
 }
 
-// The slots each mode has (name: below 80rem).
+// The slots each mode has (name: the link, the icon below 80rem).
 // views: the nav; browse and compare: its two groups (D-419).
 const diffViews = ["views", "browse", "compare"];
 const modeSlots: Record<Mode, string[]> = {
   browse: [
     "panel",
+    "name",
     "views",
     "browse",
     "search",
@@ -156,6 +157,7 @@ const modeSlots: Record<Mode, string[]> = {
   ],
   diff: [
     "panel",
+    "name",
     ...diffViews,
     "revs",
     "sides",
@@ -166,6 +168,7 @@ const modeSlots: Record<Mode, string[]> = {
   ],
   long: [
     "panel",
+    "name",
     ...diffViews,
     "revs",
     "sides",
@@ -176,6 +179,7 @@ const modeSlots: Record<Mode, string[]> = {
   ],
   worktree: [
     "panel",
+    "name",
     ...diffViews,
     "revs",
     "sides",
@@ -239,7 +243,7 @@ const toggleSidebar = (page: Page) =>
 async function checkMode(page: Page, server: Server, mode: Mode, wide = false) {
   const go = (rest: string, sidebar = true) =>
     open(page, server, rest, sidebar, wide);
-  // Wide: 1280 too (80rem, the app name back, D-388).
+  // Wide: 1280 too (80rem, the app name text back, D-388).
   for (const width of wide ? [1280, 1024, 768] : widths) {
     await page.setViewportSize({ width, height: 900 });
     const ls = await go("");
@@ -250,7 +254,7 @@ async function checkMode(page: Page, server: Server, mode: Mode, wide = false) {
     const home = await layout(page);
     const where = (p: string) =>
       `${mode}${wide ? " wide" : ""} ${width}px ${p}`;
-    const want = [...modeSlots[mode], ...(width >= 1280 ? ["name"] : [])];
+    const want = modeSlots[mode];
     expect(Object.keys(home.slots).sort(), where("Home slots")).toEqual(
       want.sort(),
     );
@@ -467,3 +471,101 @@ test("server stopped: the notice is read in full, the header doesn't move", asyn
   });
   expect(diffs(want, await layout(page)), "server stopped").toEqual([]);
 });
+
+// The name is a link to Home (D-424): the text from 80rem, an icon
+// below.
+for (const mode of ["browse", "diff"] as const) {
+  test(`${mode}: the name goes Home`, async ({
+    page,
+    startServer,
+    browserName,
+  }) => {
+    test.setTimeout(120_000);
+    const server = await startServer({
+      root: project.root,
+      diff: startArgs[mode],
+    });
+    await server.waitForLog(/indexing: done/, 20_000);
+    const s = mode === "browse" ? "tree" : "head";
+    const link = page.locator('header [data-slot="name"]');
+    const home = page.getByRole("heading", { name: "Home", level: 1 });
+    const from = [
+      `docs/${s}/A`,
+      `src/${s}/A.hs`,
+      "changes",
+      `refs/${s}/A?decl=val%3Aa`,
+      `search/${s}?q=answer`,
+      ...(mode === "diff" ? ["diff/A.hs"] : []),
+    ];
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const rest of from) {
+      await open(page, server, rest);
+      // The visible text is the name (the "Home" is for the icon).
+      await expect(
+        page.getByRole("link", { name: "haskell-reviewer", exact: true }),
+      ).toBeVisible();
+      if (rest === from[0]) {
+        // The tip on the name text; Esc hides it (D-300).
+        const tip = () =>
+          link.evaluate((el) => getComputedStyle(el, "::after").display);
+        await link.hover();
+        await expect.poll(tip).toBe("block");
+        await page.keyboard.press("Escape");
+        await expect.poll(tip).toBe("none");
+      }
+      await link.click();
+      await expect(home).toBeVisible();
+      expect(new URL(page.url()).pathname).toBe("/" + server.token);
+      if (mode === "diff") {
+        await expect(
+          page.getByRole("heading", { name: "Changed files" }),
+        ).toBeVisible();
+      }
+      await expect(link).toBeFocused();
+      expect(await page.evaluate(() => window.scrollY), rest).toBe(0);
+    }
+    // Home: the current page; a click adds no history entry.
+    await expect(link).toHaveAttribute("aria-current", "page");
+    const before = await page.evaluate(() => history.length);
+    await link.click();
+    expect(await page.evaluate(() => history.length)).toBe(before);
+    // Narrow: the icon, named Home, a target of 24px at least.
+    for (const width of [1024, 800, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, server, `docs/${s}/A`);
+      const icon = page.getByRole("link", { name: "Home", exact: true });
+      await expect(icon).toBeVisible();
+      const b = await icon.boundingBox();
+      expect(b?.width ?? 0).toBeGreaterThanOrEqual(24);
+      expect(b?.height ?? 0).toBeGreaterThanOrEqual(24);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        `${width}px: no sideways scroll`,
+      ).toBe(true);
+    }
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await open(page, server, `docs/${s}/A`);
+    const icon = page.getByRole("link", { name: "Home", exact: true });
+    // Tab to the link (the sidebar button is before it), then Enter.
+    await page.locator("header [data-slot=panel]").focus();
+    await page.keyboard.press(tabKey(browserName));
+    await expect(icon).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(home).toBeVisible();
+    // The tip, and Esc hides it (D-300).
+    await icon.hover();
+    await expect
+      .poll(() =>
+        icon.evaluate((el) => getComputedStyle(el, "::after").content),
+      )
+      .toContain("Home");
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(() =>
+        icon.evaluate((el) => getComputedStyle(el, "::after").display),
+      )
+      .toBe("none");
+  });
+}
