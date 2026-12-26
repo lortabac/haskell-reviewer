@@ -100,7 +100,7 @@
   display: inline-block;
   margin-left: var(--space-2);
   font-family: var(--font-sans);
-  font-size: 0.85em;
+  font-size: var(--ui-size);
 }
 
 .decl-badge {
@@ -124,7 +124,7 @@
   margin-left: var(--space-2);
   padding: 0 var(--space-1);
   font-family: var(--font-sans);
-  font-size: 0.85em;
+  font-size: var(--ui-size);
   text-indent: 0;
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -204,6 +204,7 @@
 
 /* "Exported only" toolbar (D-204). */
 .docs-toolbar {
+  font-size: var(--ui-size);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -218,6 +219,11 @@
 .decl-shared {
   margin: 0 0 var(--space-2);
   font-size: 0.9em;
+}
+
+/* Code stays the code size inside the 0.9em row. */
+.decl-shared code {
+  font-size: var(--code-size);
 }
 
 /* The actions: + source refs, then the copy icon. The words come from
@@ -257,7 +263,7 @@
   margin-bottom: 2px;
   padding: 0 var(--space-1);
   font-family: var(--font-sans);
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
   font-weight: normal;
   font-style: normal;
   line-height: 1.5;
@@ -423,6 +429,7 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   font-family: var(--font-mono);
+  font-size: var(--code-size);
 }
 
 .src:focus-visible {
@@ -453,6 +460,7 @@
    2em. A part too long for a line wraps anywhere. Never a sideways
    scroll. */
 .sig {
+  font-size: var(--code-size);
   display: block;
   padding-left: 2em;
   text-indent: -2em;
@@ -469,6 +477,7 @@
 }
 
 .code {
+  font-size: var(--code-size);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -517,6 +526,7 @@
 /* Comments. Tab stop and ring only while it scrolls (RichText.tsx):
    the global :focus-visible rule (frame.css) already covers the ring. */
 .doc pre {
+  font-size: var(--code-size);
   padding: var(--space-2);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -589,7 +599,7 @@ a.link-guess {
 .subdecl-refs {
   margin-left: var(--space-2);
   font-family: var(--font-sans);
-  font-size: 0.85em;
+  font-size: var(--ui-size);
   opacity: 0;
 }
 

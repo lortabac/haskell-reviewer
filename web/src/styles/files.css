@@ -60,7 +60,7 @@
 
 .tree-marker {
   color: var(--color-muted);
-  font-size: 0.85em;
+  font-size: var(--ui-size);
 }
 
 /* Muted text on the current item's background is too faint. */
@@ -131,7 +131,7 @@
 }
 
 .tree-ghost-side {
-  font-size: 0.85em;
+  font-size: var(--ui-size);
 }
 
 /* A rename's tip: under the row, as wide as it, wrapped, so the

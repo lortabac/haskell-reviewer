@@ -15,24 +15,27 @@ const wideProbe = "DocsSourceDiff";
 const wideTarget = 137.2;
 
 // Sets the letter-spacing on `on` (default the header) and gives it in
-// px. The probe is measured in the header's font.
+// px. The probe is measured inside `on`, in its font size, and the
+// target scales with that size (137.2 is for 16px).
 export function widen(page: Page, on = ".frame-header"): Promise<number> {
   return page.evaluate(
     ([text, target, sel]) => {
-      const header = document.querySelector<HTMLElement>(".frame-header");
       const el = document.querySelector<HTMLElement>(sel);
-      if (header === null) throw new Error("no header");
       if (el === null) throw new Error(`no ${sel}`);
       const probe = document.createElement("span");
       probe.textContent = text;
       /* eslint-disable no-restricted-syntax -- test only, see above */
       probe.style.setProperty("font-weight", "600");
       probe.style.setProperty("white-space", "nowrap");
+      // Out of flow: shrink-to-fit even in a flex column (#main).
+      probe.style.setProperty("position", "absolute");
+      probe.style.setProperty("visibility", "hidden");
       probe.style.setProperty("letter-spacing", "0");
-      header.append(probe);
+      el.append(probe);
       const w = probe.getBoundingClientRect().width;
+      const scale = parseFloat(getComputedStyle(probe).fontSize) / 16;
       probe.remove();
-      const ls = Math.max(0, (target - w) / text.length);
+      const ls = Math.max(0, (target * scale - w) / text.length);
       el.style.setProperty("letter-spacing", `${ls}px`);
       /* eslint-enable no-restricted-syntax */
       return ls;

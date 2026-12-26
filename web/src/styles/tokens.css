@@ -113,6 +113,11 @@
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
     monospace;
 
+  /* All code (rows 1.5 x this = 21px). */
+  --code-size: 0.875rem;
+  /* Chrome: header, sidebar, toolbars, small labels. */
+  --ui-size: 0.8125rem;
+
   --focus-ring: 2px solid var(--color-focus);
 }
 

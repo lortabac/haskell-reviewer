@@ -432,6 +432,43 @@ test("200% text at 1400 px: unified", async ({
   await expect(g.locator(".diff-half")).toHaveCount(0);
 });
 
+test("200% text: rows are 42px; G and g g land on screen", async ({
+  page,
+  startServer,
+  diffviewProject,
+}) => {
+  const server = await start(startServer, diffviewProject.root);
+  const g = await open(page, server, "big.txt?layout=split", 1900);
+  const row = g.locator(".code-row").first();
+  expect((await row.boundingBox())!.height).toBeCloseTo(21, 1);
+  // Text zoom: a CSSOM write (an inline <style> breaks the CSP).
+  await page.evaluate(() =>
+    // eslint-disable-next-line no-restricted-syntax -- the test's zoom
+    document.documentElement.style.setProperty("font-size", "200%"),
+  );
+  await expect
+    .poll(async () => (await row.boundingBox())!.height)
+    .toBeCloseTo(42, 1);
+  const at = (n: number) => g.locator(`.code-row[aria-rowindex="${n}"]`);
+  // 200% text shows it unified.
+  await g
+    .locator(".code-cell")
+    .first()
+    .click({ position: { x: 2, y: 5 } });
+  await expect(g.locator(".diff-half")).toHaveCount(0);
+  const last = Number(await g.getAttribute("aria-rowcount"));
+  await page.keyboard.press("Shift+G");
+  await expect(at(last)).toBeInViewport();
+  await page.keyboard.press("g");
+  await page.keyboard.press("g");
+  await expect(at(1)).toBeInViewport();
+  // A #L link lands too.
+  await page.evaluate(() => {
+    location.hash = "#head-L5000";
+  });
+  await expect(g.locator(".code-line-target").first()).toBeInViewport();
+});
+
 test("320 px: unified, no sideways scroll", async ({
   page,
   startServer,

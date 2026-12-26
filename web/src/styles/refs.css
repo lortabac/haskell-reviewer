@@ -68,12 +68,12 @@
   color: var(--color-muted);
   text-align: right;
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--code-size);
 }
 
 .refs-snippet {
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--code-size);
   white-space: pre-wrap;
 }
 
@@ -87,5 +87,5 @@
 .refs-why {
   margin: 0;
   color: var(--color-muted);
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
 }

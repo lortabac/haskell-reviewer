@@ -8,7 +8,7 @@ import {
   type Owner,
 } from "solid-js";
 
-// About 0.9rem × 1.5 at 16px: the row height until the probe is
+// Exactly 1.5 × the code size (14px): the row height until the probe is
 // measured (and in tests, which have no layout).
 export const fallbackRowHeight = 21;
 // Rows mounted past each edge of the screen.

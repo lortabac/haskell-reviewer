@@ -2,7 +2,7 @@
    --code-y (set through ui/cssom.ts); all rows have the same height. */
 .code-wrap {
   position: relative;
-  font-size: 0.9rem;
+  font-size: var(--code-size);
   /* The bar by the current find hit's row (here and in diff.css). */
   --code-find-bar: inset 3px 0 0 var(--color-focus);
 }
@@ -51,7 +51,7 @@
 .code-toolbar,
 .file-steps {
   font-family: var(--font-sans);
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
 }
 
 /* Its own line, last in the toolbar. */

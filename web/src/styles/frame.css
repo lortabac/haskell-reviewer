@@ -281,6 +281,22 @@ html[data-resizing] * {
   user-select: none;
 }
 
+/* Chrome is smaller than the prose. */
+.frame-header,
+.frame-sidebar {
+  font-size: var(--ui-size);
+}
+
+/* Inline code in prose: a bit under the text, like the code size
+   (zero specificity: any class rule wins). Not in a block or in code. */
+:where(main) code {
+  font-size: 0.875em;
+}
+
+:where(main :is(pre, code)) code {
+  font-size: inherit;
+}
+
 .frame-main {
   /* Also the code box's bleed (code.css). */
   --main-pad-x: var(--space-4);

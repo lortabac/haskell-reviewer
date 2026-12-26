@@ -60,7 +60,7 @@
 /* A name result is one row (D-415): name, kind, "private", then the
    module at the right in the room left. */
 .search-result-private {
-  font-size: 0.85em;
+  font-size: var(--ui-size);
   font-style: italic;
 }
 
@@ -169,7 +169,7 @@
 .search-results a.search-hit {
   display: block;
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--code-size);
 }
 
 .search-hit-place {

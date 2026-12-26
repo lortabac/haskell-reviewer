@@ -15,7 +15,7 @@
 
 /* The pill in Affected's button: not heading text. */
 .changes-affected > h2 .changes-heuristic {
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
   font-weight: normal;
   vertical-align: middle;
 }
@@ -170,7 +170,7 @@
   margin-right: var(--space-1);
   padding: 0 var(--space-1);
   font: inherit;
-  font-size: 0.85em;
+  font-size: var(--ui-size);
   color: var(--color-fg);
   background: var(--color-bg);
   border: 1px solid var(--color-muted);
@@ -190,6 +190,7 @@ button.change-inferred {
 
 .change-glyph {
   font-family: var(--font-mono);
+  font-size: var(--code-size);
 }
 
 .change-head-before .change-glyph {
@@ -260,7 +261,7 @@ button.change-inferred {
   width: 100%;
   padding: 0 0 0 2ch;
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: var(--code-size);
   text-align: left;
   color: var(--color-muted);
   background: var(--color-surface);
@@ -412,7 +413,7 @@ button.change-inferred {
 .dd-table {
   border-collapse: collapse;
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--code-size);
   line-height: 1.5;
 }
 

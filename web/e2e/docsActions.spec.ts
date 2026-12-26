@@ -436,9 +436,14 @@ test("nested refs: 320 px, a long signature wraps, link after its last part", as
   const last = await parts.last().boundingBox();
   const first = await parts.first().boundingBox();
   const box = await head.locator(".subdecl-refs").boundingBox();
-  // The signature wraps (more than one line), refs is on its last line.
+  // The signature wraps (more than one line), refs is on its last line,
+  // or the one under it when that is full (the font decides).
   expect(last!.y).toBeGreaterThan(first!.y);
   expect(box!.y + box!.height).toBeGreaterThan(last!.y);
-  expect(box!.y).toBeLessThan(last!.y + last!.height);
-  expect(box!.x).toBeGreaterThan(last!.x);
+  const lastBottom = last!.y + last!.height;
+  if (box!.y < lastBottom) {
+    expect(box!.x).toBeGreaterThan(last!.x);
+  } else {
+    expect(box!.y).toBeLessThan(lastBottom + last!.height);
+  }
 });
