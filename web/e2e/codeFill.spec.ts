@@ -5,6 +5,7 @@
 // keeps 12rem and the page scrolls instead.
 import type { Locator, Page } from "@playwright/test";
 import { noSideways } from "./support/a11y";
+import { expectRoot32, setDefaultFont32 } from "./support/defaultFont";
 import { expect, test } from "./support/fixtures";
 import type { Server } from "./support/server";
 import { widen } from "./support/wideFont";
@@ -256,9 +257,30 @@ test("200% text: a 12rem box, all reachable", async ({
     // eslint-disable-next-line no-restricted-syntax -- the test's zoom
     document.documentElement.style.setProperty("font-size", "200%"),
   );
-  // The header is wider than the window at this text size (not ours):
-  // main only.
+  // The header is wider than the window at this text size (not ours,
+  // D-426: a root-only change isn't supported in the header): main
+  // only.
   await narrowChecks(page, "200% text", false);
+});
+
+// The same at 200% the way users get it: the browser's default font
+// size, set through CDP (chromium only). The whole page fits.
+test("200% default font size: no sideways scroll, a 12rem box, all reachable", async ({
+  page,
+  startServer,
+  project,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "the default font size is set through a CDP session",
+  );
+  const server = await startServer({ root: project.root });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setDefaultFont32(page);
+  await load(page, server.base + "src/tree/data/lines-20k.txt");
+  await expectRoot32(page, "200% default font size");
+  await narrowChecks(page, "200% default font size");
 });
 
 // One code size (T11, D-425): 14px, so a row is 1.5 × 14 = 21px, in any

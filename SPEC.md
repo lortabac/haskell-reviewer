@@ -1384,11 +1384,14 @@ link in the grid, `1`/`2` (D-342).
   is said in words, not by colour or underline alone; the count is said
   once in a polite live region when the list is complete. The local
   references bar says "Reference n of m, line L" (D-296).
-- Text scales to 200% without loss of function. Side-by-side diffs fall
-  back to unified when the page is under 60rem wide (200% zoom or text
-  counts), with the note "Side by side needs a wider window: showing
-  unified." (plus "Hiding the sidebar may help." while the sidebar
-  shows); once fallen back, it needs 62rem to come back (D-344, D-366).
+- Text scales to 200% (full zoom, or the browser's default font size at
+  32px) without loss of function. Not in the header: a root-only font
+  change, as user styles do. Firefox's "Zoom text only" is not tested
+  (D-426). Side-by-side diffs fall back to unified when the page is
+  under 60rem wide (200% zoom or text counts), with the note "Side by
+  side needs a wider window: showing unified." (plus "Hiding the sidebar
+  may help." while the sidebar shows); once fallen back, it needs 62rem
+  to come back (D-344, D-366).
 - Reflows to one column (header, then sidebar, then main) at 320px wide,
   with no sideways scroll (D-212).
 

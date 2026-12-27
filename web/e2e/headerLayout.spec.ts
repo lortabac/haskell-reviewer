@@ -3,7 +3,9 @@
 // height) on every page as on Home, the header keeps its height, and
 // hiding the sidebar, the outside-ROOT dot or a stopped server move
 // nothing. Compared within one browser only.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expectNoAxeViolations, noSideways } from "./support/a11y";
+import { expectRoot32, setDefaultFont32 } from "./support/defaultFont";
 import { stubWriteText } from "./support/copy";
 import { expect, tabKey, test } from "./support/fixtures";
 import {
@@ -568,4 +570,60 @@ for (const mode of ["browse", "diff"] as const) {
       )
       .toBe("none");
   });
+}
+
+// 200% text the way users get it (D-426): the browser's default font
+// size at 32px, so the root and the media queries both double. Chromium
+// only (CDP). A root-only change (user styles) isn't supported in the
+// header.
+for (const mode of ["worktree", "long"] as const) {
+  for (const width of [1024, 1280]) {
+    test(`200% default font size, ${width}×800, ${mode}, wide font: the header fits`, async ({
+      page,
+      startServer,
+      browserName,
+    }) => {
+      test.skip(
+        browserName !== "chromium",
+        "the default font size is set through a CDP session",
+      );
+      test.setTimeout(120_000);
+      const server = await startServer({
+        root: project.root,
+        diff: startArgs[mode],
+      });
+      await server.waitForLog(/indexing: done/, 20_000);
+      await page.setViewportSize({ width, height: 800 });
+      await setDefaultFont32(page);
+      const inside = async (what: string, loc: Locator) => {
+        const b = await loc.boundingBox();
+        expect(b, `${what}: a box`).not.toBeNull();
+        expect(b!.x, `${what}: left`).toBeGreaterThanOrEqual(0);
+        expect(b!.x + b!.width, `${what}: right`).toBeLessThanOrEqual(width);
+      };
+      for (const p of ["", "docs/head/A", "src/head/A.hs", "diff/A.hs"]) {
+        await open(page, server, p, true, true);
+        await expectRoot32(page, p);
+        const l = await layout(page);
+        expect(l.overflow, `${p}: header overflow`).toBe(false);
+        await noSideways(page);
+        // The search popup and the ⋯ menu stay inside the window.
+        const search = page
+          .locator(".frame-header")
+          .getByRole("combobox", { name: "Search modules and names" });
+        await search.fill("answer");
+        const popup = page.locator(".frame-header .search-popup");
+        await expect(popup).toBeVisible();
+        await inside(`${p}: search popup`, popup);
+        await search.press("Escape");
+        await page.getByRole("button", { name: "Settings" }).click();
+        const menu = page.getByRole("menu");
+        await expect(menu).toBeVisible();
+        await inside(`${p}: menu`, menu);
+        await page.keyboard.press("Escape");
+        await noSideways(page);
+        if (p === "") await expectNoAxeViolations(page, `Home at ${width}px`);
+      }
+    });
+  }
 }
