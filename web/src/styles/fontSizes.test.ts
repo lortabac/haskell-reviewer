@@ -1,6 +1,6 @@
 // @vitest-environment node
 // One code size, one chrome size (D-425): rem and em only, and the
-// code and chrome rules use the tokens.
+// code and chrome rules use the tokens. Also the header gap token.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -63,4 +63,21 @@ it.each([
   ".tree-marker",
 ])("%s is the chrome size", (sel) => {
   expect(rule(sel)).toMatch(/font-size:\s*var\(--ui-size\)/);
+});
+
+// One header gap for items, view groups and end controls (D-425).
+it("the header gap is one token", () => {
+  const css = all.get("header.css")!;
+  expect(css).toMatch(/\.frame-header \{[^}]*--header-gap: 0\.625rem;/);
+  for (const sel of [
+    ".frame-header",
+    ".header-end",
+    ".header-controls",
+    ".view-switch",
+  ]) {
+    const re = new RegExp(
+      `(^|\\n)${sel.replace(".", "\\.")} \\{[^}]*gap: var\\(--header-gap\\)`,
+    );
+    expect(css, sel).toMatch(re);
+  }
 });
