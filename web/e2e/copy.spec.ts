@@ -646,7 +646,8 @@ test("module tree: the hover button, rows stay one line", async ({
     "Links.Main",
   );
   const [h1, h2] = await Promise.all([li.boundingBox(), link.boundingBox()]);
-  expect(h1?.height).toBeLessThanOrEqual((h2?.height ?? 0) + 1);
+  // The copy button is 24px at least.
+  expect(h1?.height).toBeLessThanOrEqual(Math.max(h2?.height ?? 0, 24) + 1);
 });
 
 test("file tree: rows stay one line", async ({
@@ -661,7 +662,8 @@ test("file tree: rows stay one line", async ({
   const link = page.getByRole("link", { name: "Main.hs" });
   const li = link.locator("xpath=ancestor::li[1]");
   const [a, b] = await Promise.all([li.boundingBox(), link.boundingBox()]);
-  expect(a?.height).toBeLessThanOrEqual((b?.height ?? 0) + 1);
+  // The copy button is 24px at least.
+  expect(a?.height).toBeLessThanOrEqual(Math.max(b?.height ?? 0, 24) + 1);
 });
 
 test("refs: no location without a focused row", async ({

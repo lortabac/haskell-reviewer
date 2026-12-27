@@ -100,11 +100,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
 }
 
 /* The look is code.css's toolbar buttons. Smaller, to fit a row:
-   0.8rem × 1.25 + borders is under the row's 1.5 × 0.9rem. */
+   0.8rem × 1.25 + borders is under the row's 21px. */
 .diff-gap-cell > .diff-gap-button {
   flex: none;
   padding: 0 var(--space-2);

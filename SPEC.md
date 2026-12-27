@@ -1409,6 +1409,9 @@ link in the grid, `1`/`2` (D-342).
   accessible name (the copy icon's tip is its name, the key on a second
   line, D-421); a light band and a blue accent bar on each heading; a
   warn colour for orphans and deprecations (D-300).
+- Sizes (D-425): code `0.875rem` (rows are 21px), chrome (header,
+  sidebar, toolbars, small labels) `0.8125rem`, prose `1rem`, inline
+  code in prose `0.875em`. rem and em only.
 - A monospace font for all code. Signatures wrap at `->` and `=>` the way
   Haddock does, and never scroll horizontally in the docs view.
 - Change colours carry meaning (added, removed, modified) and are always

@@ -2,8 +2,8 @@
    from page to page. Left: sidebar button, app name, views, revisions,
    sides, search. Then the status lines (they take what is left, one
    line, cut) and at the right Reload, Copy location and ⋯.
-   Small gaps and item padding everywhere: the fourth view, Changes,
-   must fit at 80rem with the app name too (D-388).
+   Small item padding: the fourth view, Changes, must fit at 80rem
+   with the app name too (D-388). One gap, --header-gap (D-425).
    - 80rem and up: one row.
    - 64 to 80rem: one row, a home icon in place of the app name
      (D-424).
@@ -16,7 +16,9 @@
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0.375rem;
+  /* One gap: items, view groups, end controls. */
+  --header-gap: 0.625rem;
+  gap: var(--header-gap);
   padding: var(--space-2) var(--space-3);
 }
 
@@ -64,7 +66,7 @@
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--header-gap);
 }
 
 /* One line, cut. The live regions stay whole in the DOM. Its height
@@ -94,7 +96,7 @@
 .header-controls {
   display: flex;
   flex: none;
-  gap: var(--space-2);
+  gap: var(--header-gap);
   margin-left: auto;
 }
 
@@ -292,7 +294,7 @@
 .view-switch {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--header-gap);
 }
 
 .view-group,
@@ -418,7 +420,7 @@
 .rev-text {
   display: block;
   max-width: 14ch;
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -485,7 +487,7 @@
   margin: var(--space-1) 0 0;
   padding-left: var(--space-4);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
 }
 
 /* An open popup covers its button's tip. */
@@ -540,7 +542,7 @@
 
 .menu-group-label {
   padding: var(--space-1) var(--space-2) 0;
-  font-size: 0.85rem;
+  font-size: var(--ui-size);
   color: var(--color-muted);
 }
 

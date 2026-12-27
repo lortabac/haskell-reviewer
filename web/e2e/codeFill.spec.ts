@@ -260,3 +260,64 @@ test("200% text: a 12rem box, all reachable", async ({
   // main only.
   await narrowChecks(page, "200% text", false);
 });
+
+// One code size (T11, D-425): 14px, so a row is 1.5 × 14 = 21px, in any
+// font.
+const big = "src/tree/data/lines-20k.txt";
+const rowHeight = (page: Page): Promise<number> =>
+  box(page)
+    .locator(".code-row")
+    .first()
+    .evaluate((r) => r.getBoundingClientRect().height);
+const rowAt = (page: Page, n: number): Locator =>
+  box(page).locator(`.code-row[aria-rowindex="${n}"]`);
+
+test("code is 14px: rows are 21px, signatures too", async ({
+  page,
+  startServer,
+  project,
+  docsProject,
+}) => {
+  const server = await startServer({ root: project.root });
+  await load(page, server.base + big);
+  expect(await rowHeight(page)).toBeCloseTo(21, 1);
+  expect(
+    await box(page)
+      .locator(".code-row .code-cell")
+      .first()
+      .evaluate((e) => getComputedStyle(e).fontSize),
+  ).toBe("14px");
+  const docs = await startServer({ root: docsProject.root });
+  await page.goto(docs.base + "docs/tree/Shapes");
+  const sig = page.locator(".decl-head .sig").first();
+  await expect(sig).toBeVisible();
+  expect(await sig.evaluate((e) => getComputedStyle(e).fontSize)).toBe("14px");
+});
+
+test("200% text: rows are 42px; #L, g g, G and find land on screen", async ({
+  page,
+  startServer,
+  project,
+}) => {
+  const server = await startServer({ root: project.root });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await load(page, server.base + big);
+  await page.evaluate(() =>
+    // eslint-disable-next-line no-restricted-syntax -- the test's zoom
+    document.documentElement.style.setProperty("font-size", "200%"),
+  );
+  await expect.poll(() => rowHeight(page)).toBeCloseTo(42, 1);
+  await page.evaluate(() => {
+    location.hash = "#L150";
+  });
+  await expect(rowAt(page, 150)).toBeInViewport();
+  await page.keyboard.press("Shift+G");
+  await expect(rowAt(page, 20000)).toBeInViewport();
+  await page.keyboard.press("g");
+  await page.keyboard.press("g");
+  await expect(rowAt(page, 1)).toBeInViewport();
+  await page.keyboard.press("f");
+  await expect(page.locator("main .code-find-bar input")).toBeFocused();
+  await page.locator("main .code-find-bar input").fill("15000");
+  await expect(rowAt(page, 15000)).toBeInViewport();
+});
