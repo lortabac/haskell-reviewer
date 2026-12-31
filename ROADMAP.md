@@ -80,10 +80,10 @@ safe. Almost no features.
 - Builds with GHC 9.10, 9.12 and 9.14 (D-64). `make install` from source,
   with `web/dist/` committed, needs only GHC and `cabal`; `make web`
   rebuilds the bundle with pinned Node (D-65, §11.8).
-- CI on GitHub Actions (§11.9, D-72, D-374): 3 GHCs on Linux and 9.14 on
-  macOS (all three on `master`); web job (type check, lint, Vitest,
-  bundle reproducibility, no-eval check); end-to-end job; `make bench`
-  smoke run (D-76). A job runs only when the change reaches its files.
+- CI on GitHub Actions (§11.9, D-72, D-374, D-427), Linux only: 3 GHCs;
+  web job (type check, lint, Vitest, bundle reproducibility, no-eval
+  check); end-to-end job; `make bench` smoke run (D-76). A job runs
+  only when the change reaches its files.
 - Frontend (D-48, §11.7): TypeScript strict, SolidJS, Vite; plain CSS with
   custom properties; system fonts. Embedded with `file-embed`. Lint rule
   against `innerHTML`. Check early that it all works under the strict CSP
@@ -530,7 +530,7 @@ clear?
 - Companion works with the other two of the three latest GHC series
   (9.10–9.14 today, §7.1).
 - Source release (D-65, §11.8): tagged version; `make install` and
-  `make install-hie` checked on Linux and macOS; committed bundle matches
+  `make install-hie` checked on Linux; committed bundle matches
   `make web`. No prebuilt binaries, no Hackage.
 - User docs: install from source, flags, config file, how to produce HIE
   files (§9.3), known limits (Hpack, Stack, Windows, late Ctrl-C on
@@ -539,7 +539,7 @@ clear?
 
 **Done when**: all §10 targets met or officially revised; the audit has no
 open AA issues; `make install` and `make install-hie` work from a clean
-checkout on Linux and macOS.
+checkout on Linux.
 
 ---
 

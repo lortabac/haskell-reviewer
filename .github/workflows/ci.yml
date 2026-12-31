@@ -5,9 +5,9 @@ on:
     branches: [master]
   pull_request:
 
-# A new push to the same PR cancels the runs it makes obsolete: fewer
-# jobs queued, so the scarce macOS runners are less often the ones
-# that get dropped.
+# Linux only: macOS is best-effort, not tested here (D-427).
+
+# A new push to the same PR cancels the runs it makes obsolete.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -60,24 +60,17 @@ jobs:
           fi
 
   haskell:
-    name: ${{ matrix.os }} / GHC ${{ matrix.ghc }}
+    name: ubuntu-latest / GHC ${{ matrix.ghc }}
     needs: changes
     # Runs everything when the changes job itself failed: a broken
     # `changes` must not leave the real jobs skipped and green.
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.haskell == 'true') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # Pinned: macos-latest's ld can't read its own SDK (arm64e.x1 in .tbd
-        # files). Go back to macos-latest once the image is fixed.
-        os: [ubuntu-latest, macos-15]
         ghc: ['9.10', '9.12', '9.14']
-        # macOS runners are scarce and slow, and most GHC-portability
-        # bugs show on Linux first: on PRs one macOS GHC is enough.
-        # Pushes to master run all six (D-374).
-        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-15","ghc":"9.10"},{"os":"macos-15","ghc":"9.12"}]') || fromJSON('[]') }}
 
     env:
       # A missing API fixture fails the golden tests instead of being
@@ -107,8 +100,8 @@ jobs:
         id: cache
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
-          key: ${{ matrix.os }}-ghc-${{ steps.setup.outputs.ghc-version }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
-          restore-keys: ${{ matrix.os }}-ghc-${{ steps.setup.outputs.ghc-version }}-
+          key: ubuntu-latest-ghc-${{ steps.setup.outputs.ghc-version }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          restore-keys: ubuntu-latest-ghc-${{ steps.setup.outputs.ghc-version }}-
 
       - name: Build dependencies
         run: cabal build all --only-dependencies
@@ -118,13 +111,12 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
-          key: ${{ matrix.os }}-ghc-${{ steps.setup.outputs.ghc-version }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          key: ubuntu-latest-ghc-${{ steps.setup.outputs.ghc-version }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
 
       - name: Build
         run: make build
 
-      # The tests need git 2.44.1 or newer. macOS has Apple's older git in
-      # /usr/bin; Homebrew's should come first on PATH.
+      # The tests need git 2.44.1 or newer.
       - name: Git version
         run: |
           command -v git
@@ -142,7 +134,7 @@ jobs:
       # ormolu, pinned (D-395): another version can format differently.
       # One GHC is enough: formatting doesn't depend on it.
       - name: Format check
-        if: matrix.ghc == '9.14' && runner.os == 'Linux'
+        if: matrix.ghc == '9.14'
         run: |
           curl -sSfL -o "$RUNNER_TEMP/ormolu.zip" \
             https://github.com/tweag/ormolu/releases/download/0.8.0.2/ormolu-x86_64-linux.zip
@@ -167,17 +159,11 @@ jobs:
         run: make bench-smoke
 
   web:
-    name: ${{ matrix.os }} / web
+    name: ubuntu-latest / web
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web == 'true') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS too: the committed dist must match a build with the darwin
-        # native packages (rolldown, lightningcss).
-        os: [ubuntu-latest, macos-15]
     defaults:
       run:
         working-directory: web
@@ -222,9 +208,8 @@ jobs:
       - name: Check bundle (CSP, no eval)
         run: npm run check:bundle
 
-  # Browser end-to-end tests against the real binary (D-89). Linux only:
-  # Playwright's WebKit is close enough to Safari, and macOS runners are
-  # slow and scarce.
+  # Browser end-to-end tests against the real binary (D-89).
+  # Playwright's WebKit is close enough to Safari.
   e2e:
     name: ubuntu-latest / e2e
     needs: changes

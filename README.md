@@ -13,7 +13,8 @@ the full design and [ROADMAP.md](ROADMAP.md) for the plan.
 
 ## Install
 
-Needs GHC (9.10, 9.12 or 9.14) and `cabal`. Linux and macOS.
+Needs GHC (9.10, 9.12 or 9.14) and `cabal`. Works on Linux. macOS is
+best-effort: it should work, but CI doesn't test it.
 
 ```sh
 git clone https://github.com/lortabac/haskell-reviewer
