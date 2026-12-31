@@ -98,9 +98,9 @@ test("3 from source: the entry at the cursor's line; 2 and Back", async ({
   await page.keyboard.press("3");
   await expect(page).toHaveURL(/\/changes#Sig@val%3AsigF$/);
   await expect(entry(page, "sigF")).toBeFocused();
-  // 2: the entry's first line.
+  // 2: the line 3 was pressed on (D-428).
   await page.keyboard.press("2");
-  await expect(page).toHaveURL(/\/src\/head\/sem\/src\/Sig\.hs#L3$/);
+  await expect(page).toHaveURL(/\/src\/head\/sem\/src\/Sig\.hs#L4$/);
   await page.goBack();
   await expect(entry(page, "sigF")).toBeFocused();
 });
@@ -157,6 +157,119 @@ test("3 on a line with no entry: the top, and words", async ({
   await expect(status(page)).toHaveText("No changed declaration here.");
 });
 
+// The diff view at a line, with the cursor there, the answer in.
+async function openDiff(page: Page, server: Server, url: string) {
+  const answered = readyAnswer(page);
+  await page.goto(server.base + url);
+  await answered;
+  const row = main(page).locator(".code-line-target");
+  await expect(row).toBeVisible();
+  await row.locator(".code-cell").last().click();
+}
+
+test("3 then 4: back to the diff's line, no entry there (D-428)", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  // Not Haskell; then a line outside any declaration.
+  for (const url of [
+    "diff/sem/sem.cabal#head-L3",
+    "diff/sem/src/Sig.hs#head-L1",
+  ]) {
+    await openDiff(page, server, url);
+    await page.keyboard.press("3");
+    await expect(page).toHaveURL(/\/changes$/);
+    await expect(entries(page).first()).toBeVisible();
+    // A click on nothing changes nothing.
+    await main(page).locator(".changes-summary").click();
+    await page.keyboard.press("4");
+    await expect(page).toHaveURL(server.base + url);
+    const row = main(page).locator(".code-line-target");
+    await expect(row).toBeVisible();
+    await expect(main(page).locator(".code-cell:focus")).toHaveCount(1);
+    // By the header too.
+    await views(page).getByRole("link", { name: "Changes" }).click();
+    await expect(entries(page).first()).toBeVisible();
+    await views(page).getByRole("link", { name: "Diff" }).click();
+    await expect(page).toHaveURL(server.base + url);
+    await expect(row).toBeVisible();
+  }
+});
+
+test("3 then 4: a moved declaration's base line; j: the entry's own", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  const url = "diff/sem/src/MoveFrom.hs#base-L10";
+  await openDiff(page, server, url);
+  await page.keyboard.press("3");
+  await expect(entry(page, "movedSig")).toBeFocused();
+  await page.keyboard.press("4");
+  await expect(page).toHaveURL(server.base + url);
+  await expect(main(page).locator(".code-line-target")).toBeVisible();
+  await page.keyboard.press("3");
+  await expect(entry(page, "movedSig")).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(entry(page, "movedSig")).not.toBeFocused();
+  await page.keyboard.press("4");
+  await expect(page).toHaveURL(/\/diff\//);
+  expect(page.url()).not.toContain("MoveFrom.hs");
+  await expect(main(page).locator(".code-line-target")).toBeVisible();
+});
+
+test("3 from docs: 1 back to a method; a Removed item: its base diff", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await page.goto(server.base + "docs/head/Class");
+  const area = main(page)
+    .locator("li.subdecl")
+    .filter({
+      has: page.locator(":scope > .subdecl-head .sig", { hasText: /^area/ }),
+    });
+  await expect(
+    area.locator(":scope > .subdecl-head a.decl-change"),
+  ).toBeVisible();
+  await area.focus();
+  await page.keyboard.press("3");
+  await expect(entry(page, "method area")).toBeFocused();
+  await page.keyboard.press("1");
+  await expect(page).toHaveURL(/\/docs\/head\/Class#.*area$/);
+  await expect(area).toBeFocused();
+  await page.goto(server.base + "docs/head/Removed");
+  const removed = main(page).locator("section.docs-removed");
+  await removed.locator(":scope > h2 > button").click();
+  await removed.getByRole("link", { name: "removedT" }).focus();
+  await page.keyboard.press("3");
+  await expect(entry(page, "removedT")).toBeFocused();
+  await page.keyboard.press("4");
+  await expect(page).toHaveURL(/\/diff\/sem\/src\/Removed\.hs#base-L6$/);
+  await expect(main(page).locator(".code-line-target")).toBeVisible();
+});
+
+test("3 then 2: back to the source line, kept by a page load", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openSource(page, server, "src/head/sem/src/Sig.hs", 1);
+  await page.keyboard.press("3");
+  await expect(page).toHaveURL(/\/changes$/);
+  await expect(entries(page).first()).toBeVisible();
+  await page.reload();
+  await expect(entries(page).first()).toBeVisible();
+  await page.keyboard.press("2");
+  await expect(page).toHaveURL(/\/src\/head\/sem\/src\/Sig\.hs#L1$/);
+  await expect(main(page).locator(".code-line-target")).toBeVisible();
+});
+
 test("1, 2, 4 and y on a Changes entry; the header follows", async ({
   page,
   context,
@@ -171,7 +284,7 @@ test("1, 2, 4 and y on a Changes entry; the header follows", async ({
   // No entry: said, and the header items are muted.
   await main(page).locator("h1").focus();
   await page.keyboard.press("1");
-  await expect(status(page)).toHaveText("No entry here.");
+  await expect(status(page)).toHaveText("Go to an entry first (j / k).");
   await expect(views(page)).toHaveText(
     "Docs (not available)Source (not available)ChangesDiff (not available)",
   );

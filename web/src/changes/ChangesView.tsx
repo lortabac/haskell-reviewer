@@ -100,6 +100,7 @@ import { useChanges } from "./store";
 import {
   type ChangesUi,
   emptyUi,
+  type Place,
   readUi,
   searchWithoutOnly,
   uiState,
@@ -112,6 +113,7 @@ import {
   groupTitles,
   moduleMovedText,
   noMarksNote,
+  noneThere,
   pendingText,
   renamesSkippedText,
   sharedKeysText,
@@ -456,29 +458,32 @@ function ChangesPage(): JSX.Element {
     }
     return m;
   });
-  // The header's items follow the focused entry (or the last one, with
-  // focus in the header). Focus is not reactive: this signal is bumped
-  // on every focus move (after the lastFocus listener).
-  const [tick, setTick] = createSignal(0);
+  const entryOf = (key: string | undefined): ShownEntry | undefined =>
+    key === undefined ? undefined : byKey().get(key);
+  // 1, 2, 4 and the header go by the last entry that had focus, also
+  // once focus is elsewhere (a click on nothing). None yet, or the one
+  // 3 landed on: the place 3 came from (D-428).
+  const [last, setLast] = createSignal(first.last);
   onMount(() => {
-    const bump = () => setTick((n) => n + 1);
-    const later = () => queueMicrotask(bump);
-    document.addEventListener("focusin", bump);
-    document.addEventListener("focusout", later);
-    onCleanup(() => {
-      document.removeEventListener("focusin", bump);
-      document.removeEventListener("focusout", later);
-    });
+    const onFocusIn = () => {
+      const k = focusedEntry()?.dataset.key;
+      if (k !== undefined) setLast(k);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    onCleanup(() => document.removeEventListener("focusin", onFocusIn));
   });
-  const shown = (): ShownEntry | undefined => {
-    tick();
-    const k = focus.get()?.dataset.key;
-    return k === undefined ? undefined : byKey().get(k);
-  };
   const diffLink = useDiffLink();
-  const linksOf = () => {
-    const e = shown();
-    return e === undefined ? undefined : entryLinks(e, diffLink);
+  const placeIn = (to: "docs" | "source" | "diff"): Place | undefined => {
+    const e = entryOf(last());
+    const from = ui().from;
+    if (from !== undefined && (!e || entryOwnHash(e) === from.hash)) {
+      const p = from[to];
+      if (p !== undefined) return p;
+    }
+    const href = e === undefined ? undefined : entryLinks(e, diffLink)?.[to];
+    if (href === undefined) return undefined;
+    // A source or diff line: jump there, as Enter does.
+    return to === "docs" ? { href } : { href, state: { codeJump: true } };
   };
   // g g / G: the first or last entry, the diff following as j / k.
   const endEntry = (end: "first" | "last") => () => {
@@ -523,38 +528,25 @@ function ChangesPage(): JSX.Element {
     },
     // y: the focused entry's name (SPEC §5.7).
     copy: () => {
-      const e = shown();
+      const e = entryOf(focus.get()?.dataset.key);
       const text = e === undefined ? undefined : entryCopyText(e, moduleName);
       if (text === undefined) return changesTexts.noEntry;
       void copyText(text, keys?.say);
       return true;
     },
   });
-  // 1, 2 and 4: the focused entry's docs, source and diff (a link
-  // that goes to a source or diff line jumps there, as Enter does).
+  // 1, 2 and 4: see placeIn.
   useViewLinks({
     current: "changes",
-    docs: () => linksOf()?.docs,
-    source: () => linksOf()?.source,
-    diff: () => linksOf()?.diff,
+    docs: () => placeIn("docs")?.href,
+    source: () => placeIn("source")?.href,
+    diff: () => placeIn("diff")?.href,
     changes: () => changesPath,
-    at: (to) => {
-      const l = linksOf();
-      if (l === undefined) return null;
-      switch (to) {
-        case "docs":
-          return { href: l.docs };
-        case "source":
-          return { href: l.source, state: { codeJump: true } };
-        case "diff":
-          return l.diff === undefined
-            ? null
-            : { href: l.diff, state: { codeJump: true } };
-        case "changes":
-          return undefined;
-      }
+    at: (to) => (to === "changes" ? undefined : (placeIn(to) ?? null)),
+    missing: (to) => {
+      if (entryOf(last()) !== undefined) return undefined;
+      return ui().from === undefined ? changesTexts.pickEntry : noneThere(to);
     },
-    missing: () => (shown() === undefined ? changesTexts.noEntry : undefined),
     // A reload lands here with the reader's ui: the router's state may
     // be older than what writeUi put in the history entry.
     here: () => {
@@ -564,7 +556,7 @@ function ChangesPage(): JSX.Element {
         state: {
           ...(typeof old === "object" && old !== null ? old : {}),
           keep: undefined,
-          ...uiState(untrack(ui)),
+          ...uiState({ ...untrack(ui), last: untrack(last) }),
         },
       };
     },
@@ -597,8 +589,9 @@ function ChangesPage(): JSX.Element {
     const user = followedUser();
     const key = user === undefined ? focus.get()?.dataset.key : undefined;
     const u = untrack(ui);
-    if (u.focus === key && u.user === user) return;
-    update((u) => ({ ...u, focus: key, user }));
+    const l = untrack(last);
+    if (u.focus === key && u.user === user && u.last === l) return;
+    update((u) => ({ ...u, focus: key, user, last: l }));
   };
   useBeforeLeave(() => saveFocus());
   onMount(() => {

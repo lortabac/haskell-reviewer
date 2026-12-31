@@ -174,7 +174,7 @@ function FilePage(props: { path: string }): JSX.Element {
           ? diffHooks?.at()
           : to === "changes"
             ? diffHooks?.changes()
-            : undefined,
+            : diffHooks?.own(),
     missing: (to) =>
       to === "diff" ? (diffHooks?.why() ?? changesTexts.unchanged) : undefined,
     leave: () => leave?.(),
@@ -346,6 +346,8 @@ interface DiffHooks {
   at: () => ViewTarget | undefined;
   // The Changes entry at the cursor's line (3).
   changes: () => ViewTarget | undefined;
+  // The cursor's place in this view (D-428).
+  own: () => ViewTarget | undefined;
   // Why there is no diff to show, if the state says.
   why: () => string | undefined;
   here: () => ViewTarget | undefined;
@@ -834,6 +836,14 @@ function FileText(props: {
       return href === undefined
         ? undefined
         : { href, state: { codeJump: true } };
+    },
+    own: () => {
+      const c = api?.cursor();
+      if (c === undefined) return undefined;
+      return {
+        href: lineHref(side(), props.path, c.line),
+        state: { origin: { col: c.col } },
+      };
     },
     why: () => changesWhy(changes.state()),
     here: keepLanding.here,

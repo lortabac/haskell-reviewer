@@ -695,14 +695,16 @@ function ModulePage(props: {
   // 3: the entry of the item with focus (else the first declaration
   // on screen), or of the declaration around it. A Removed item: its
   // own. None: the top of Changes, with words once the answer is in.
+  const removedItem = (): HTMLElement | undefined => {
+    const li = document.activeElement?.closest<HTMLElement>(
+      "li[data-change-hash]",
+    );
+    return li != null && rootEl()?.contains(li) === true ? li : undefined;
+  };
   const changesAt = (): ViewTarget => {
     const r = rootEl();
-    const a = document.activeElement;
-    const li =
-      r === undefined || a === null
-        ? null
-        : a.closest<HTMLElement>("li[data-change-hash]");
-    if (li !== null && r?.contains(li) === true) {
+    const li = removedItem();
+    if (li !== undefined) {
       return { href: changesPath + (li.dataset.changeHash ?? "") };
     }
     let el: Element | null | undefined =
@@ -716,6 +718,32 @@ function ModulePage(props: {
     return changed() === undefined
       ? { href: changesPath }
       : { href: changesPath, words: changesTexts.noChangeHere };
+  };
+  // The same declaration, by its id. At the top (the title on screen,
+  // no declaration focused): the top.
+  const here = (): ViewTarget => {
+    const title = rootEl()?.querySelector("h1");
+    if (
+      declFocus.get() === undefined &&
+      title != null &&
+      title.getBoundingClientRect().bottom > 0
+    ) {
+      return { href: docsHref(side(), props.typedRef) };
+    }
+    const d = declHere();
+    const id = d === undefined ? undefined : ix().idOfHandle(d.n);
+    return { href: docsHref(side(), props.typedRef, id ?? null) };
+  };
+  // The way back from Changes (D-428): the item with focus, a nested
+  // one too. A Removed item is not on this side: none, its entry's docs.
+  const ownPlace = (): ViewTarget | null => {
+    if (removedItem() !== undefined) return null;
+    const item = focus.get();
+    const d = item === undefined ? undefined : handleOf(item);
+    const id = d === undefined ? undefined : ix().idOfHandle(d.n);
+    return id === undefined
+      ? here()
+      : { href: docsHref(side(), props.typedRef, id) };
   };
   useViewLinks({
     current: "docs",
@@ -732,7 +760,8 @@ function ModulePage(props: {
       const path = props.page.path;
       if (to === "changes") return changesAt();
       if (to === "diff") return diffAt();
-      if (to !== "source" || path === null) return undefined;
+      if (to === "docs") return ownPlace();
+      if (path === null) return undefined;
       const d = declHere();
       const line =
         d !== undefined && "source" in d ? firstCodeLine(d.source) : undefined;
@@ -741,21 +770,8 @@ function ModulePage(props: {
         : { href: lineHref(side(), path, line), state: { codeJump: true } };
     },
     leave: leaveDecl,
-    // A reload: the same declaration, by its id (D-354). At the top
-    // (the title on screen, no declaration focused): the top.
-    here: () => {
-      const title = rootEl()?.querySelector("h1");
-      if (
-        declFocus.get() === undefined &&
-        title != null &&
-        title.getBoundingClientRect().bottom > 0
-      ) {
-        return { href: docsHref(side(), props.typedRef) };
-      }
-      const d = declHere();
-      const id = d === undefined ? undefined : ix().idOfHandle(d.n);
-      return { href: docsHref(side(), props.typedRef, id ?? null) };
-    },
+    // A reload (D-354).
+    here,
   });
   const hidden = createMemo(() => hiddenCount(props.parsed));
   const ctx: PageCtx = {

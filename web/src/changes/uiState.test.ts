@@ -18,6 +18,11 @@ describe("Changes ui in history state", () => {
       focus: "c",
       user: "u",
       affected: true,
+      last: "l",
+      from: {
+        hash: "#A@val%3Af",
+        diff: { href: "/diff/a#head-L3", state: { origin: { col: 2 } } },
+      },
     };
     expect(readUi(uiState(ui))).toEqual(ui);
     expect(readUi(null)).toBeUndefined();
@@ -29,9 +34,14 @@ describe("Changes ui in history state", () => {
           expanded: [1, "k"],
           affected: "yes",
           user: 3,
+          last: 1,
+          from: { diff: { href: "/x" } },
         },
       }),
     ).toEqual({ ...emptyUi, expanded: ["k"] });
+    expect(
+      readUi({ changesUi: { from: { hash: "", docs: 1, diff: { href: 2 } } } }),
+    ).toEqual({ ...emptyUi, from: { hash: "" } });
   });
 
   it("writes into the current entry, keeping its other state", () => {

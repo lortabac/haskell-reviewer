@@ -24,6 +24,8 @@ export const changesTexts = {
   shownSplit: "Shown as removed + added.",
   pairedAgain: "Paired again.",
   noEntry: "No entry here.",
+  // 1, 2, 4 with no entry yet, and not come from a file (D-428).
+  pickEntry: "Go to an entry first (j / k).",
   // s on an entry with no diff (D-418).
   noDiff: "No diff for this entry: the head shows the whole change.",
   // The words before an elision's count, for screen readers.
@@ -48,6 +50,11 @@ export const changesTexts = {
   others: "Other changes",
   tooSlow: "Diff too slow: see the file diff",
 };
+
+// 1, 2, 4: the page 3 came from has no such view (D-428).
+export function noneThere(to: string): string {
+  return `No ${to} where you came from.`;
+}
 
 // "Loading changes… 12 of 40 modules" (SPEC §10.2).
 export function pendingText(ready: number, total: number): string {
