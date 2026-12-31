@@ -28,6 +28,8 @@ export const changesTexts = {
   pickEntry: "Go to an entry first (j / k).",
   // s on an entry with no diff (D-418).
   noDiff: "No diff for this entry: the head shows the whole change.",
+  // s on a line of Other changes (D-429).
+  noLineDiff: "No diff to show on this line.",
   // The words before an elision's count, for screen readers.
   show: "Show ",
   // 3 from another view (Q6).
@@ -54,6 +56,11 @@ export const changesTexts = {
 // 1, 2, 4: the page 3 came from has no such view (D-428).
 export function noneThere(to: string): string {
   return `No ${to} where you came from.`;
+}
+
+// 1, 2, 4 on a line of Other changes with no such view (D-429).
+export function noneOnLine(to: string): string {
+  return `No ${to} for this line.`;
 }
 
 // "Loading changes… 12 of 40 modules" (SPEC §10.2).

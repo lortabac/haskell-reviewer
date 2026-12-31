@@ -1,10 +1,12 @@
 // Other changes (SPEC §4.6, D-389): what no entry shows, one line
 // per item, in file tree order (otherOrder.ts, D-422). Each line links to
 // the file diff; an area links to its line. A settings line has no file:
-// no link.
+// no link. Each line can have focus: j / k stop there (D-429).
 import { A } from "@solidjs/router";
 import { For, type JSX, Match, Switch } from "solid-js";
 import type { OtherChange } from "../api/changes";
+import { otherPath } from "./otherOrder";
+import { otherKey } from "./otherStops";
 import { diffHref } from "../diff/urls";
 import { ChangeSign } from "../ui/ChangeSign";
 import { Disclosure } from "../ui/Disclosure";
@@ -46,8 +48,27 @@ function OtherLine(props: { other: OtherChange }): JSX.Element {
     const o = props.other;
     return o.kind === k ? (o as Extract<OtherChange, { kind: K }>) : undefined;
   };
+  let line: HTMLLIElement | undefined;
   return (
-    <li class="change-other">
+    // data-copy: what y copies.
+    <li
+      class="change-other"
+      tabindex="-1"
+      data-key={otherKey(props.other)}
+      data-path={otherPath(props.other)}
+      data-copy={otherPath(props.other)}
+      data-location={otherPath(props.other)}
+      ref={(el) => (line = el)}
+      onKeyDown={(ev) => {
+        // Enter on the line itself: the file's diff.
+        if (ev.key !== "Enter" || ev.target !== line) return;
+        if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+        const a = line?.querySelector<HTMLElement>("a.change-other-path");
+        if (a == null) return;
+        ev.preventDefault();
+        a.click();
+      }}
+    >
       <Switch>
         <Match when={of("not-parsed")}>
           {(o) => (

@@ -57,7 +57,7 @@ import {
   useViewLinks,
   type ViewLinks,
 } from "../keys/KeysProvider";
-import { changesTarget } from "../changes/landing";
+import { changesTarget, otherTarget } from "../changes/landing";
 import { useChanges } from "../changes/store";
 import { declAtLine } from "../keys/outline";
 import { NotFound } from "../NotFound";
@@ -599,6 +599,9 @@ function DiffPage(props: { path: string }): JSX.Element {
   const topSide = (): DiffSessionSide =>
     notesView()?.head.kind === "absent" ? "base" : "head";
   const topPath = () => (topSide() === "base" ? basePath() : headPath());
+  // The Changes answer, for 3: asked at mount.
+  const answer = useChanges();
+  onMount(() => void answer.state());
   useViewLinks({
     current: "diff",
     docs: () => {
@@ -610,6 +613,10 @@ function DiffPage(props: { path: string }): JSX.Element {
     source: () => hrefFor(topSide(), topPath()),
     diff: () => diffHref(props.path),
     at: (to) => {
+      // No grid (binary, too slow): the file's line in Other changes.
+      if (to === "changes" && hooks === undefined) {
+        return otherTarget(answer.state(), topSide(), topPath());
+      }
       if (to !== "diff") return hooks?.at(to);
       const top = diffHref(props.path) + location.search;
       const o = hooks?.own();
@@ -910,9 +917,7 @@ function DiffBody(props: {
   }));
   const renderBase = renderOf(base);
   const renderHead = renderOf(head);
-  // The Changes answer, for 3: asked at mount (diff mode).
   const answer = useChanges();
-  onMount(() => void answer.state());
   const hash = createMemo(() => parseDiffHash(location.hash));
   // The row and side of the hash. A line past the end: none.
   const marked = createMemo(
