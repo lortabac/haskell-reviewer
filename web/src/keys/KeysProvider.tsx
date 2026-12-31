@@ -16,6 +16,7 @@ import {
   useContext,
 } from "solid-js";
 import { fileStepTexts, notDiffMode } from "../diff/words";
+import { type CameFrom, emptyUi, uiState } from "../changes/uiState";
 import { usePrefs } from "../prefs/store";
 import { useSession } from "../session";
 import { copyText } from "../copy/clipboard";
@@ -60,7 +61,8 @@ export interface ViewLinks {
   changes?: () => string | undefined;
   // Where 1 / 2 / 3 / 4 and the header links go: the same place in the
   // other view. Undefined: docs() / source() / changes() / diff().
-  // null: none here (said).
+  // null: none here (said). Also asked for the page's own view: the
+  // exact place, for the way back from Changes (D-428).
   at?: (to: ToView) => ViewTarget | null | undefined;
   // What to say when a view has no target here, if not the default.
   missing?: (to: ToView) => string | undefined;
@@ -308,9 +310,29 @@ export function KeysProvider(props: ParentProps): JSX.Element {
       say(l.missing?.(to) ?? missingWords[to]);
       return;
     }
+    // Before leave: it touches the history.
+    const state =
+      to === "changes"
+        ? uiState({ ...emptyUi, from: cameFrom(l, t.href) })
+        : t.state;
     l.leave?.();
     if (t.words !== undefined) done({ afterNav: t.words });
-    navigate(t.href, { state: t.state });
+    navigate(t.href, { state });
+  };
+
+  // The page's place in each view, for 1, 2 and 4 on Changes (D-428).
+  const cameFrom = (l: ViewLinks, href: string): CameFrom => {
+    const i = href.indexOf("#");
+    const from: CameFrom = { hash: i < 0 ? "" : href.slice(i) };
+    for (const v of ["docs", "source", "diff"] as const) {
+      // Docs know the declaration, not the line: the entry's own source
+      // and diff are better.
+      if (l.current === "docs" && v !== "docs" && i >= 0) continue;
+      const a = l.at?.(v);
+      const t = a === null ? undefined : (a ?? hrefOnly(viewHref(v)));
+      if (t !== undefined) from[v] = { href: t.href, state: t.state };
+    }
+    return from;
   };
 
   const done = (r: false | Done): boolean => {

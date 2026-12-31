@@ -609,7 +609,14 @@ function DiffPage(props: { path: string }): JSX.Element {
     },
     source: () => hrefFor(topSide(), topPath()),
     diff: () => diffHref(props.path),
-    at: (to) => (to === "diff" ? undefined : hooks?.at(to)),
+    at: (to) => {
+      if (to !== "diff") return hooks?.at(to);
+      const top = diffHref(props.path) + location.search;
+      const o = hooks?.own();
+      return o === undefined
+        ? { href: top }
+        : { href: top + o.hash, state: { origin: o.origin } };
+    },
     leave: () => hooks?.leave(),
     // A reload: the cursor's side and line (D-354), head kept
     // through base (D-356).
@@ -819,6 +826,8 @@ interface BodyHooks {
   at: (
     to: "docs" | "source" | "changes",
   ) => ReturnType<NonNullable<ViewLinks["at"]>>;
+  // The cursor's place in this view (D-428).
+  own: () => { hash: string; origin: Origin } | undefined;
   // Back comes to the cursor (D-339).
   leave: () => void;
   // Where a reload lands: the cursor's hash and origin (D-354), and
@@ -1158,15 +1167,16 @@ function DiffBody(props: {
   // The hash of the cursor's line.
   const cursorHash = (c: { row: number; side: DiffSessionSide }) =>
     diffHash({ side: c.side, line: lineOn(rows, c.row, c.side) });
+  const cursorOrigin = (c: { gap: boolean; col: number }): Origin =>
+    c.gap ? { col: 0, gap: true } : { col: c.col };
   // Before we leave for a link or by 1 / 2: Back comes to the cursor
   // (D-339, D-342). to: where the link goes.
   const saveCursor = (to?: string) => {
     const a = api;
     if (a === undefined) return;
     const c = a.cursor();
-    const origin: Origin = c.gap ? { col: 0, gap: true } : { col: c.col };
     const here = hashAt(c);
-    saveOrigin(cursorHash(c), origin, here, c.first, to);
+    saveOrigin(cursorHash(c), cursorOrigin(c), here, c.first, to);
   };
   // 1 / 2: the docs or source of the cursor's side and line. null:
   // none on that side (not lexed yet, or no module), never the other
@@ -1290,6 +1300,11 @@ function DiffBody(props: {
   props.setHooks({
     otherSide: switchSide,
     at,
+    own: () => {
+      const c = api?.cursor();
+      if (c === undefined) return undefined;
+      return { hash: cursorHash(c), origin: cursorOrigin(c) };
+    },
     leave: () => saveCursor(),
     // A reload (D-356, D-370). A hash on the cursor's row keeps its
     // own side (unified shows head on an equal row). No hash: none
@@ -1299,7 +1314,7 @@ function DiffBody(props: {
       const a = api;
       if (a === undefined) return undefined;
       const c = a.cursor();
-      const origin: Origin = c.gap ? { col: 0, gap: true } : { col: c.col };
+      const origin = cursorOrigin(c);
       const h = untrack(hash);
       if (h !== undefined && hashAt(c)) {
         return {

@@ -196,7 +196,7 @@ describe("ChangesView", () => {
     press("]", "BracketRight");
     expect(status()).toBe(changesTexts.notHere);
     press("4", "Digit4");
-    expect(status()).toBe(changesTexts.noEntry);
+    expect(status()).toBe(changesTexts.pickEntry);
   });
 
   it("Copy location: the focused entry's main side", async () => {
@@ -782,12 +782,12 @@ describe("Changes entries (D-389)", () => {
       );
     });
 
-    it("no entry: No entry here.", async () => {
+    it("no entry, not come from a file: words", async () => {
       const { main } = openWith("/tok/changes", readyWith());
       await loaded(main);
       for (const k of ["1", "2", "4"]) {
         press(k, `Digit${k}`);
-        expect(status()?.trim()).toBe(changesTexts.noEntry);
+        expect(status()?.trim()).toBe(changesTexts.pickEntry);
       }
       press("y");
       expect(status()?.trim()).toBe(changesTexts.noEntry);
@@ -810,9 +810,62 @@ describe("Changes entries (D-389)", () => {
       (item(root, "Docs") as HTMLElement).focus();
       await Promise.resolve();
       expect(item(root, "Docs")?.tagName).toBe("A");
-      // Focus elsewhere: muted again.
+      // Focus nowhere: the last entry still (D-428).
       (document.activeElement as HTMLElement).blur();
-      await vi.waitFor(() => expect(item(root, "Docs")?.tagName).toBe("SPAN"));
+      await Promise.resolve();
+      expect(item(root, "Docs")?.tagName).toBe("A");
+    });
+
+    const from = (hash: string) =>
+      uiState({
+        ...emptyUi,
+        from: {
+          hash,
+          source: { href: "/src/head/x.cabal#L7" },
+          diff: { href: "/diff/x.cabal#head-L7" },
+        },
+      });
+    const at = () => window.location.pathname + window.location.hash;
+
+    it("no entry: back to where 3 came from (D-428)", async () => {
+      const { root, main } = openWith(
+        "/tok/changes",
+        readyWith(),
+        undefined,
+        undefined,
+        from(""),
+      );
+      await loaded(main);
+      expect(item(root, "Docs")?.tagName).toBe("SPAN");
+      expect(item(root, "Diff")?.getAttribute("href")).toBe(
+        "/tok/diff/x.cabal#head-L7",
+      );
+      press("1", "Digit1");
+      expect(status()?.trim()).toBe("No docs where you came from.");
+      press("4", "Digit4");
+      await vi.waitFor(() => expect(at()).toBe("/tok/diff/x.cabal#head-L7"));
+    });
+
+    it("the entry 3 landed on: where 3 came from; another: its own", async () => {
+      const { root, main } = openWith(
+        "/tok/changes",
+        readyWith(),
+        undefined,
+        undefined,
+        from("#Sig@val%3AsigF"),
+      );
+      await loaded(main);
+      const diff = () => item(root, "Diff")?.getAttribute("href");
+      entryOf(main, "sigF").focus();
+      expect(diff()).toBe("/tok/diff/x.cabal#head-L7");
+      // Not there: the entry's.
+      expect(item(root, "Docs")?.getAttribute("href")).toBe(
+        "/tok/docs/head/Sig#val%3AsigF",
+      );
+      entryOf(main, "removedT").focus();
+      expect(diff()).toBe("/tok/diff/sem/src/Removed.hs#base-L6");
+      entryOf(main, "sigF").focus();
+      expect(diff()).toBe("/tok/diff/x.cabal#head-L7");
     });
 
     it("the actions row: Docs, Source, Diff links and Copy", async () => {

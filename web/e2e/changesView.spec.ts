@@ -183,11 +183,11 @@ test("header: Changes current, sides off, Copy location, ] and 4", async ({
   await expect(status(page)).toHaveText("Not on this page.");
   await page.keyboard.press("b");
   await expect(status(page)).toHaveText("This page shows both sides.");
-  // 1, 2 and 4 go by the focused entry (changesKeys.spec.ts): none, no
-  // move.
+  // 1, 2 and 4 go by the last entry with focus (D-428).
   await main(page).locator("h1").focus();
   await page.keyboard.press("4");
-  await expect(status(page)).toHaveText("No entry here.");
+  await expect(page).toHaveURL(/\/diff\/sem\/src\/Class\.hs#head-L\d+$/);
+  await expect(main(page).locator(".code-line-target")).toBeVisible();
 });
 
 test("3 from docs (no declaration focused) and Home; 4 from source to the diff", async ({

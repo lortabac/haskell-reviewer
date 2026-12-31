@@ -88,6 +88,10 @@ function MarkdownPageView(props: { path: string }): JSX.Element {
     docs: () => mdHref(side(), props.path),
     source: () => hrefFor(side(), props.path),
     diff: () => diffLink(side(), props.path),
+    at: (to) =>
+      to === "docs"
+        ? { href: mdHref(side(), props.path) + location.hash }
+        : undefined,
   });
   // b: the same file on the other side, the hash kept (D-349).
   const diffFiles = useDiffFiles();
