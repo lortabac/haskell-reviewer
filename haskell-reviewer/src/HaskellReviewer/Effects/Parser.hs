@@ -23,6 +23,7 @@ module HaskellReviewer.Effects.Parser
     occurrencesWarmUp,
     cppWarmUp,
     cppLimitsWarmUp,
+    factsWarmUp,
     markdownWarmUp,
     highlightWarmUp,
   )
@@ -73,7 +74,9 @@ import HaskellReviewer.Core.Parser
   )
 import HaskellReviewer.Core.Project
   ( Extension (..),
+    Language (..),
     PackageName (..),
+    Platform (..),
     hostPlatform,
     parserGhcVersion,
   )
@@ -232,11 +235,49 @@ warmUpParser = do
             TextOnly _ -> pure ()
         Left _ -> pure ()
 
--- | Force the shared values a CPP module needs in 'factsGuarded', with
--- no time limit. The listing thread calls it, as 'warmUpParser' hasn't
--- run yet (Q-RTS-BLACKHOLE). Cheap.
+-- | Force the shared values 'factsGuarded' needs, with no time limit:
+-- threads run it before 'warmUpParser' has run (Q-RTS-BLACKHOLE). The CPP
+-- runs are shared with 'warmUpParser', so they cost nothing more.
 warmUpFacts :: IO ()
-warmUpFacts = () <$ tryForced (factsUsed cppSettings cppModule)
+warmUpFacts = do
+  mapM_ (\(s, t) -> tryForced (factsUsed s t)) factsWarmUp
+  _ <- evaluate (forceCpp cppWarmUp)
+  () <$ evaluate (forceCpp cppLimitsWarmUp)
+
+-- | What 'warmUpFacts' runs 'factsUsed' on: the parser's modules (each
+-- kind of literate file, CPP or not), every language, every kind of
+-- header, and the look that skips the pragmas (Note [CPP surely off] in
+-- "HaskellReviewer.Core.Parser"). A test checks it has them.
+factsWarmUp :: [(ParseSettings, Text)]
+factsWarmUp =
+  parserWarmUp
+    <> [ (defaultParseSettings {language = l}, "{-# LANGUAGE CPP #-}\nmodule M where\n")
+       | l <- [Haskell98, Haskell2010, GHC2021, GHC2024, UnknownLanguage "x"]
+       ]
+    <> map (defaultParseSettings,) headers
+    <> [ (words' ["-cpp", "-XCPP", "-XNoLambdaCase", "-XNope"], "#if 1\n#endif\n"),
+         -- CPP surely off.
+         (words' ["-Wall"], "{-# LANGUAGE LambdaCase #-}\nmodule M where\n")
+       ]
+  where
+    words' ws =
+      defaultParseSettings
+        { extensions = [Extension "LambdaCase" True, Extension "GADTs" False],
+          ghcOptions = ws
+        }
+    headers =
+      [ "{-# OPTIONS_GHC -cpp -XGADTs -DA=1 -pgmL x \"-Wall\" #-}\nimport A\n",
+        "{-# OPTIONS -F -pgmF x #-}\nx = 1\n",
+        "{-# OPTIONS_GHC -haddock-opts x -#include y #-}\n(#) = 1\n",
+        "{-# OPTIONS_GHC \"x #-}\n",
+        "#!/x CPP\n{-# OPTIONS_HADDOCK hide #-}\n{-# INCLUDE \"a.h\" #-}\n#if 1\n#endif\n",
+        "{-# LANGUAGE CPP, Safe, TemplateHaskell, Trustworthy #-}\n"
+          <> "{- a -}\n-- b\n-- | c\n-- * d\n-- $e\n{-| f -}\nmodule M where\n",
+        "{-# LANGUAGE CPP LambdaCase #-}\n",
+        "{-# LANGUAGE CPP, 1 #-}\n",
+        "{-# LANGUAGE CPP #-}\n{-# LINE 1 \"a\" #-}\n{-# NOPE #-}\n{-# INLINE x #-}\n",
+        "{-# LANGUAGE CPP #-}\n{- open\n"
+      ]
 
 -- | Every module 'warmUpParser' parses, with its settings. A test checks
 -- they take every path, and that their runs have every class.
@@ -601,6 +642,20 @@ cppWarmUp =
           "  && defined(F) && defined O && MIN_VERSION_text_short(0,1,0) && D && P \\",
           "  && MIN_VERSION_GLASGOW_HASKELL(9,0,0,0) && __GLASGOW_HASKELL__ > 900",
           "a = F(1, O) O R __LINE__ MIN_VERSION_base(1,2,3)",
+          "v = VERSION_text_short",
+          -- The body of each built-in.
+          "g = __GLASGOW_HASKELL_FULL_VERSION__ __GLASGOW_HASKELL_PATCHLEVEL1__",
+          "g = __GLASGOW_HASKELL_PATCHLEVEL2__ __GHCVERSION_H__ __GLASGOW_HASKELL_TH__",
+          "g = __IO_MANAGER_MIO__ __IO_MANAGER_WINIO__ __SSE__ __SSE2__",
+          "g = " <> Text.unwords (map (hostPlatform.os <>) ["_HOST_OS", "_BUILD_OS"]),
+          "g = " <> Text.unwords (map (hostPlatform.arch <>) ["_HOST_ARCH", "_BUILD_ARCH"]),
+          -- Cabal's (D-431).
+          "t = TOOL_VERSION_ghc TOOL_VERSION_ghc_pkg TOOL_VERSION_runghc",
+          "t = MIN_TOOL_VERSION_ghc(1,2,3) MIN_TOOL_VERSION_ghc_pkg(1,2,3)",
+          "t = MIN_TOOL_VERSION_runghc(1,2,3) MIN_TOOL_VERSION_alex(1,2,3)",
+          "c = CURRENT_PACKAGE_KEY CURRENT_COMPONENT_ID CURRENT_PACKAGE_VERSION",
+          "#if MIN_TOOL_VERSION_ghc(9,0,0) && defined(CURRENT_PACKAGE_KEY)",
+          "#endif",
           "a2 = __GLASGOW_HASKELL__ /* c */ x",
           "b = F(p,",
           "  q) F(1) \\",

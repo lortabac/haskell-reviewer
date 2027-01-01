@@ -183,7 +183,7 @@ defined(X) works in #if, also when a macro makes it. Values are 64
 bits, signed or unsigned, with C's conversions; division by zero and
 shifts by 64 or more give 0 (or -1 for a negative >>) with a warning.
 
-Not done: #include files, Cabal's VERSION_pkg macros. Left as is (gcc
+Not done: #include files. Left as is (gcc
 expands them): __FILE__, __DATE__, __TIME__, __TIMESTAMP__,
 __BASE_FILE__, __COUNTER__, __INCLUDE_LEVEL__ and __STDC_HOSTED__ (1).
 __STDC__ stays in gcc too (traditional mode).
@@ -227,7 +227,7 @@ data CppEnv = CppEnv
     platform :: Platform,
     -- | From cpp-options, then ghc-options, in order.
     flags :: [MacroFlag],
-    -- | From build-depends, for @defined(MIN_VERSION_pkg)@ (D-84).
+    -- | The package macros, such as @MIN_VERSION_pkg@ (D-84, D-431).
     facts :: PackageFacts
   }
   deriving (Eq, Show)

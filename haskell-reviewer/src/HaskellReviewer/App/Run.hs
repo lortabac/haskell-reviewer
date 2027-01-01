@@ -20,6 +20,7 @@ import Control.Concurrent.Async
     cancelWith,
     forConcurrently,
     race,
+    replicateConcurrently,
     withAsync,
   )
 import Control.Concurrent.MVar
@@ -29,7 +30,7 @@ import Control.Concurrent.MVar
     tryPutMVar,
     withMVar,
   )
-import Control.Concurrent.STM (atomically)
+import Control.Concurrent.STM (atomically, newTVarIO, readTVar, writeTVar)
 import Control.Exception
   ( SomeAsyncException,
     SomeException,
@@ -83,6 +84,7 @@ import HaskellReviewer.Core.Changed
     ModuleKey (..),
     changedModules,
     factsToRead,
+    forceModuleKey,
     moduleKeys,
     noFactsRead,
   )
@@ -424,16 +426,16 @@ shared values are built before warp (warmUpListing in
 "HaskellReviewer.Effects.Source"). A crash fails that side only.
 
 In diff mode, once both projects are read, the package facts that
-some modules use are read from their texts (D-430, 'readFacts'): the
-markers and the changed modules need them. Then the files are paired
-(D-326): the api/diff-files body and the module markers, which go into
-each snapshot's module tree. Once both sides are built, their changed
-modules go to the front of the queues (D-317). All before any fill;
-the diff slot is filled with the snapshot slots. Before the fill too,
-the Changes slot starts watching the changed modules, or says why not
-(Note [Changes slot] in "HaskellReviewer.Session.Changes"). The object
-reader of diff mode wraps the whole server, so it stops after the
-listing thread.
+some modules use are read from their texts, by a few threads (D-430,
+Note [Facts workers]): the markers and the changed modules need them.
+Then the files are paired (D-326): the api/diff-files body and the
+module markers, which go into each snapshot's module tree. Once both
+sides are built, their changed modules go to the front of the queues
+(D-317). All before any fill; the diff slot is filled with the snapshot
+slots. Before the fill too, the Changes slot starts watching the changed
+modules, or says why not (Note [Changes slot] in
+"HaskellReviewer.Session.Changes"). The object reader of diff mode wraps
+the whole server, so it stops after the listing thread.
 
 The snapshot routes wait for their side (Session.Snapshot), so an
 early request is just slower. Each snapshot is fully built before the
@@ -1648,12 +1650,12 @@ changedFirst logger facts done = case (lookup HeadSide built, lookup BaseSide bu
 -- | In diff mode, with both sides listed: read the texts that say if a
 -- module's settings changed (Note [Changed modules] in
 -- "HaskellReviewer.Core.Changed"), and the package facts CPP asks for
--- in them. Runs before the first fill, on this thread only: the parser
--- warm-up hasn't run yet (Q-RTS-BLACKHOLE). Most diffs read nothing.
+-- in them. Runs before the first fill. Most diffs read nothing.
 --
 -- A text it can't read, or doesn't get to before 'factsTimeLimit',
 -- counts as using every fact. After a crash, all of them do, and a line
--- is logged. A cancel goes through.
+-- is logged. A cancel goes through, and stops the workers. See Note
+-- [Facts workers].
 readFacts :: Deps -> Logger -> [SideDone Prepared] -> IO FactsRead
 readFacts deps logger done = case (lookup HeadSide ready, lookup BaseSide ready) of
   (Just h, Just b) ->
@@ -1668,16 +1670,16 @@ readFacts deps logger done = case (lookup HeadSide ready, lookup BaseSide ready)
     ready = [(w.side, p) | SideDone {work = w, result = SideOk p} <- done]
     go h b = do
       let ids = factsToRead Pair {head = h.keys, base = b.keys}
-      if null ids.head && null ids.base
-        then pure noFactsRead
-        else do
+      texts <- mapM evaluate (factsTexts b ids.base <> factsTexts h ids.head)
+      case texts of
+        [] -> pure noFactsRead
+        _ -> do
           Parser.warmUpFacts
-          t0 <- deps.clock.monotonic
-          ofBase <- mapM (readOne t0 b (Map.fromList b.keys)) ids.base
-          ofHead <- mapM (readOne t0 h (Map.fromList h.keys)) ids.head
+          t0 <- evaluate =<< deps.clock.monotonic
+          queue <- newTVarIO texts
+          found <- concat <$> replicateConcurrently factsWorkers (worker t0 queue [])
           t1 <- deps.clock.monotonic
-          let found = ofBase <> ofHead
-              Nanoseconds ns = elapsed t0 t1
+          let Nanoseconds ns = elapsed t0 t1
           logVerbose logger $
             "settings: "
               <> showText (length [() | (_, Just _) <- found])
@@ -1686,24 +1688,88 @@ readFacts deps logger done = case (lookup HeadSide ready, lookup BaseSide ready)
               <> " ms"
           evaluate $
             FactsRead (Map.fromListWith (<>) (map (fmap (fromMaybe AnyFact)) found))
+    -- Take texts until there are none.
+    worker t0 queue found =
+      takeText queue >>= \case
+        Nothing -> pure found
+        Just t -> do
+          r <- readOne t0 t
+          worker t0 queue (r : found)
+    takeText queue =
+      atomically $
+        readTVar queue >>= \case
+          [] -> pure Nothing
+          t : ts -> Just t <$ writeTVar queue ts
     -- Nothing: not read.
-    readOne t0 side keys i = do
+    readOne t0 t = do
       now <- deps.clock.monotonic
-      (i,)
+      (t.id,)
         <$> if elapsed t0 now > factsTimeLimit
           then pure Nothing
-          else readFor side i (Map.lookup i keys)
-    readFor side i key = case (Map.lookup i side.modules.paths, key) of
+          else maybe (pure Nothing) readText t.file
+    readText f =
+      deps.readEntry f.source f.path EntryFile >>= \case
+        Right (TextContent t) -> Just <$> Parser.factsGuarded f.settings t
+        -- Never parsed.
+        Right (Binary _) -> pure (Just mempty)
+        Right (TooLarge _) -> pure (Just mempty)
+        _ -> pure Nothing
+
+{- Note [Facts workers]
+
+A version bump makes 'readFacts' read each text of the package before
+the first listing, and one thread is slow at it (D-431). So a few
+workers take the texts from one list. The order doesn't matter: a
+module's facts from both sides are joined.
+
+This runs before the parser warm-up, and threads that force the same
+value at once can hang the RTS (Q-RTS-BLACKHOLE). So what the workers
+share is forced before they start:
+
+- 'factsTexts' does the lookups in the module index, the file list and
+  the keys on the listing thread. A worker gets a 'FactsText' with
+  nothing lazy in it. The sources' blob and file maps were forced by the
+  listing.
+- 'Parser.warmUpFacts' builds our lazy tables and GHC's.
+- Reading from git and from disk needs shared values too. The listing
+  and the .cabal reads used them already, on the listing thread.
+- The list is a TVar: 'atomicModifyIORef'' would leave a thunk in it for
+  a moment. 'timeout' still does that, on base's counter for 'newUnique',
+  as with the parse workers.
+-}
+
+-- | How many threads read the texts. More gain little: on pandoc's 412
+-- texts, 1 took 195 ms, 2 took 82, 4 took 44 and 8 took 38.
+factsWorkers :: Int
+factsWorkers = 4
+
+-- | A text to read for its package facts. Once evaluated, all forced.
+data FactsText = FactsText
+  { id :: !ModuleId,
+    -- | 'Nothing': not a plain file of the list.
+    file :: !(Maybe FactsFile)
+  }
+
+-- | Where the text is, and how to run CPP on it.
+data FactsFile = FactsFile
+  { source :: !EntrySource,
+    path :: !RelPath,
+    settings :: !ParseSettings
+  }
+
+-- | The texts of these modules of a side.
+factsTexts :: Prepared -> [ModuleId] -> [FactsText]
+factsTexts side = map (\i -> FactsText {id = i, file = fileOf i})
+  where
+    keys = Map.fromList side.keys
+    fileOf i = case (Map.lookup i side.modules.paths, Map.lookup i keys) of
       (Just p, Just k)
         -- As the index: no links.
         | Just EntryFile <- Map.lookup p side.listed.files.entries ->
-            deps.readEntry side.listed.source p EntryFile >>= \case
-              Right (TextContent t) -> Just <$> Parser.factsGuarded k.settings t
-              -- Never parsed.
-              Right (Binary _) -> pure (Just mempty)
-              Right (TooLarge _) -> pure (Just mempty)
-              _ -> pure Nothing
-      _ -> pure Nothing
+            forceModuleKey k `seq`
+              Just $!
+                FactsFile {source = side.listed.source, path = p, settings = k.settings}
+      _ -> Nothing
 
 -- | No new text is read after this long. Only a hostile repo gets
 -- there.

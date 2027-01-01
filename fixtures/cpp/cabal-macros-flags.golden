@@ -1,0 +1,29 @@
+== text
+-- cpp-flags: -DVERSION_base="9" -DVERSION_other_pkg="9" -DVERSION_my_pkg="9" -DCURRENT_PACKAGE_VERSION="9" -DTOOL_VERSION_ghc="9" -DVERSION_none="9" -UCURRENT_COMPONENT_ID -UVERSION_base
+{-# LANGUAGE CPP #-}
+-- The same package as cabal-macros.hs.
+module CabalMacrosFlags where
+
+-- Dependencies: ours win.
+versionBase = "unknown"
+versionOther = "0.3"
+
+-- The rest: the flag wins.
+versionSelf = "9"
+packageVersion = "9"
+toolGhc = "9"
+versionNone = "9"
+
+-- -U does nothing.
+componentId = "my-pkg-1.2-inplace-foo"
+
+== regions
+== warnings
+== positions
+7: 1 copied 7:1 15 expanded 7:15-7:27
+8: 1 copied 8:1 16 expanded 8:16-8:33
+11: 1 copied 11:1 15 expanded 11:15-11:29
+12: 1 copied 12:1 18 expanded 12:18-12:41
+13: 1 copied 13:1 11 expanded 13:11-13:27
+14: 1 copied 14:1 15 expanded 14:15-14:27
+17: 1 copied 17:1 15 expanded 17:15-17:35

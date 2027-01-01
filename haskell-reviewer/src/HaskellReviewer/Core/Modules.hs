@@ -66,7 +66,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import HaskellReviewer.Core.Cpp.Facts (PackageFacts, noPackageFacts, packageFacts)
+import HaskellReviewer.Core.Cpp.Facts (PackageFacts, componentFacts, noPackageFacts)
 import HaskellReviewer.Core.FileList (EntryKind (..), FileList (..))
 import HaskellReviewer.Core.Project
   ( BrokenPackage,
@@ -364,7 +364,8 @@ buildModuleIndex project fl =
       ghc = project.ghc.version
     }
   where
-    packages = map (packageModules fl) project.packages
+    packages = map (packageModules fl versions) project.packages
+    versions = Map.fromList [(p.name, p.version) | p <- project.packages]
     claimed =
       Set.fromList
         [ p
@@ -607,17 +608,18 @@ toolsFrom opts =
 
 -- * Internal
 
-packageModules :: FileList -> Package -> PackageModules
-packageModules fl pkg =
+packageModules :: FileList -> Map PackageName Text -> Package -> PackageModules
+packageModules fl versions pkg =
   PackageModules
     { name = pkg.name,
       version = pkg.version,
       cabalFile = pkg.cabalFile,
-      components = map (componentModules fl pkg.name) pkg.components
+      components = map (componentModules fl versions pkg) pkg.components
     }
 
-componentModules :: FileList -> PackageName -> Component -> ComponentModules
-componentModules fl pkg c =
+componentModules ::
+  FileList -> Map PackageName Text -> Package -> Component -> ComponentModules
+componentModules fl versions pkg c =
   ComponentModules
     { name = c.name,
       buildable = c.buildable,
@@ -627,14 +629,14 @@ componentModules fl pkg c =
             extensions = c.extensions,
             ghcOptions = c.ghcOptions,
             cppOptions = c.cppOptions,
-            facts = packageFacts c.buildDepends,
+            facts = componentFacts versions pkg c,
             libraryDepends = c.libraryDepends
           },
       modules = sortOn (.name) (mains <> filter notMain listed)
     }
   where
     tools = toolsFrom c.ghcOptions
-    listed = map (listedEntry fl pkg tools c.sourceDirs) c.modules
+    listed = map (listedEntry fl pkg.name tools c.sourceDirs) c.modules
     mains = maybe [] (mainEntry fl tools c.sourceDirs) c.mainIs
     notMain m = null mains || m.name /= ModuleName "Main"
 

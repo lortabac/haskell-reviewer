@@ -2,13 +2,20 @@ module HaskellReviewer.Core.ParserTest (tests, linearTests) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (evaluate)
+import Control.Monad (forM_)
+import Data.Foldable (toList)
 import Data.List (nub, sort)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import GHC.Clock (getMonotonicTime)
-import HaskellReviewer.Core.Cpp (CppEnv (..), CppProblem (..), CppWarning (..))
-import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), packageFacts)
+import HaskellReviewer.Core.Cpp
+  ( CppEnv (..),
+    CppOutput (..),
+    CppProblem (..),
+    CppWarning (..),
+  )
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), factPrefixes, packageFacts)
 import HaskellReviewer.Core.Decls
   ( ArgType (..),
     ClassDecl (..),
@@ -82,14 +89,21 @@ import HaskellReviewer.Core.Parser
     sameCore,
     sameParse,
   )
-import HaskellReviewer.Core.Project (Extension (..), PackageName (..))
+import HaskellReviewer.Core.Project
+  ( Extension (..),
+    Language (GHC2021, GHC2024, Haskell2010, Haskell98),
+    PackageName (..),
+  )
+import HaskellReviewer.Core.Project qualified as Project
 import HaskellReviewer.Core.Span (Line (..), renderSpan)
 import HaskellReviewer.Core.Tokens (Token (..), TokenClass (..), tokenCount, tokenList)
 import HaskellReviewer.Effects.Parser
   ( cppParseWarmUp,
     cppSettings,
+    cppWarmUp,
     declsWarmUp,
     factsGuarded,
+    factsWarmUp,
     markdownWarmUp,
     parseGuarded,
     parseWithin,
@@ -99,11 +113,31 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertBool, assertFailure, testCase, (@?=))
 import TestSupport (afterLinearTimeGate)
 
+-- | The facts warm-up has every setting and path 'factsUsed' has.
+factsWarmUpCovers :: Assertion
+factsWarmUpCovers = do
+  let parses = [parseSource s t | (s, t) <- factsWarmUp]
+      reasons = [r | TextOnly Model.TextOnlyModule {reason = r} <- parses]
+      tools = [() | Preprocessed _ <- reasons]
+      badPragmas = [() | PragmaFailed _ <- reasons]
+      asked = case cppWarmUp.used of
+        NamesUsed ns -> toList ns
+        AnyFact -> []
+  assertBool "preprocessed" (not (null tools))
+  assertBool "bad pragmas" (length badPragmas >= 4)
+  forM_ [NotLiterate, BirdOrLatex, MarkdownUnlit, LooseLiterate] $ \l ->
+    assertBool (show l) (any ((== l) . (.literate) . fst) factsWarmUp)
+  forM_ [Haskell98, Haskell2010, GHC2021, GHC2024, Project.UnknownLanguage "x"] $ \l ->
+    assertBool (show l) (any ((== l) . (.language) . fst) factsWarmUp)
+  forM_ factPrefixes $ \p ->
+    assertBool (show p) (any (p `Text.isPrefixOf`) asked)
+
 tests :: TestTree
 tests =
   testGroup
     "Parser"
-    [ testCase "canonical extension names: one per extension, GHC's main one" $ do
+    [ testCase "the facts warm-up takes every path (Q-RTS-BLACKHOLE)" factsWarmUpCovers,
+      testCase "canonical extension names: one per extension, GHC's main one" $ do
         nub canonicalExtensionNames @?= canonicalExtensionNames
         ("GeneralizedNewtypeDeriving" `elem` canonicalExtensionNames) @?= True
         ("GeneralisedNewtypeDeriving" `elem` canonicalExtensionNames) @?= False
