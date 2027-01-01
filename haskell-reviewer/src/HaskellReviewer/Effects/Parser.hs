@@ -10,6 +10,7 @@ module HaskellReviewer.Effects.Parser
 
     -- * Warm-up
     warmUpParser,
+    warmUpFacts,
 
     -- * For tests
     parseWithin,
@@ -230,6 +231,12 @@ warmUpParser = do
             Parsed m -> () <$ evaluate (length (show (occurrenceList m.occurrences)))
             TextOnly _ -> pure ()
         Left _ -> pure ()
+
+-- | Force the shared values a CPP module needs in 'factsGuarded', with
+-- no time limit. The listing thread calls it, as 'warmUpParser' hasn't
+-- run yet (Q-RTS-BLACKHOLE). Cheap.
+warmUpFacts :: IO ()
+warmUpFacts = () <$ tryForced (factsUsed cppSettings cppModule)
 
 -- | Every module 'warmUpParser' parses, with its settings. A test checks
 -- they take every path, and that their runs have every class.

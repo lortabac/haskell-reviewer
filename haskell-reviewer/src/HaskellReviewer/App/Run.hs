@@ -47,6 +47,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -77,13 +78,21 @@ import HaskellReviewer.Core.Address
     tokenByteCount,
     tokenFromBytes,
   )
-import HaskellReviewer.Core.Changed (ModuleKey, changedModules, moduleKeys)
+import HaskellReviewer.Core.Changed
+  ( FactsRead (..),
+    ModuleKey (..),
+    changedModules,
+    factsToRead,
+    moduleKeys,
+    noFactsRead,
+  )
 import HaskellReviewer.Core.CommitFiles (outsideChanges)
 import HaskellReviewer.Core.Config (Config (..), DiffDefaults (..))
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.DeclSimilarity (RenameThreshold)
 import HaskellReviewer.Core.DiffTarget (ChangeIndex, changeIndex, forceChangeIndex)
 import HaskellReviewer.Core.Eol (Filtering (..))
-import HaskellReviewer.Core.FileContent (FileContent, FileNotes (..))
+import HaskellReviewer.Core.FileContent (FileContent (..), FileNotes (..))
 import HaskellReviewer.Core.FileList
   ( EntryKind (..),
     FileList (..),
@@ -414,7 +423,9 @@ threads must not do at once (Q-RTS-BLACKHOLE). The listing step's
 shared values are built before warp (warmUpListing in
 "HaskellReviewer.Effects.Source"). A crash fails that side only.
 
-In diff mode, once both projects are read, the files are paired
+In diff mode, once both projects are read, the package facts that
+some modules use are read from their texts (D-430, 'readFacts'): the
+markers and the changed modules need them. Then the files are paired
 (D-326): the api/diff-files body and the module markers, which go into
 each snapshot's module tree. Once both sides are built, their changed
 modules go to the front of the queues (D-317). All before any fill;
@@ -1273,18 +1284,18 @@ data ReloadFailure
     -- message.
     BuildCrashed Text
 
--- | List every side, read its project, pair the files in diff mode,
--- build the snapshots. Nothing is filled yet. Listed at once, built one
--- at a time, head first: building reads the project and forces shared
--- values (Q-RTS-BLACKHOLE). A side's crash fails that side only. A
--- side in the list given is not listed: it keeps that listing and
--- project.
+-- | List every side, read its project, build the snapshots. In diff
+-- mode, first read the package facts and pair the files. Nothing is
+-- filled yet. Listed at once, built one at a time, head first: building
+-- reads the project and forces shared values (Q-RTS-BLACKHOLE). A side's
+-- crash fails that side only. A side in the list given is not listed: it
+-- keeps that listing and project.
 buildSides ::
   Builder ->
   Generation ->
   [(Side, Prepared)] ->
   SessionWork ->
-  IO (Paired, [SideDone Built])
+  IO Sided
 buildSides b gen kept session = do
   let work = toList (sessionSides session)
       listOne w = case lookup w.side kept of
@@ -1294,11 +1305,21 @@ buildSides b gen kept session = do
   prepared <- mapM (uncurry (prepareSide b.deps b.logger b.cliGhc)) (zip work listings)
   -- Before the snapshots: they encode the module trees with the
   -- markers.
-  paired <- case session of
-    DiffModeWork d _ -> pairSides b.deps b.logger gen prepared d
-    BrowseWork _ -> pure PairNotRun
+  (facts, paired) <- case session of
+    DiffModeWork d _ -> do
+      facts <- readFacts b.deps b.logger prepared
+      (facts,) <$> pairSides b.deps b.logger gen facts prepared d
+    BrowseWork _ -> pure (noFactsRead, PairNotRun)
   done <- mapM (buildSide b.deps b.share gen (markersOf paired)) prepared
-  pure (paired, done)
+  pure Sided {facts = facts, paired = paired, done = done}
+
+-- | The sides of a generation, built or not, before the fill.
+data Sided = Sided
+  { -- | For the changed modules. Empty in browse mode.
+    facts :: FactsRead,
+    paired :: Paired,
+    done :: [SideDone Built]
+  }
 
 -- | The first generation: build it, fill the slots, report. Gives back
 -- the snapshots in the slots, head first. See Note [Listing after the
@@ -1309,8 +1330,8 @@ buildSides b gen kept session = do
 firstListing :: Builder -> SessionWork -> IO Made
 firstListing b session = do
   result <- try @SomeException $ do
-    (paired, done) <- buildSides b firstGeneration [] session
-    fillAndReport b WithWarmUps session paired done
+    sided <- buildSides b firstGeneration [] session
+    fillAndReport b WithWarmUps session sided
   case result of
     Right built -> pure built
     Left e
@@ -1352,11 +1373,11 @@ reloadListing ::
   IO (Either ReloadFailure Made)
 reloadListing b gen kept work = do
   result <- try @SomeException $ do
-    (paired, done) <- buildSides b gen kept work
-    if all (sideOk . (.result)) done
-      then Right <$> fillAndReport b NoWarmUps work paired done
+    sided <- buildSides b gen kept work
+    if all (sideOk . (.result)) sided.done
+      then Right <$> fillAndReport b NoWarmUps work sided
       else do
-        forM_ done $ \d -> case d.result of
+        forM_ sided.done $ \d -> case d.result of
           SideOk _ -> pure ()
           SideNotListed e _ -> reportError b.logger d.work.side e
           SideCrashed msg -> reportError b.logger d.work.side (ListCrashed msg)
@@ -1379,11 +1400,12 @@ reloadListing b gen kept work = do
 -- | Fill the slots with the built sides, then report: trace spans and
 -- log lines. Gives back the snapshots, head first, and the sides
 -- built. With 'WithWarmUps', the warm-ups run before the fill.
-fillAndReport ::
-  Builder -> WarmUps -> SessionWork -> Paired -> [SideDone Built] -> IO Made
-fillAndReport b warmUps session paired done = do
+fillAndReport :: Builder -> WarmUps -> SessionWork -> Sided -> IO Made
+fillAndReport b warmUps session sided = do
+  let paired = sided.paired
+      done = sided.done
   -- Before the warm-ups and the fill: no worker or request runs yet.
-  changed <- changedFirst b.logger done
+  changed <- changedFirst b.logger sided.facts done
   -- Before the fill too: the route sees the watch, or why there's none.
   changesJob <- case session of
     DiffModeWork d _ -> changesJobFor b d paired done changed
@@ -1589,8 +1611,9 @@ onSide side p = case side of
 -- queue (D-317), and give them back. Only when both sides are built. A
 -- crash only logs a line: indexing works without it (the Changes view
 -- doesn't).
-changedFirst :: Logger -> [SideDone Built] -> IO (Maybe (Pair [ModuleId]))
-changedFirst logger done = case (lookup HeadSide built, lookup BaseSide built) of
+changedFirst ::
+  Logger -> FactsRead -> [SideDone Built] -> IO (Maybe (Pair [ModuleId]))
+changedFirst logger facts done = case (lookup HeadSide built, lookup BaseSide built) of
   (Just h, Just b) ->
     try @SomeException (go h b) >>= \case
       Right ids -> pure (Just ids)
@@ -1606,7 +1629,9 @@ changedFirst logger done = case (lookup HeadSide built, lookup BaseSide built) o
     built = [(w.side, b) | SideDone {work = w, result = SideOk b} <- done]
     go hb bb = do
       let changed =
-            changedModules Pair {head = hb.prepared.keys, base = bb.prepared.keys}
+            changedModules
+              facts
+              Pair {head = hb.prepared.keys, base = bb.prepared.keys}
       nh <- evaluate (length changed.head)
       nb <- evaluate (length changed.base)
       atomically $ do
@@ -1619,6 +1644,71 @@ changedFirst logger done = case (lookup HeadSide built, lookup BaseSide built) o
           <> showText nb
           <> " on base, indexed first"
       pure changed
+
+-- | In diff mode, with both sides listed: read the texts that say if a
+-- module's settings changed (Note [Changed modules] in
+-- "HaskellReviewer.Core.Changed"), and the package facts CPP asks for
+-- in them. Runs before the first fill, on this thread only: the parser
+-- warm-up hasn't run yet (Q-RTS-BLACKHOLE). Most diffs read nothing.
+--
+-- A text it can't read, or doesn't get to before 'factsTimeLimit',
+-- counts as using every fact. After a crash, all of them do, and a line
+-- is logged. A cancel goes through.
+readFacts :: Deps -> Logger -> [SideDone Prepared] -> IO FactsRead
+readFacts deps logger done = case (lookup HeadSide ready, lookup BaseSide ready) of
+  (Just h, Just b) ->
+    catchCrash Left (Right <$> go h b) >>= \case
+      Right facts -> pure facts
+      Left msg -> do
+        logInfo logger $
+          "haskell-reviewer: cannot read the modules' package macros: " <> msg
+        pure noFactsRead
+  _ -> pure noFactsRead
+  where
+    ready = [(w.side, p) | SideDone {work = w, result = SideOk p} <- done]
+    go h b = do
+      let ids = factsToRead Pair {head = h.keys, base = b.keys}
+      if null ids.head && null ids.base
+        then pure noFactsRead
+        else do
+          Parser.warmUpFacts
+          t0 <- deps.clock.monotonic
+          ofBase <- mapM (readOne t0 b (Map.fromList b.keys)) ids.base
+          ofHead <- mapM (readOne t0 h (Map.fromList h.keys)) ids.head
+          t1 <- deps.clock.monotonic
+          let found = ofBase <> ofHead
+              Nanoseconds ns = elapsed t0 t1
+          logVerbose logger $
+            "settings: "
+              <> showText (length [() | (_, Just _) <- found])
+              <> " texts read in "
+              <> showText (ns `div` 1_000_000)
+              <> " ms"
+          evaluate $
+            FactsRead (Map.fromListWith (<>) (map (fmap (fromMaybe AnyFact)) found))
+    -- Nothing: not read.
+    readOne t0 side keys i = do
+      now <- deps.clock.monotonic
+      (i,)
+        <$> if elapsed t0 now > factsTimeLimit
+          then pure Nothing
+          else readFor side i (Map.lookup i keys)
+    readFor side i key = case (Map.lookup i side.modules.paths, key) of
+      (Just p, Just k)
+        -- As the index: no links.
+        | Just EntryFile <- Map.lookup p side.listed.files.entries ->
+            deps.readEntry side.listed.source p EntryFile >>= \case
+              Right (TextContent t) -> Just <$> Parser.factsGuarded k.settings t
+              -- Never parsed.
+              Right (Binary _) -> pure (Just mempty)
+              Right (TooLarge _) -> pure (Just mempty)
+              _ -> pure Nothing
+      _ -> pure Nothing
+
+-- | No new text is read after this long. Only a hostile repo gets
+-- there.
+factsTimeLimit :: Nanoseconds
+factsTimeLimit = Nanoseconds 5_000_000_000
 
 -- | How pairing ended, before the fill.
 data Paired
@@ -1647,8 +1737,15 @@ data PairOutput = PairOutput
 -- (D-325, D-326). All forced: request threads share them
 -- (Q-RTS-BLACKHOLE). A crash logs a line; then api/diff-files is a 500
 -- and the markers are null. A cancel goes through.
-pairSides :: Deps -> Logger -> Generation -> [SideDone Prepared] -> DiffWork -> IO Paired
-pairSides deps logger g done diff = case (lookup HeadSide ready, lookup BaseSide ready) of
+pairSides ::
+  Deps ->
+  Logger ->
+  Generation ->
+  FactsRead ->
+  [SideDone Prepared] ->
+  DiffWork ->
+  IO Paired
+pairSides deps logger g factsRead done diff = case (headSide, baseSide) of
   (Just h, Just b) -> do
     t0 <- deps.clock.monotonic
     w0 <- deps.clock.now
@@ -1679,6 +1776,8 @@ pairSides deps logger g done diff = case (lookup HeadSide ready, lookup BaseSide
   _ -> pure PairNotRun
   where
     ready = [(w.side, p) | SideDone {work = w, result = SideOk p} <- done]
+    headSide = lookup HeadSide ready
+    baseSide = lookup BaseSide ready
     pairPrepared sides =
       deps.pairFiles ((.listed) <$> sides) >>= \case
         Nothing -> pure Nothing
@@ -1707,7 +1806,7 @@ pairSides deps logger g done diff = case (lookup HeadSide ready, lookup BaseSide
       changes <- evaluate (changeIndex p.changes)
       _ <- evaluate (forceChangeIndex changes)
       let facts s = moduleFacts s.keys s.modules
-          markers = moduleMarkers p (facts <$> sides)
+          markers = moduleMarkers factsRead p (facts <$> sides)
       _ <- evaluate (forceMarkers markers.head)
       _ <- evaluate (forceMarkers markers.base)
       pure Encoded {pairing = p, body = body, changes = changes, markers = markers}

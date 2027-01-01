@@ -367,7 +367,8 @@ The UI has a fixed **frame** and one **main view** at a time.
   wrap: they are cut with "…". Prefix groups open along the path to
   the current module. In diff
   mode every module carries a change marker (added / removed / modified /
-  renamed, and "settings changed" for its parse settings or role; from
+  renamed, and "settings changed": its role changed, or its parse
+  settings changed in something its text can use (D-430); from
   `api/modules/<side>`, D-325) and a filter "changed only". The tree also has the "Other
   files" group, and shows "listed, no source" and banner entries (§2.3).
   - **File tree order** (D-350, D-422): the order of the Files tree. In
@@ -784,8 +785,9 @@ counted).
 **Touched**: a matched declaration is touched when the text of its extent
 (§4.3, each part as written, in order) differs between the sides, or its
 instance form differs. In a module whose parse settings differ (a `.cabal`
-change), a declaration with the same text is touched when its tokens differ
-(CPP flags or extensions can change them); moved and renamed pairs too. A
+change the module can see, D-430), a declaration with the same text is
+touched when its tokens differ (CPP flags, packages or extensions can
+change them); moved and renamed pairs too. A
 declaration on one side only is touched. A declaration moved within its
 file with no edit is not touched. Hunks are not used to find touched
 declarations; only Other changes and the per-declaration diff use a line
@@ -1982,8 +1984,12 @@ appears at once and fills in progressively.
   not block.
 - In diff mode the changed modules on both sides are indexed first, so that
   the Changes view is ready as early as possible. Modules are paired by
-  id. A module is changed if it is on one side only, or its blob or its
-  parse settings (extensions, CPP flags, ...) differ. A module moved by
+  id. A module is changed if it is on one side only, its blob differs,
+  or its parse settings (extensions, CPP flags, ...) differ in something
+  its text can use (D-430): the packages of `build-depends` count only if
+  CPP asked for them. To know that, the text of a module with other
+  packages and equal other settings is read once, before the module tree
+  is shown. A module moved by
   `hs-source-dirs` with the same blob and settings is not changed (D-317).
   The Changes view waits for every changed module of both sides, then
   shows the whole list at once: no partial list. Meanwhile it says

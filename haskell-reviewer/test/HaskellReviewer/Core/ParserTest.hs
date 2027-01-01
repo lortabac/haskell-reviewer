@@ -176,6 +176,15 @@ tests =
         $ \m -> do
           fmap (map exportName) m.exports @?= Just ["x", "y"]
           m.warnings @?= [],
+      testCase "no extension but CPP turns CPP on (Note [CPP surely off])" $
+        [ n
+        | n <-
+            ["Haskell98", "Haskell2010", "GHC2021", "GHC2024"]
+              <> canonicalExtensionNames,
+          let s = defaultParseSettings {extensions = [on n]},
+          (parseWithFacts s "#ifdef MIN_VERSION_a\n#endif\n").used /= mempty
+        ]
+          @?= ["CPP"],
       testCase "package facts used: only if CPP runs, however it's turned on" $ do
         let ifdef = "#ifdef MIN_VERSION_a\n#endif\nmodule M where\n"
             byPragma = "{-# LANGUAGE CPP #-}\n" <> ifdef

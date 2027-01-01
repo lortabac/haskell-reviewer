@@ -34,6 +34,7 @@ module HaskellReviewer.Core.Parser
   )
 where
 
+import Data.Char (toLower)
 import Data.Foldable (toList)
 import Data.List (nub, sort)
 import Data.Map.Strict (Map)
@@ -198,6 +199,10 @@ GHC's flags come from three places, in this order (Cabal's):
    Unsafe) is an error in GHC, which keeps the first. We keep the first
    too, with a warning, and go on.
 
+The packages of build-depends give no flags: only CPP sees them (Note
+[Package facts] in "HaskellReviewer.Core.Cpp.Facts"). ghc-options are
+compared as written, so a new -W flag counts as a change.
+
 Only names that were applied go in fromPragmas. Unknown ones are
 warnings.
 
@@ -340,8 +345,8 @@ sameCore a b = blank a == blank b
     blank s = s {kind = s.kind, cpp = withoutFacts s.cpp}
 
 -- | Does a text give the same parse with both settings? Takes the facts
--- used by its parse with one of them, no matter which. See Note [Package facts] in
--- "HaskellReviewer.Core.Cpp.Facts".
+-- used by its parse with one of them, no matter which. See Note
+-- [Package facts] in "HaskellReviewer.Core.Cpp.Facts".
 sameParse :: FactsUsed -> ParseSettings -> ParseSettings -> Bool
 sameParse used a b = agreeOn used a.cpp.facts b.cpp.facts && sameCore a b
 
@@ -376,10 +381,54 @@ parseWithFacts settings input = forceModuleParse r `seq` Parse {result = r, used
 parseSource :: ParseSettings -> Text -> ModuleParse
 parseSource settings input = (parseWithFacts settings input).result
 
+{- Note [CPP surely off]
+
+'factsUsed' runs on many modules before the first listing (D-430), and
+most of them don't use CPP. Reading the pragmas is the slow part, so we
+skip it when a plain look at the text says CPP can't be on. Then no
+fact is used.
+
+CPP is on only if the Cpp extension is set after the first read of the
+pragmas. Its only name is CPP, no other extension implies it and no
+language has it. So it comes from:
+
+- the component: an extension, or -cpp or -XCPP in ghc-options. Any
+  extension or option with "cpp" in it, in any case, takes the slow
+  path;
+- a LANGUAGE pragma. Extension names are case-sensitive and can't be
+  escaped, so the text has "CPP";
+- an OPTIONS or OPTIONS_GHC pragma. Its words can be quoted and escaped
+  ("-X\\67PP"), so we don't look at them: the word OPTIONS is enough.
+  GHC puts pragma names in lower case with 'toLower', and so do we
+  (that makes an i of the Turkish dotted capital I).
+
+We look at the text after unlit, as GHC does. cpp-options, -F and -pgmF
+don't turn CPP on.
+-}
+
 -- | The facts 'parseWithFacts' gives, without GHC's parser: it stops
--- after CPP.
+-- after CPP, or before the pragmas (Note [CPP surely off]).
 factsUsed :: ParseSettings -> Text -> FactsUsed
-factsUsed settings input = fst (run (const ()) (const ()) settings input)
+factsUsed settings input
+  | Right text <- unlit settings input, cppSurelyOff settings text = mempty
+  | otherwise = fst (run (const ()) (const ()) settings input)
+
+-- | Takes the text after unlit. See Note [CPP surely off].
+cppSurelyOff :: ParseSettings -> Text -> Bool
+cppSurelyOff settings text =
+  not (any saysCpp (map (.name) settings.extensions <> settings.ghcOptions))
+    && not ("CPP" `Text.isInfixOf` text)
+    && not (saysOptions text)
+  where
+    saysCpp = ("cpp" `Text.isInfixOf`) . Text.toLower
+    -- "options" in any case, without copying the text.
+    saysOptions t = case Text.uncons (Text.dropWhile (\c -> c /= 'o' && c /= 'O') t) of
+      Nothing -> False
+      Just (_, rest) -> startsWith "ptions" rest || saysOptions rest
+    startsWith word t = case (word, Text.uncons t) of
+      ([], _) -> True
+      (w : ws, Just (c, rest)) -> toLower c == w && startsWith ws rest
+      (_, Nothing) -> False
 
 -- | GHC's AST of a module that parsed, with what we need to read it,
 -- and our model of it. For tests (the oracles of the occurrence table).
