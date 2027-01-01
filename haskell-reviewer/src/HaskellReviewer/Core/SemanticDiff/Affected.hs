@@ -45,6 +45,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.Decls
   ( ClassDecl (..),
     Decl (..),
@@ -582,14 +583,15 @@ nestedNames x = [n.info.id | n <- namedDecls x, n.info.id `notElem` own]
       ClassD c -> [m.info.id | m <- c.methods]
       _ -> []
 
--- | A module's units need its lines and parse. The settings are not
--- read for units.
+-- | A module's units need its lines and parse. The settings and the
+-- facts used are not read for units.
 sourceOf :: ParsedInput -> SideSource
 sourceOf p =
   SideSource
     { lines = sourceLines p.text,
       parsed = p.parsed,
-      settings = defaultParseSettings
+      settings = defaultParseSettings,
+      used = AnyFact
     }
 
 -- | The unit whose part holds the span's start and starts last: the

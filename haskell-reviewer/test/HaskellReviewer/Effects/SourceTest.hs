@@ -11,6 +11,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as Text
 import HaskellReviewer.Core.BlobId (blobId)
 import HaskellReviewer.Core.CommitFiles (BlobRef (..), linkTargetCap)
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.Eol (CleanEol (..), Filtering (..))
 import HaskellReviewer.Core.FileContent
   ( FileContent (..),
@@ -27,6 +28,7 @@ import HaskellReviewer.Core.ModuleModel
     textOnlyModule,
   )
 import HaskellReviewer.Core.Modules (buildModuleIndex)
+import HaskellReviewer.Core.Parser (Parse (..))
 import HaskellReviewer.Core.Project (FileProblem (..), hostPlatform)
 import HaskellReviewer.Core.RelPath (RelPath, parseRelPath)
 import HaskellReviewer.Core.Root (Root (..))
@@ -227,7 +229,12 @@ tests =
               let deps =
                     IndexDeps
                       { readModule = \p -> readSourceEntry l.source p EntryFile,
-                        parse = \_ _ -> pure (TextOnly (textOnlyModule TooSlow [])),
+                        parse = \_ _ ->
+                          pure
+                            Parse
+                              { result = TextOnly (textOnlyModule TooSlow []),
+                                used = AnyFact
+                              },
                         logger = quiet,
                         label = "",
                         textKey = textKeyOf l.source

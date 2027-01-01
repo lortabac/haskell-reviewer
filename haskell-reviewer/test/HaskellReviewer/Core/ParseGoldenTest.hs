@@ -17,6 +17,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.Cpp (CppEnv (..))
+import HaskellReviewer.Core.Cpp.Facts (noPackageFacts, packageFacts)
 import HaskellReviewer.Core.Modules (Literate (..))
 import HaskellReviewer.Core.Modules qualified as Modules
   ( ComponentSettings (..),
@@ -154,7 +155,7 @@ cases =
     -- MIN_VERSION_pkg is 1 for any package, defined only for
     -- build-depends.
     (plain "cpp-min-version.hs")
-      { settings = withCpp (cppWith {buildDepends = [PackageName "text-short"]})
+      { settings = withCpp (cppWith {facts = packageFacts [PackageName "text-short"]})
       },
     (plain "cpp-min-version.hs") {golden = "cpp-min-version-no-dep"},
     (plain "cpp-os-arch.hs")
@@ -207,7 +208,7 @@ cases =
             Modules.extensions = [],
             Modules.ghcOptions = ghcOpts,
             Modules.cppOptions = cppOpts,
-            Modules.buildDepends = [],
+            Modules.facts = noPackageFacts,
             Modules.libraryDepends = []
           }
         Modules.HaskellFile {Modules.path = file, Modules.literate = NotLiterate}

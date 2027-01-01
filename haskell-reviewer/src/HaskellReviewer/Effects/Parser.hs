@@ -3,6 +3,8 @@
 module HaskellReviewer.Effects.Parser
   ( -- * Parsing
     parseGuarded,
+    parseGuardedWithFacts,
+    factsGuarded,
     parseTimeLimit,
     markdownGuarded,
 
@@ -46,6 +48,7 @@ import HaskellReviewer.Core.Cpp
     renderCppWarning,
     runCpp,
   )
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), packageFacts)
 import HaskellReviewer.Core.Highlight (Run (..), highlightModule, noRuns, runList)
 import HaskellReviewer.Core.LineRegions (noLineRegions)
 import HaskellReviewer.Core.Markdown (Markdown (..), MarkdownEnv (..), parseMarkdown)
@@ -60,10 +63,12 @@ import HaskellReviewer.Core.Modules (Literate (..))
 import HaskellReviewer.Core.Occurrences (forceOccurrences, noOccurrences, occurrenceList)
 import HaskellReviewer.Core.Parser
   ( FileKind (..),
+    Parse (..),
     ParseSettings (..),
     defaultParseSettings,
     earlyWarnings,
-    parseSource,
+    factsUsed,
+    parseWithFacts,
   )
 import HaskellReviewer.Core.Project
   ( Extension (..),
@@ -76,12 +81,25 @@ import HaskellReviewer.Core.RichText (forceDoc)
 import HaskellReviewer.Core.Tokens (noTokens)
 import System.Timeout (timeout)
 
--- | 'parseSource', fully forced, within 'parseTimeLimit'. If GHC
+-- | 'parseWithFacts', fully forced, within 'parseTimeLimit'. If GHC
 -- throws (a bug, in GHC or ours), the module is text only. Async
 -- exceptions go through, and so do StackOverflow and HeapOverflow:
--- they are async exceptions too.
+-- they are async exceptions too. A parse that gave up counts every
+-- package fact as used ('AnyFact').
+parseGuardedWithFacts :: ParseSettings -> Text -> IO Parse
+parseGuardedWithFacts = parseWithin parseTimeLimit
+
+-- | 'parseGuardedWithFacts', only the parse. For tests.
 parseGuarded :: ParseSettings -> Text -> IO ModuleParse
-parseGuarded = parseWithin parseTimeLimit
+parseGuarded settings text = (.result) <$> parseGuardedWithFacts settings text
+
+-- | 'factsUsed', forced, within 'parseTimeLimit'. 'AnyFact' if it gives
+-- up.
+factsGuarded :: ParseSettings -> Text -> IO FactsUsed
+factsGuarded settings text =
+  timeout parseTimeLimit (tryForced (factsUsed settings text)) >>= \case
+    Just (Right used) -> pure used
+    _ -> pure AnyFact
 
 {- Note [Parse time limit]
 
@@ -107,20 +125,22 @@ values are built by 'warmUpParser', which has no limit
 parseTimeLimit :: Int
 parseTimeLimit = 2_000_000
 
--- | 'parseGuarded' with this time limit, in microseconds.
-parseWithin :: Int -> ParseSettings -> Text -> IO ModuleParse
+-- | 'parseGuardedWithFacts' with this time limit, in microseconds.
+parseWithin :: Int -> ParseSettings -> Text -> IO Parse
 parseWithin limit settings text = do
-  r <- timeout limit (tryParse (parseSource settings text))
+  r <- timeout limit (tryForced (parseWithFacts settings text))
   case r of
     Just (Right p) -> pure p
     Just (Left message) -> gaveUp (ParserCrashed message)
     Nothing -> gaveUp TooSlow
   where
-    textOnly reason ws = TextOnly (textOnlyModule reason ws)
+    textOnly reason ws =
+      let p = TextOnly (textOnlyModule reason ws)
+       in forceModuleParse p `seq` Parse {result = p, used = AnyFact}
     -- Cheap, but they could crash too.
     gaveUp reason =
       either (const (textOnly reason [])) id
-        <$> tryParse (textOnly reason (earlyWarnings settings text))
+        <$> tryForced (textOnly reason (earlyWarnings settings text))
 
 -- | 'parseMarkdown', fully forced, within 'parseTimeLimit' (Note [Parse
 -- time limit]): commonmark is quadratic on some input, like a
@@ -138,11 +158,11 @@ markdownWithin limit env text = do
     Right x -> pure x
     Left e -> Nothing <$ rethrowAsync e
 
--- | Force a result, or GHC's crash message. Async exceptions, like the
--- timeout's, go through.
-tryParse :: ModuleParse -> IO (Either Text ModuleParse)
-tryParse parse = do
-  r <- try (evaluate (forceModuleParse parse `seq` parse))
+-- | A result whose WHNF forces all of it, or GHC's crash message. Async
+-- exceptions, like the timeout's, go through.
+tryForced :: a -> IO (Either Text a)
+tryForced x = do
+  r <- try (evaluate x)
   case r of
     Right p -> pure (Right p)
     Left e -> do
@@ -201,9 +221,9 @@ warmUpParser = do
   where
     -- No time limit (Note [Parse time limit]).
     parse s t =
-      tryParse (parseSource s t) >>= \case
+      tryForced (parseWithFacts s t) >>= \case
         -- runList reads the class words back, as the API will.
-        Right p -> do
+        Right Parse {result = p} -> do
           _ <- evaluate (sum [fromEnum r.display | r <- runList (highlightModule p)])
           -- Decode the occurrence table too, as the API will.
           case p of
@@ -560,7 +580,7 @@ cppWarmUp =
       { ghc = parserGhcVersion,
         platform = hostPlatform,
         flags = [Define "D" "1", Undefine "U"],
-        buildDepends = [PackageName "text-short"]
+        facts = packageFacts [PackageName "text-short"]
       }
     [Define "P" "2"]
     ( Text.unlines
@@ -666,3 +686,4 @@ forceCpp o =
     + sum (map (Text.length . renderCppWarning) o.warnings)
     + length o.regions
     + length (show o.positions)
+    + length (show o.used)

@@ -51,6 +51,7 @@ import HaskellReviewer.Core.Code
     typeHead,
   )
 import HaskellReviewer.Core.CodeColour (colourCode)
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.Decls
   ( AnnTarget (..),
     ArgType (..),
@@ -447,7 +448,7 @@ pageWarmUp =
       ]
   where
     parsedPage t = case parseSource defaultParseSettings t of
-      Parsed m -> page (ParsedAnswer (newParsedSource t m) noPageLinks)
+      Parsed m -> page (ParsedAnswer (newParsedSource t m AnyFact) noPageLinks)
       TextOnly o -> page (TextOnlyAnswer o)
     page a =
       encodeModulePage
@@ -468,7 +469,7 @@ pageWarmUp =
                     path = modulePath idx i,
                     partial = maybe False isPartial res,
                     answer =
-                      ParsedAnswer (newParsedSource p.text p.parsed) links
+                      ParsedAnswer (newParsedSource p.text p.parsed AnyFact) links
                   }
       _ -> Nothing
     textOnly r =

@@ -66,6 +66,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Cpp.Facts (PackageFacts, noPackageFacts, packageFacts)
 import HaskellReviewer.Core.FileList (EntryKind (..), FileList (..))
 import HaskellReviewer.Core.Project
   ( BrokenPackage,
@@ -210,8 +211,8 @@ data ComponentSettings = ComponentSettings
     extensions :: [Extension],
     ghcOptions :: [Text],
     cppOptions :: [Text],
-    -- | Packages, for CPP's @MIN_VERSION_x@.
-    buildDepends :: [PackageName],
+    -- | What the packages give CPP, like @MIN_VERSION_x@.
+    facts :: PackageFacts,
     -- | Libraries, for imports.
     libraryDepends :: [LibraryDep]
   }
@@ -413,7 +414,7 @@ looseSettings =
       extensions = [],
       ghcOptions = [],
       cppOptions = [],
-      buildDepends = [],
+      facts = noPackageFacts,
       libraryDepends = []
     }
 
@@ -426,7 +427,7 @@ forceSettings s =
     each (\e -> e.name `seq` e.enabled `seq` ()) s.extensions `seq`
       each (`seq` ()) s.ghcOptions `seq`
         each (`seq` ()) s.cppOptions `seq`
-          each (\(PackageName n) -> n `seq` ()) s.buildDepends `seq`
+          s.facts `seq`
             each library s.libraryDepends
   where
     library (LibraryDep (PackageName p) l) =
@@ -626,7 +627,7 @@ componentModules fl pkg c =
             extensions = c.extensions,
             ghcOptions = c.ghcOptions,
             cppOptions = c.cppOptions,
-            buildDepends = c.buildDepends,
+            facts = packageFacts c.buildDepends,
             libraryDepends = c.libraryDepends
           },
       modules = sortOn (.name) (mains <> filter notMain listed)

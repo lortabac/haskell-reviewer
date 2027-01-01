@@ -87,12 +87,13 @@ import Control.Monad (forM, forM_, when)
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, isNothing)
+import Data.Maybe (catMaybes, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Foreign qualified as Text.Foreign
 import Data.Unique (Unique, newUnique)
 import HaskellReviewer.Core.Changed (ModuleKey (..), forceModuleKey, moduleKey)
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed)
 import HaskellReviewer.Core.FileContent
   ( FileContent (..),
     FileSize (..),
@@ -113,7 +114,7 @@ import HaskellReviewer.Core.Modules
     ModuleIndex (..),
   )
 import HaskellReviewer.Core.NameTable (NameEntry, forceNames, moduleNames)
-import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser (Parse (..), ParseSettings, sameCore, sameParse)
 import HaskellReviewer.Core.Project (GhcVersion)
 import HaskellReviewer.Core.References (OccKeys, occKeys)
 import HaskellReviewer.Core.RelPath (RelPath, relPathText)
@@ -196,57 +197,67 @@ module.
 Sharing (D-320, D-353): in diff mode most modules are the same on
 both sides, and a reload sees mostly the same files again. A parse
 depends only on the text and the 'ParseSettings' (GHC sees a fixed
-file name), so the pool keeps a cache by 'ModuleKey': blob id, then
-settings by equality. At claim time, for a Pending slot with a blob:
+file name), so the pool keeps a cache: blob id, then a list of
+entries, each with the settings it was made with. A result fits other
+settings if their cores are equal and they agree on the package facts
+its parse used ('sameParse', D-430, Note [Package facts] in
+"HaskellReviewer.Core.Cpp.Facts"). At claim time, for a Pending slot
+with a blob ('lookupShare'):
 
-- the key is Shared: claim it as a hit. The worker fills the slot
+- a Shared entry fits: claim it as a hit. The worker fills the slot
   from the cache: no read, no parse, no big-file lock;
-- the key is Owned by another slot (being read now): skip it, as a
-  big module is skipped while the lock is busy. The owner's end
-  writes the cache, which wakes a waiting claim. No worker waits for
-  another's parse; a request waits on its own slot, at most one
-  parse more;
-- else claim it as usual, and mark the key Owned by this claim, in the
-  same transaction.
+- an entry with the same core is Owned by another slot (being read
+  now), whatever its facts: skip it, as a big module is skipped while
+  the lock is busy. The owner's end writes the cache, which wakes a
+  waiting claim. It looks again: a hit, or it parses. We can't know
+  which before the owner's parse ends, and parsing both at once would
+  make the number of parses depend on timing. No worker waits for
+  another's parse; a request waits on its own slot, at most for the
+  parses of the same text with other facts;
+- else claim it as usual, and add an Owned entry for this claim, in
+  the same transaction. So a blob and core have at most one Owned
+  entry.
 
-The owner's end: Ready sets the key Shared (a TooSlow text-only
-result too: there is no retry within a generation). Failed, or big and put back,
-drops the key, so a twin reads for itself. The worker's 'finally'
-drops it too if this claim still owns it: a cancel must not leave a
-key Owned for ever (the next 'runWorkers' on the pool would skip it).
-Each claim has its own token (a fresh TVar), not its slot's: a slot
-put back and claimed again is a new owner, which the first claim's
+The owner's end: Ready makes the entry Shared (a TooSlow text-only
+result too: there is no retry within a generation. It counts every fact
+as used, so only equal settings take it). Failed, or big and put back,
+drops the entry, so a twin reads for itself. The worker's 'finally'
+drops it too if this claim still owns it: a cancel must not leave an
+entry Owned for ever (the next 'runWorkers' on the pool would skip it).
+Each claim has its own token (a fresh TVar), not its slot's: a slot put
+back and claimed again is a new owner, which the first claim's
 'finally' must not drop.
 
 A slot with no blob (browse mode, a file read from disk) looks the
-cache up after the read (D-353). The key is the git blob id of the
-text read ('textKey'), with the slot's settings. A blob-keyed entry's
-text is that blob in full, so both kinds of key mean "the id of this
-text": a dirty file equal to a committed blob hits its entry. The
-lookup comes before the big-file check: a hit needs no lock. On a
-hit, the slot gets the cached result: no parse. Else it parses and
-puts the result in if the key is free. A hit counts only if the cached
-text is the text read, byte for byte: our hash has no collision
-check, and the files may be hostile (SPEC §9.1). Else it parses and
-keeps the entry. An entry put in by such a slot is marked 'fromDisk':
-a claim with a blob treats it as Free, reads its blob and puts its
-own result in. So a result under a git blob id always comes from that
-blob. Browse mode hashes with SHA-256. Content keys are never Owned:
-two workers on the same text at once both parse (rare); the second
-one keeps the first one's entry. The slot keeps the hash in 'seen',
-for the prune; a read that gives no text clears it.
+cache up after the read (D-353). The key is the git blob id of the text
+read ('textKey'), with the slot's settings. A blob-keyed entry's text
+is that blob in full, so both kinds of key mean "the id of this text":
+a dirty file equal to a committed blob hits its entry. The lookup comes
+before the big-file check: a hit needs no lock. On a hit, the slot gets
+the cached result: no parse. Else it parses and puts the result in,
+unless an entry fits or one with the same core is Owned. A hit counts
+only if the cached text is the text read, byte for byte: our hash has
+no collision check, and the files may be hostile (SPEC §9.1). Else it
+parses and keeps the entry. An entry put in by such a slot is marked
+'fromDisk': a claim with a blob treats it as Free, reads its blob and
+puts its own result in, in place of the ones from disk that it fits. So
+a result under a git blob id always comes from that blob. Browse mode
+hashes with SHA-256. Content keys are never Owned: two workers on the
+same text at once both parse (rare); the second one keeps the first
+one's entry. The slot keeps the hash in 'seen', for the prune; a read
+that gives no text clears it.
 
-The cache lives as long as the pool. A reload drops the keys no live
-index uses ('pruneCache', D-352), else old results stay alive. It runs
-after the old workers ended and before the new ones start, so no
-worker writes the cache meanwhile. It keeps Owned entries anyway (there
-should be none). A new slot with no blob has not read anything yet,
-so first 'carrySeen' gives it the hash its path had in the old index;
-the prune keeps those too. So the cache keeps one old result per live
-module, and an edited file's old result goes at the next reload. The
-carry is by path: a file moved in browse mode is parsed again. The
-prune also drops TooSlow results (D-353): a reload is how a user
-retries one. Within a generation they stay shared.
+The cache lives as long as the pool. A reload drops the results that
+fit no slot of a live index ('pruneCache', D-352), else old results
+stay alive. It runs after the old workers ended and before the new ones
+start, so no worker writes the cache meanwhile. It keeps Owned entries
+anyway (there should be none). A new slot with no blob has not read
+anything yet, so first 'carrySeen' gives it the hash its path had in
+the old index; the prune keeps those too. So the cache keeps one old
+result per live module, and an edited file's old result goes at the
+next reload. The carry is by path: a file moved in browse mode is
+parsed again. The prune also drops TooSlow results (D-353): a reload is
+how a user retries one. Within a generation they stay shared.
 
 Reload (D-351): the listing thread stops the old 'runWorkers' with
 'StopWorkers' and waits for it to end before it starts the new one, so
@@ -257,20 +268,20 @@ the old generation get a 500 for them.
 
 Q-RTS-BLACKHOLE: request threads read what workers write, and workers
 share the queue. So nothing shared holds a thunk. The two counts are
-strict Ints, written with modifyTVar'. The parse result is fully
-forced by parseGuarded (the text is strict, read already), the
-names by 'forceNames', the keys of find references by 'evaluate' (an
-unboxed vector), all before the transaction that publishes them. A
-text hash is forced before its lookup and written with '$!'. The
-queue is a strict map with strict fields, written with '$!'. The rest
-is StrictData values written already evaluated. The slots and the queue
-are built and forced in 'newIndex', before any worker or request sees
-them, keys too ('forceModuleKey'). The cache holds only forced values;
-each variant list is built in full before it is written, with '$!'.
-'runWorkers' forces each job's deps before the workers start: every
-worker's first claim would force them in STM. It also calls each
-'textKey' once, so its closure is forced on one thread, not by all
-workers at once.
+strict Ints, written with modifyTVar'. The parse result is fully forced
+by parseGuardedWithFacts, with the facts it used (the text is strict,
+read already), the names by 'forceNames', the keys of find references
+by 'evaluate' (an unboxed vector), all before the transaction that
+publishes them. A text hash is forced before its lookup and written
+with '$!'. The queue is a strict map with strict fields, written with
+'$!'. The rest is StrictData values written already evaluated. The
+slots and the queue are built and forced in 'newIndex', before any
+worker or request sees them, keys too ('forceModuleKey'). The cache
+holds only forced values; each variant list is built in full before it
+is written, with '$!'. 'runWorkers' forces each job's deps before the
+workers start: every worker's first claim would force them in STM. It
+also calls each 'textKey' once, so its closure is forced on one thread,
+not by all workers at once.
 -}
 
 -- * Types
@@ -313,6 +324,8 @@ data Cached = Cached
   { result :: Indexed,
     -- | For a parsed module.
     names :: Maybe [NameEntry],
+    -- | The package facts its parse used: which other settings it fits.
+    used :: FactsUsed,
     -- | The text, for a text-only result (a parsed one has it): a hit
     -- with no blob checks it ('cachedText').
     text :: Maybe Text,
@@ -389,13 +402,16 @@ data ParsedSource = ParsedSource
     parsed :: ParsedModule,
     -- | For find references. See Note [Find references] in
     -- "HaskellReviewer.Core.References".
-    occKeys :: OccKeys
+    occKeys :: OccKeys,
+    -- | The package facts its CPP used, for the semantic diff.
+    used :: FactsUsed
   }
   deriving (Eq, Show)
 
 -- | A parsed module and its text, with its keys.
-newParsedSource :: Text -> ParsedModule -> ParsedSource
-newParsedSource t m = ParsedSource {text = t, parsed = m, occKeys = occKeys t m}
+newParsedSource :: Text -> ParsedModule -> FactsUsed -> ParsedSource
+newParsedSource t m used =
+  ParsedSource {text = t, parsed = m, occKeys = occKeys t m, used = used}
 
 -- | Why there is no answer for a module.
 data IndexFailure
@@ -428,9 +444,9 @@ data IndexDeps = IndexDeps
   { -- | Read a module's file. 'ReadGone' if it's no longer a file of
     -- the list.
     readModule :: RelPath -> IO (Either ReadError FileContent),
-    -- | Parse one module, fully forced: 'parseGuarded' in
+    -- | Parse one module, fully forced: 'parseGuardedWithFacts' in
     -- "HaskellReviewer.Effects.Parser".
-    parse :: ParseSettings -> Text -> IO ModuleParse,
+    parse :: ParseSettings -> Text -> IO Parse,
     logger :: Logger,
     -- | In front of each log line: the side, in diff mode ('sideTag'
     -- in "HaskellReviewer.Core.Sides"). Empty in browse mode. Text, not
@@ -641,8 +657,8 @@ carrySeen old new = atomically $ do
   where
     keyless slot = isNothing slot.key.blob
 
--- | Drop the cache entries that none of these indexes uses: a blob and
--- settings no slot has, where a slot with no blob has its 'seen' hash.
+-- | Drop the cache entries that none of these indexes uses: results
+-- that fit no slot, where a slot with no blob has its 'seen' hash.
 -- TooSlow results go too, so a reload parses them again. Owned entries
 -- stay. Gives how many results were dropped. Only between two
 -- 'runWorkers': see Note [Indexing].
@@ -677,7 +693,7 @@ pruneCache pool live = do
             vs' -> foldr seq () vs' `seq` Just vs'
     used settings v = case v.entry of
       Owned _ -> True
-      Shared r -> v.settings `elem` settings && not (tooSlow r.result)
+      Shared r -> any (fits v.settings r) settings && not (tooSlow r.result)
     -- A reload retries it (D-353).
     tooSlow = \case
       IndexedTextOnly TextOnlyModule {reason = TooSlow} -> True
@@ -832,7 +848,7 @@ claimNext n pool work = do
 
 -- | Scan one index's queue at one priority. Drops ids that are taken
 -- already; skips big modules while the lock is busy, and modules whose
--- key another slot is reading.
+-- blob and core settings another slot is reading.
 scanAt :: Int -> Bool -> Priority -> IndexJob -> STM Scan
 scanAt n busy p job = do
   q0 <- readTVar index.queue
@@ -846,10 +862,9 @@ scanAt n busy p job = do
             readTVar slot.state >>= \case
               Pending ->
                 lookupShare index.pool slot.key >>= \case
-                  Hit r | not r.fromDisk -> claim q t i slot (FromCache r)
+                  Hit r -> claim q t i slot (FromCache r)
                   Busy -> go q dropped True rest
-                  -- Free, or a result from disk: read it ourselves.
-                  _ -> do
+                  Free -> do
                     big <- readTVar slot.big
                     if big && busy
                       then go q dropped True rest
@@ -918,75 +933,102 @@ indexClaim c = case c.how of
 
 -- * Cache
 
--- | What the cache has for a key.
+-- | What the cache has for a claim.
 data Share
   = Hit Cached
   | -- | Another slot is reading it.
     Busy
   | Free
 
--- | Look a key up. A key with no blob is always Free, without reading
--- the cache.
+-- | Look up a slot's key, for a claim. Results from disk don't count. A
+-- key with no blob is always Free, without reading the cache.
+-- See Note [Indexing].
 lookupShare :: Pool -> ModuleKey -> STM Share
 lookupShare pool key = case key.blob of
   Nothing -> pure Free
   Just b -> do
-    m <- readTVar pool.cache
-    pure $ case find (\v -> v.settings == key.settings) (Map.findWithDefault [] b m) of
-      Just Variant {entry = Shared r} -> Hit r
-      Just Variant {entry = Owned _} -> Busy
-      Nothing -> Free
+    vs <- Map.findWithDefault [] b <$> readTVar pool.cache
+    pure $ case listToMaybe [r | r <- fitting key.settings vs, not r.fromDisk] of
+      Just r -> Hit r
+      Nothing
+        | any (beingRead key.settings) vs -> Busy
+        | otherwise -> Free
 
--- | Mark a Free key Owned by a new token, if it has a blob.
+-- | The results that fit these settings.
+fitting :: ParseSettings -> [Variant] -> [Cached]
+fitting settings vs =
+  [r | Variant {settings = s, entry = Shared r} <- vs, fits s r settings]
+
+-- | Does a result made with the first settings fit the others?
+fits :: ParseSettings -> Cached -> ParseSettings -> Bool
+fits made r = sameParse r.used made
+
+-- | Is it Owned, with this core? Whatever its facts.
+beingRead :: ParseSettings -> Variant -> Bool
+beingRead settings v = case v.entry of
+  Owned _ -> sameCore v.settings settings
+  Shared _ -> False
+
+-- | Is it Owned with this token?
+ownedBy :: Maybe Owner -> Variant -> Bool
+ownedBy owner v = case v.entry of
+  Owned o -> Just o == owner
+  Shared _ -> False
+
+-- | Add an Owned entry with a new token, if the key has a blob. It takes
+-- the place of a result from disk with the same settings.
 claimKey :: Pool -> ModuleKey -> STM (Maybe Owner)
 claimKey pool key = case key.blob of
   Nothing -> pure Nothing
   Just _ -> do
     owner <- Owner <$> newTVar ()
-    alterEntry pool key (const (Set (Owned owner)))
+    changeVariants pool key $ \vs ->
+      Just
+        ( Variant {settings = key.settings, entry = Owned owner}
+            : [v | v <- vs, v.settings /= key.settings]
+        )
     pure (Just owner)
 
--- | A read is done: its key is Shared, unless another claim owns it or
--- it is Shared already. The key is the slot's, or the text's for a
--- slot with no blob (never Owned by this claim).
+-- | A read is done: share its result. If this claim owns an entry, the
+-- result replaces it, and the results from disk it fits. If not (a slot
+-- with no blob), it's added only if nothing fits and nobody is reading
+-- the same core. The key is the slot's, or the text's with no blob.
 publish :: Claim -> Reading -> ModuleKey -> Cached -> STM ()
 publish c reading key r =
-  alterEntry c.index.pool key $ \case
-    Just (Owned o) | Just o /= reading.owner -> Keep
-    Just (Shared _) -> Keep
-    _ -> Set (Shared r)
+  changeVariants c.index.pool key put
+  where
+    put vs
+      | any (ownedBy reading.owner) vs = Just (new : filter (not . replaced) vs)
+      | any (beingRead key.settings) vs = Nothing
+      | not (null (fitting key.settings vs)) = Nothing
+      | otherwise = Just (new : vs)
+    new = Variant {settings = key.settings, entry = Shared r}
+    replaced v = case v.entry of
+      Owned _ -> ownedBy reading.owner v
+      Shared old -> old.fromDisk && fits key.settings r v.settings
 
--- | Drop the key if this claim still owns it.
+-- | Drop the entry this claim owns, if it's still there.
 disown :: Claim -> Reading -> STM ()
 disown c reading =
-  alterEntry c.index.pool c.slot.key $ \case
-    Just (Owned o) | Just o == reading.owner -> Drop
-    _ -> Keep
+  changeVariants c.index.pool c.slot.key $ \vs ->
+    if any (ownedBy reading.owner) vs
+      then Just (filter (not . ownedBy reading.owner) vs)
+      else Nothing
 
--- | What to do with one key's entry.
-data Change = Keep | Set Entry | Drop
-
--- | Change one key's entry. Nothing for a key with no blob. The new
--- list is built in full before it is written (Q-RTS-BLACKHOLE).
--- Only a real change writes the cache: each write wakes the waiting
--- claims.
-alterEntry :: Pool -> ModuleKey -> (Maybe Entry -> Change) -> STM ()
-alterEntry pool key f = case key.blob of
+-- | Change the entries of a key's blob. 'Nothing' means no change. Does
+-- nothing if the key has no blob. The new list is built in full before it is
+-- written (Q-RTS-BLACKHOLE). Only a real change writes the cache: each
+-- write wakes the waiting claims.
+changeVariants :: Pool -> ModuleKey -> ([Variant] -> Maybe [Variant]) -> STM ()
+changeVariants pool key f = case key.blob of
   Nothing -> pure ()
   Just b -> do
     m <- readTVar pool.cache
-    let old = Map.findWithDefault [] b m
-        others = [v | v <- old, v.settings /= key.settings]
-        mine = (.entry) <$> find (\v -> v.settings == key.settings) old
-        write new =
-          writeTVar pool.cache $!
-            if null new then Map.delete b m else forceList new `seq` Map.insert b new m
-    case f mine of
-      Keep -> pure ()
-      Drop -> write others
-      Set e -> write (Variant {settings = key.settings, entry = e} : others)
-  where
-    forceList = foldr seq ()
+    case f (Map.findWithDefault [] b m) of
+      Nothing -> pure ()
+      Just new ->
+        writeTVar pool.cache $!
+          if null new then Map.delete b m else foldr seq () new `seq` Map.insert b new m
 
 -- | Read and parse one module.
 indexOne :: Claim -> Reading -> IO Outcome
@@ -1021,12 +1063,12 @@ indexOne c reading =
         Left (ReadMissing o) ->
           cannotRead (missingReason o) >> pure (Broke SourceNotLocal)
         Right (TextContent t) -> do
-          (key, share) <- textShare t
-          case share of
-            -- Same text too: a hash collision must not show another
-            -- file's text (D-353). Else parse, and keep the entry.
-            Hit hit | cachedText hit == Just t -> pure (Reused hit)
-            _
+          (key, results) <- textShare t
+          -- Same text too: a hash collision must not show another
+          -- file's text (D-353). Else parse, and keep the entry.
+          case find (\r -> cachedText r == Just t) results of
+            Just hit -> pure (Reused hit)
+            Nothing
               | FileSize (Text.Foreign.lengthWord8 t) > bigFileSize,
                 not reading.holdsBig ->
                   pure FoundBig
@@ -1036,31 +1078,40 @@ indexOne c reading =
                   r <- evaluate =<< deps.parse key.settings t
                   -- Built and forced before the transaction: see Note
                   -- [Indexing]. Here, so a throw fails only this module.
-                  case r of
+                  case r.result of
                     Parsed m -> do
                       let ns = moduleNames m.declarations
                       _ <- evaluate (forceNames ns)
-                      source <- evaluate (newParsedSource t m)
-                      pure (Done key (cached (IndexedParsed source) (Just ns) Nothing))
+                      source <- evaluate (newParsedSource t m r.used)
+                      pure . Done key $
+                        cached (IndexedParsed source) (Just ns) r.used Nothing
                     TextOnly o ->
-                      pure (Done key (cached (IndexedTextOnly o) Nothing (Just t)))
+                      pure (Done key (cached (IndexedTextOnly o) Nothing r.used (Just t)))
         Right (Binary size) -> pure (Done c.slot.key (noText (IndexedNotText size)))
         Right (TooLarge info) -> pure (Done c.slot.key (noText (IndexedTooLarge info)))
         -- A link, a submodule: no longer a file.
         Right _ -> pure (Broke SourceGone)
-    cached r ns t =
-      Cached {result = r, names = ns, text = t, fromDisk = isNothing c.slot.key.blob}
-    noText r = cached r Nothing Nothing
-    -- A slot with no blob: look the text up (D-353). A slot with a
-    -- blob was looked up at claim time.
+    cached r ns used t =
+      Cached
+        { result = r,
+          names = ns,
+          used = used,
+          text = t,
+          fromDisk = isNothing c.slot.key.blob
+        }
+    -- Not parsed: no facts used.
+    noText r = cached r Nothing mempty Nothing
+    -- A slot with no blob: look the text up (D-353), results from disk
+    -- too. A slot with a blob was looked up at claim time.
     textShare t = case c.slot.key.blob of
-      Just _ -> pure (c.slot.key, Free)
+      Just _ -> pure (c.slot.key, [])
       Nothing -> do
         k <- evaluate (deps.textKey t)
         key <- evaluate ModuleKey {blob = Just k, settings = c.slot.key.settings}
         atomically $ do
           writeTVar c.slot.seen $! Just k
-          (key,) <$> lookupShare c.index.pool key
+          m <- readTVar c.index.pool.cache
+          pure (key, fitting key.settings (Map.findWithDefault [] k m))
     cannotRead why =
       quietly . logInfo deps.logger $
         "haskell-reviewer: "

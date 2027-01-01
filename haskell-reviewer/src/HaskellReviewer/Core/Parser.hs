@@ -13,8 +13,15 @@ module HaskellReviewer.Core.Parser
     moduleParseSettings,
     forceParseSettings,
 
+    -- * Comparing settings
+    sameCore,
+    sameParse,
+
     -- * Parsing
+    Parse (..),
+    parseWithFacts,
     parseSource,
+    factsUsed,
     earlyWarnings,
     lexSnippet,
 
@@ -117,7 +124,9 @@ import HaskellReviewer.Core.Cpp
     macroFlags,
     runCpp,
     sameLines,
+    withoutFacts,
   )
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed, agreeOn, noPackageFacts)
 import HaskellReviewer.Core.LineRegions (LineRegions, lineRegions)
 import HaskellReviewer.Core.ModuleModel
   ( Extensions (..),
@@ -144,7 +153,6 @@ import HaskellReviewer.Core.Project
   ( Extension (..),
     GhcVersion (..),
     Language,
-    PackageName (..),
     Platform (..),
     hostPlatform,
     parserGhcVersion,
@@ -230,7 +238,8 @@ mapSpan takes the span back to the file (SpanMap).
 -- * Settings
 
 -- | All the parse depends on, apart from the text. Part of the parse
--- key (SPEC §11.4.4).
+-- key (SPEC §11.4.4). The package facts are in 'cpp'; the rest is the
+-- core ('sameCore').
 data ParseSettings = ParseSettings
   { language :: Language,
     extensions :: [Extension],
@@ -267,7 +276,7 @@ defaultParseSettings =
           { ghc = parserGhcVersion,
             platform = hostPlatform,
             flags = [],
-            buildDepends = []
+            facts = noPackageFacts
           }
     }
 
@@ -287,7 +296,7 @@ moduleParseSettings ghc c file =
           { ghc = ghc,
             platform = hostPlatform,
             flags = cppFlags.found <> (macroFlags GhcOptions c.ghcOptions).found,
-            buildDepends = c.buildDepends
+            facts = c.facts
           }
     }
   where
@@ -315,11 +324,26 @@ forceParseSettings s =
             c.platform.os `seq`
               c.platform.arch `seq`
                 each flag c.flags `seq`
-                  each (\(PackageName n) -> n `seq` ()) c.buildDepends
+                  c.facts `seq`
+                    ()
     flag = \case
       Define n b -> n `seq` b `seq` ()
       Undefine n -> n `seq` ()
     each f = foldr (\x r -> f x `seq` r) ()
+
+-- | Equal, apart from the package facts. A new field is in the core
+-- unless it's blanked here.
+sameCore :: ParseSettings -> ParseSettings -> Bool
+sameCore a b = blank a == blank b
+  where
+    -- SpanMap has a cpp too: kind tells GHC which record it is.
+    blank s = s {kind = s.kind, cpp = withoutFacts s.cpp}
+
+-- | Does a text give the same parse with both settings? Takes the facts
+-- used by its parse with one of them, no matter which. See Note [Package facts] in
+-- "HaskellReviewer.Core.Cpp.Facts".
+sameParse :: FactsUsed -> ParseSettings -> ParseSettings -> Bool
+sameParse used a b = agreeOn used a.cpp.facts b.cpp.facts && sameCore a b
 
 -- | Without @-I dir@ and @-Idir@: silent until we read includes.
 withoutIncludes :: [Text] -> [Text]
@@ -332,15 +356,30 @@ withoutIncludes = \case
 
 -- * Parsing
 
+-- | A module's parse, and the package facts it used.
+data Parse = Parse
+  { result :: ModuleParse,
+    used :: FactsUsed
+  }
+
 -- | Parse a module's text. The result is fully forced once it's in WHNF,
 -- so nothing in it points at GHC's AST (D-61).
 --
 -- GHC can still throw on a bug of its own: callers catch that (see
 -- "HaskellReviewer.Effects.Parser").
-parseSource :: ParseSettings -> Text -> ModuleParse
-parseSource settings input = forceModuleParse r `seq` r
+parseWithFacts :: ParseSettings -> Text -> Parse
+parseWithFacts settings input = forceModuleParse r `seq` Parse {result = r, used = u}
   where
-    r = run (\p -> Parsed (convertParsed p)) id settings input
+    (u, r) = run (\p -> Parsed (convertParsed p)) id settings input
+
+-- | 'parseWithFacts', only the parse.
+parseSource :: ParseSettings -> Text -> ModuleParse
+parseSource settings input = (parseWithFacts settings input).result
+
+-- | The facts 'parseWithFacts' gives, without GHC's parser: it stops
+-- after CPP.
+factsUsed :: ParseSettings -> Text -> FactsUsed
+factsUsed settings input = fst (run (const ()) (const ()) settings input)
 
 -- | GHC's AST of a module that parsed, with what we need to read it,
 -- and our model of it. For tests (the oracles of the occurrence table).
@@ -353,18 +392,16 @@ data ParsedAst = ParsedAst
 
 -- | Like 'parseSource', with GHC's AST when the parse works. For tests.
 parseAst :: ParseSettings -> Text -> Either ModuleParse ParsedAst
-parseAst =
-  run
-    ( \p ->
-        Right
-          ParsedAst
-            { ast = p.ast,
-              spans = p.spans,
-              tokens = p.tokens,
-              model = convertParsed p
-            }
-    )
-    Left
+parseAst settings input = snd (run onParsed Left settings input)
+  where
+    onParsed p =
+      Right
+        ParsedAst
+          { ast = p.ast,
+            spans = p.spans,
+            tokens = p.tokens,
+            model = convertParsed p
+          }
 
 -- | What a successful parse hands to the conversion.
 data GhcParse = GhcParse
@@ -380,25 +417,34 @@ convertParsed :: GhcParse -> ParsedModule
 convertParsed p = convertModule p.spans p.extensions p.warnings p.tokens p.regions p.ast
 
 -- | Parse, then the first function on success, the second on anything
--- else.
-run :: (GhcParse -> r) -> (ModuleParse -> r) -> ParseSettings -> Text -> r
+-- else. Also the facts used: a lazy pair, so they come without the
+-- parse.
+run ::
+  (GhcParse -> r) -> (ModuleParse -> r) -> ParseSettings -> Text -> (FactsUsed, r)
 run onParsed onOther settings input = case unlit settings input of
   -- See Note [Unlit] in HaskellReviewer.Core.SourceText.
-  Left layout -> textOnly (Preprocessed "markdown-unlit") [MarkdownMovesCode layout]
+  Left layout ->
+    noFacts $ textOnly (Preprocessed "markdown-unlit") [MarkdownMovesCode layout]
   Right text -> withText text
   where
+    -- CPP didn't run.
+    noFacts r = (mempty, r)
     withText text = case readPragmas (initParserOpts comp.dflags) (toBuffer text) of
       Left e ->
-        textOnlyWith
-          (lineRegions [] (prose text))
-          (PragmaFailed (headerError (plainSpans text) e))
-          []
+        noFacts $
+          textOnlyWith
+            (lineRegions [] (prose text))
+            (PragmaFailed (headerError (plainSpans text) e))
+            []
       Right args
         | Just tool <- (toolsFrom (settings.ghcOptions <> args)).pgmF ->
-            textOnly (Preprocessed tool) []
+            noFacts $ textOnly (Preprocessed tool) []
         | not (xopt LangExt.Cpp first.dflags) ->
-            parseWith first text (plainSpans text) (lineRegions [] (prose text)) []
-        | otherwise -> afterCpp args (prose text) (runCpp settings.cpp first.macros text)
+            noFacts $
+              parseWith first text (plainSpans text) (lineRegions [] (prose text)) []
+        | otherwise ->
+            let out = runCpp settings.cpp first.macros text
+             in (out.used, afterCpp args (prose text) out)
         where
           first = applyPragmas comp.dflags args
     comp = componentFlags settings

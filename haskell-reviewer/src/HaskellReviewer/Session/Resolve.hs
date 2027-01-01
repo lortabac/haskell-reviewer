@@ -51,6 +51,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.Entities (ExportSet, forceExportSets)
 import HaskellReviewer.Core.FileContent (FileSize (..), TooLargeInfo (..))
 import HaskellReviewer.Core.ModuleGraph (ModuleGraph, buildModuleGraph, forceModuleGraph)
@@ -349,7 +350,7 @@ warmUpStates =
   where
     slotOf = \case
       ModuleParsed p ->
-        Ready (IndexedParsed (newParsedSource p.text p.parsed))
+        Ready (IndexedParsed (newParsedSource p.text p.parsed AnyFact))
       ModuleNotParsed -> Ready (IndexedTextOnly (textOnlyModule TooSlow []))
       ModuleNotReady -> Pending
     extra n = LooseModule (pathOf ["warm-up", n <> ".hs"])

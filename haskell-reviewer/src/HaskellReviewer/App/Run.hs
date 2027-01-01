@@ -92,7 +92,6 @@ import HaskellReviewer.Core.FileList
   )
 import HaskellReviewer.Core.Lang (Langs)
 import HaskellReviewer.Core.Markers (Marker (..), moduleFacts, moduleMarkers)
-import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
 import HaskellReviewer.Core.Modules
   ( ComponentModules (..),
     ModuleId,
@@ -101,7 +100,7 @@ import HaskellReviewer.Core.Modules
     buildModuleIndex,
     renderModuleId,
   )
-import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser (Parse, ParseSettings)
 import HaskellReviewer.Core.Project
   ( BrokenPackage (..),
     CabalProblem (..),
@@ -550,7 +549,7 @@ data Deps = Deps
       EntryKind ->
       IO (Either ReadError FileContent),
     -- | Parse one module, fully forced.
-    parse :: ParseSettings -> Text -> IO ModuleParse,
+    parse :: ParseSettings -> Text -> IO Parse,
     -- | Pair the files of two listed sides, in diff mode (D-326).
     -- 'Nothing' if a side can't be paired. Tests set a small rename
     -- limit, or make it crash.
@@ -600,7 +599,7 @@ newRealDeps spawnSetup = do
         diffWarmUp = warmUpDiff >> warmUpChanges,
         computeChanges = Changes.computeChanges,
         readEntry = readSourceEntry,
-        parse = Parser.parseGuarded,
+        parse = Parser.parseGuardedWithFacts,
         pairFiles = pairListed defaultSettings,
         indexWorkers = getNumCapabilities,
         openBrowser = Browser.openBrowser,

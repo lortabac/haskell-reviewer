@@ -100,7 +100,7 @@ import HaskellReviewer.Core.Names
     forceDeclId,
     renderDeclId,
   )
-import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
+import HaskellReviewer.Core.Parser (Parse (..), defaultParseSettings, parseWithFacts)
 import HaskellReviewer.Core.Parser.InstanceKey
   ( RenamedHead (..),
     isSym,
@@ -185,8 +185,9 @@ is Added or Removed.
 
 1. Each extent part has the same text and the instance form is the
    same: untouched. If the parse settings differ (CPP flags,
-   extensions), the tokens must be the same too, kind and text: an
-   extension can make a name a keyword (D-380 (c)).
+   extensions, a package CPP asked for: 'sameParse'), the tokens must
+   be the same too, kind and text: an extension can make a name a
+   keyword (D-380 (c)).
 2. Instances: the tokens differ, but are the same once the variables
    are renamed: untouched (D-380 (b), D-381). The names come from the
    instance line (before @where@) and apply to the whole head
@@ -659,7 +660,12 @@ diffModule mp = case mp.sides of
 
 source :: ModuleSide -> ParsedSide -> SideSource
 source s p =
-  SideSource {lines = sourceLines p.text, parsed = p.parsed, settings = s.settings}
+  SideSource
+    { lines = sourceLines p.text,
+      parsed = p.parsed,
+      settings = s.settings,
+      used = p.used
+    }
 
 ref :: ModuleId -> ModuleSide -> Unit -> DeclRef
 ref m s u =
@@ -1192,14 +1198,14 @@ warmUpSemanticDiff = do
   c <- path "C.hs"
   d <- path "D.hs"
   e <- path "E.hs"
-  let side p t = case parseSource defaultParseSettings t of
-        Parsed pm ->
+  let side p t = case parseWithFacts defaultParseSettings t of
+        Parse {result = Parsed pm, used = used} ->
           ModuleSide
             { path = p,
               settings = defaultParseSettings,
-              content = SideParsed ParsedSide {text = t, parsed = pm}
+              content = SideParsed ParsedSide {text = t, parsed = pm, used = used}
             }
-        TextOnly _ ->
+        Parse {result = TextOnly _} ->
           ModuleSide {path = p, settings = defaultParseSettings, content = SideNotParsed}
       one p s = ModulePair {module_ = LooseModule p, sides = s}
       both p ls x y =

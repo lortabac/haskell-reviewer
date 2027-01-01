@@ -27,6 +27,7 @@ import HaskellReviewer.Core.Cpp
     renderCppWarning,
     runCpp,
   )
+import HaskellReviewer.Core.Cpp.Facts (packageFacts)
 import HaskellReviewer.Core.Project (GhcVersion (..), PackageName (..), Platform (..))
 import System.Directory qualified as Dir
 import System.FilePath (dropExtension, takeExtension)
@@ -57,7 +58,7 @@ goldenEnv =
     { ghc = GhcVersion [9, 14, 1],
       platform = Platform {os = "linux", arch = "x86_64"},
       flags = [],
-      buildDepends = [PackageName "base"]
+      facts = packageFacts [PackageName "base"]
     }
 
 dump :: FilePath -> IO LBS.ByteString

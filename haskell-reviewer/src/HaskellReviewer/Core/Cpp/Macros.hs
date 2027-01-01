@@ -22,6 +22,7 @@ module HaskellReviewer.Core.Cpp.Macros
     lookupMacro,
     isDefined,
     isMacroName,
+    factsAsked,
   )
 where
 
@@ -32,6 +33,14 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Cpp.Facts
+  ( FactsUsed,
+    PackageFacts,
+    PackageMacro (..),
+    factMacros,
+    isFactName,
+    useFact,
+  )
 import HaskellReviewer.Core.Cpp.Lines
   ( Tok (..),
     dropChars,
@@ -41,7 +50,7 @@ import HaskellReviewer.Core.Cpp.Lines
     lexText,
     tokText,
   )
-import HaskellReviewer.Core.Project (GhcVersion (..), PackageName (..), Platform (..))
+import HaskellReviewer.Core.Project (GhcVersion (..), Platform (..))
 
 {- Note [GHC's macros]
 
@@ -109,9 +118,13 @@ data BodyPart = Lit Text | Param Int | QuotedParam Int
 
 -- | Defined macros by name. Also the @MIN_VERSION_@ names that were
 -- undefined: they don't get the default of 1 any more ('lookupMacro').
+-- And the package facts asked for so far: see Note [Package facts] in
+-- "HaskellReviewer.Core.Cpp.Facts". The constructor is not exported, so
+-- nothing can look a name up and not record it.
 data MacroTable = MacroTable
   { defs :: Map Text Macro,
-    undefs :: Set Text
+    undefs :: Set Text,
+    asked :: FactsUsed
   }
 
 -- | A @-D@ or @-U@ flag (from cpp-options, ghc-options or OPTIONS_GHC).
@@ -126,18 +139,21 @@ data MacroFlag
 -- * Building
 
 -- | The macros before the file: the flags, in order, then what GHC
--- defines (Note [GHC's macros]), plus @MIN_VERSION_pkg@ for each
--- build-depends. GHC passes its own -D after the user's, so the
--- built-ins win: @-U__GLASGOW_HASKELL__@ does nothing.
-macroTable :: GhcVersion -> Platform -> [PackageName] -> [MacroFlag] -> MacroTable
-macroTable ghc p deps flags =
-  foldl' (\m (n, x) -> defineMacro n x m) fromFlags (builtins ghc p deps)
+-- defines (Note [GHC's macros]), then the packages' macros. GHC passes
+-- its own -D after the user's, so the built-ins win:
+-- @-U__GLASGOW_HASKELL__@ does nothing.
+macroTable :: GhcVersion -> Platform -> PackageFacts -> [MacroFlag] -> MacroTable
+macroTable ghc p facts flags =
+  foldl' (\m (n, x) -> defineMacro n x m) fromFlags (builtins ghc p <> packages)
   where
-    fromFlags = foldl' applyFlag (MacroTable Map.empty Set.empty) flags
+    fromFlags = foldl' applyFlag (MacroTable Map.empty Set.empty mempty) flags
+    packages = [(n, packageMacro m) | (n, m) <- factMacros facts]
+    packageMacro = \case
+      MinVersion -> MinVersionMacro
 
--- | What GHC defines, plus @MIN_VERSION_pkg@ for each build-depends.
-builtins :: GhcVersion -> Platform -> [PackageName] -> [(Text, Macro)]
-builtins (GhcVersion ns) p deps =
+-- | What GHC defines.
+builtins :: GhcVersion -> Platform -> [(Text, Macro)]
+builtins (GhcVersion ns) p =
   [ ("__GLASGOW_HASKELL__", obj (num (part 0 * 100 + part 1))),
     ("__GLASGOW_HASKELL_FULL_VERSION__", obj ("\"" <> fullVersion <> "\"")),
     ("__GLASGOW_HASKELL_PATCHLEVEL1__", obj (num (part 2))),
@@ -155,9 +171,6 @@ builtins (GhcVersion ns) p deps =
     <> [("__SSE2__", obj "1") | x86]
     <> [("__IO_MANAGER_WINIO__", obj "1") | p.os == "mingw32"]
     <> [m | Right m <- [parseDefine [minVersionGhc]]]
-    <> [ ("MIN_VERSION_" <> Text.replace "-" "_" d, MinVersionMacro)
-       | PackageName d <- deps
-       ]
   where
     part i = case drop i ns of
       n : _ -> n
@@ -328,32 +341,46 @@ applyFlag m = \case
 -- | @#define@.
 defineMacro :: Text -> Macro -> MacroTable -> MacroTable
 defineMacro n x m =
-  MacroTable {defs = Map.insert n x m.defs, undefs = Set.delete n m.undefs}
+  m {defs = Map.insert n x m.defs, undefs = Set.delete n m.undefs}
 
 -- | @#undef@.
 undefineMacro :: Text -> MacroTable -> MacroTable
 undefineMacro n m =
-  MacroTable {defs = Map.delete n m.defs, undefs = Set.insert n m.undefs}
+  m {defs = Map.delete n m.defs, undefs = Set.insert n m.undefs}
 
 -- * Lookup
 
 -- | A macro by name. A @MIN_VERSION_pkg@ never defined is still 1
 -- when called (SPEC §3.1), but not 'isDefined'. After @#undef@ it's
--- just a name, as in gcc.
-lookupMacro :: Text -> MacroTable -> Maybe Macro
-lookupMacro n m = case Map.lookup n m.defs of
-  Just x -> Just x
-  Nothing
-    | isMinVersion n && not (Set.member n m.undefs) -> Just MinVersionMacro
-    | otherwise -> Nothing
+-- just a name, as in gcc. Go on with the table given back: it has the
+-- name recorded, if it's a fact's.
+lookupMacro :: Text -> MacroTable -> (Maybe Macro, MacroTable)
+lookupMacro n m = (found, ask n m)
+  where
+    found = case Map.lookup n m.defs of
+      Just x -> Just x
+      Nothing
+        | isMinVersion n && not (Set.member n m.undefs) -> Just MinVersionMacro
+        | otherwise -> Nothing
 
--- | For @defined@ and @#ifdef@.
-isDefined :: Text -> MacroTable -> Bool
-isDefined n m = Map.member n m.defs
+-- | For @defined@ and @#ifdef@. Records the name, like 'lookupMacro'.
+isDefined :: Text -> MacroTable -> (Bool, MacroTable)
+isDefined n m = (Map.member n m.defs, ask n m)
 
--- | Could expand: 'lookupMacro' would find it.
+-- | Might expand: then ask 'lookupMacro'. This one doesn't record, so
+-- it says yes to every fact name, whatever the table has.
 isMacroName :: MacroTable -> Text -> Bool
-isMacroName m n = Map.member n m.defs || (isMinVersion n && not (Set.member n m.undefs))
+isMacroName m n = isFactName n || Map.member n m.defs
+
+-- | The package facts asked for so far.
+factsAsked :: MacroTable -> FactsUsed
+factsAsked m = m.asked
+
+-- | Record a fact's name.
+ask :: Text -> MacroTable -> MacroTable
+ask n m
+  | isFactName n = m {asked = useFact n m.asked}
+  | otherwise = m
 
 isMinVersion :: Text -> Bool
 isMinVersion n =

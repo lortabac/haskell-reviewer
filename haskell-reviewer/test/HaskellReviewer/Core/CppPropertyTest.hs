@@ -5,11 +5,13 @@ module HaskellReviewer.Core.CppPropertyTest (tests) where
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Cpp
   ( CppEnv (..),
     CppOutput (..),
+    MacroFlag (..),
     Piece (..),
     Pos (..),
     PositionMap (..),
@@ -18,9 +20,23 @@ import HaskellReviewer.Core.Cpp
     runCpp,
     sameLines,
   )
+import HaskellReviewer.Core.Cpp.Facts
+  ( FactsUsed (..),
+    PackageFacts,
+    agreeOn,
+    packageFacts,
+  )
+import HaskellReviewer.Core.Parser
+  ( Parse (..),
+    ParseSettings (..),
+    defaultParseSettings,
+    factsUsed,
+    parseWithFacts,
+    sameParse,
+  )
 import HaskellReviewer.Core.Project (GhcVersion (..), PackageName (..), Platform (..))
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
-import Hedgehog (Gen, Property, annotate, assert, forAll, property, (===))
+import Hedgehog (Gen, Property, annotate, assert, cover, forAll, property, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup)
@@ -36,6 +52,8 @@ tests =
       testProperty "copied text maps back to the same text" copiedText,
       testProperty "expanded text maps to a call, at a macro name" expandedAtName,
       testProperty "regions: sorted, apart, blank in the output" regionsOk,
+      testProperty "facts that agree on the names used: same output" sameOutput,
+      testProperty "facts that agree on the names used: same parse" sameResult,
       testProperty "mapSpan sameLines is the identity" identity
     ]
 
@@ -45,7 +63,7 @@ env =
     { ghc = GhcVersion [9, 14, 1],
       platform = Platform {os = "linux", arch = "x86_64"},
       flags = [],
-      buildDepends = [PackageName "base"]
+      facts = packageFacts [PackageName "base"]
     }
 
 -- * Generators
@@ -239,6 +257,112 @@ regionsOk = property $ do
       n <- [r.firstLine .. r.lastLine]
     ]
   sequence_ [assert (r.lastLine <= length outLs) | r <- o.regions]
+
+-- | Any two sets of packages that agree on the names one run asked for
+-- give the same output. See Note [Package facts] in
+-- "HaskellReviewer.Core.Cpp.Facts".
+sameOutput :: Property
+sameOutput = property $ do
+  t <- forAll (genFactFile genFactCode)
+  flags <- forAll (Gen.list (Range.linear 0 2) (Gen.element factFlags))
+  ps <- forAll genPackages
+  let out qs = runCpp env {facts = facts' qs} flags t
+      a = out ps
+  qs <- forAll (genAgreeing a.used ps)
+  cover 30 "other packages" (facts' ps /= facts' qs)
+  cover 10 "other packages, some names used" (facts' ps /= facts' qs && a.used /= mempty)
+  assert (agreeOn a.used (facts' ps) (facts' qs))
+  out qs === a
+
+-- | The same, through the parser.
+sameResult :: Property
+sameResult = property $ do
+  t <- forAll (genFactFile (Gen.element ["a = 1", "b = 2", "c = MIN_VERSION_p(1,2,3)"]))
+  ps <- forAll genPackages
+  let settings qs =
+        defaultParseSettings {cpp = defaultParseSettings.cpp {facts = facts' qs}}
+      text = "{-# LANGUAGE CPP #-}\nmodule M where\n" <> t
+      a = parseWithFacts (settings ps) text
+  qs <- forAll (genAgreeing a.used ps)
+  cover 30 "other packages" (facts' ps /= facts' qs)
+  assert (sameParse a.used (settings ps) (settings qs))
+  let b = parseWithFacts (settings qs) text
+  b.result === a.result
+  b.used === a.used
+  factsUsed (settings ps) text === a.used
+
+packages :: [Text]
+packages = ["p", "q", "r", "s"]
+
+facts' :: [Text] -> PackageFacts
+facts' = packageFacts . map PackageName
+
+genPackages :: Gen [Text]
+genPackages = Gen.subsequence packages
+
+-- | Packages that agree with these on the names used, random elsewhere.
+genAgreeing :: FactsUsed -> [Text] -> Gen [Text]
+genAgreeing used ps = do
+  others <- genPackages
+  pure [p | p <- packages, if asked p then p `elem` ps else p `elem` others]
+  where
+    asked p = case used of
+      NamesUsed ns -> Set.member ("MIN_VERSION_" <> p) ns
+      AnyFact -> True
+
+factFlags :: [MacroFlag]
+factFlags =
+  [ Undefine "MIN_VERSION_p",
+    Define "MIN_VERSION_q(a,b,c)" "0",
+    Define "USES" "defined(MIN_VERSION_r)",
+    Undefine "MIN_VERSION_s"
+  ]
+
+-- | A file that asks for packages in every way, mostly well nested.
+genFactFile :: Gen Text -> Gen Text
+genFactFile code = Text.unlines . (defs <>) . concat <$> Gen.list (Range.linear 0 8) block
+  where
+    defs = ["#define HAS(x) defined(MIN_VERSION_/**/x)", "#define JOIN(x,y) x/**/y"]
+    line = Gen.frequency [(4, code), (1, Gen.element loose)]
+    lines' = Gen.list (Range.linear 0 3) line
+    block =
+      Gen.choice
+        [ lines',
+          do
+            p <- Gen.element packages
+            test <- Gen.element (tests' p)
+            yes <- lines'
+            other <- Gen.element ["#else", "#elifdef MIN_VERSION_q", "#elif HAS(s)"]
+            no <- lines'
+            pure ([test] <> yes <> [other] <> no <> ["#endif"])
+        ]
+    tests' p =
+      [ "#ifdef MIN_VERSION_" <> p,
+        "#ifndef MIN_VERSION_" <> p,
+        "#ifdef MIN_VERSION_/**/" <> p,
+        "#ifdef MIN_VER\\\nSION_" <> p,
+        "#if HAS(" <> p <> ")",
+        "#if defined MIN_VERSION_" <> p <> " && MIN_VERSION_" <> p <> "(1,2,3)",
+        "#if USES",
+        "#if 0"
+      ]
+    loose =
+      [ "#undef MIN_VERSION_p",
+        "#define MIN_VERSION_q(a,b,c) 7",
+        "#define MIN_VERSION_r 8",
+        "#define USES HAS(q)",
+        "#endif",
+        "#else"
+      ]
+
+-- | Code with package names, calls left open and quotes.
+genFactCode :: Gen Text
+genFactCode = Text.concat <$> Gen.list (Range.linear 0 6) (Gen.element pieces)
+  where
+    pieces =
+      ["MIN_VERSION_" <> p | p <- packages]
+        <> ["JOIN(MIN_VERSION_," <> p <> ")" | p <- packages]
+        <> ["(1,2,3)", "JOIN(", "HAS(", "(", ")", ",", " ", "x", "\"", "/*", "*/", "\\"]
 
 identity :: Property
 identity = property $ do
