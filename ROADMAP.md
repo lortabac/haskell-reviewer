@@ -383,9 +383,9 @@ broke during M1–M4 feedback.
 - Fixes for whatever project layouts testers report.
 
 **Done when**
-- Reference projects: text fallbacks reduced to the cases Q-OLD-SYNTAX
-  accepts as unfixable, each with a reason.
-- Golden tests for CPP rules and for each dependency-lookup source.
+- No parse failure inside a component in the extras (clash, servant,
+  cabal). Every other text fallback has a written reason.
+- Golden tests for the CPP rules and for each dependency-lookup source.
 
 **Risks**: CPP guesses that are wrong for many projects (wrong platform
 branch, missing generated headers).

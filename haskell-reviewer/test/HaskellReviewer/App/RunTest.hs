@@ -84,6 +84,7 @@ import HaskellReviewer.Core.ModuleModel
     TextOnlyReason (..),
     textOnlyModule,
   )
+import HaskellReviewer.Core.Parser (Parse (..))
 import HaskellReviewer.Core.Project
   ( BrokenPackage (..),
     CabalProblem (..),
@@ -1341,9 +1342,10 @@ oneModule :: FileList
 oneModule =
   mkFileList FromDisk 0 [(p, EntryFile) | Just p <- [relPathFromBytes "A.hs"]]
 
-textOnly :: ModuleParse
+textOnly :: Parse
 -- Not TooSlow: a reload drops those (D-353).
-textOnly = TextOnly (textOnlyModule (Preprocessed "fake") [])
+textOnly =
+  Parse {result = TextOnly (textOnlyModule (Preprocessed "fake") []), used = mempty}
 
 -- | Run with this lister until the action is done, then stop with a
 -- signal. The action gets the app warp would serve.
@@ -2193,7 +2195,7 @@ runChangesOf name diff tweak act = withCanonicalTemp $ \tmp -> do
             { checkRoot = \p -> pure (Right (Root p)),
               probeFiles = probeFilesWith setup,
               readEntry = readSourceEntry,
-              parse = Parser.parseGuarded,
+              parse = Parser.parseGuardedWithFacts,
               warmUp = [Parser.warmUpParser],
               diffWarmUp = warmUpDiff >> warmUpChanges
             }

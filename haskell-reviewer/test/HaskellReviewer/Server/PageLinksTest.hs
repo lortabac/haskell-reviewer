@@ -17,6 +17,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.DocLinks (docNames, docRef)
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..), ParsedModule (..))
 import HaskellReviewer.Core.Modules (ModuleId, ModuleIndex, renderModuleId)
@@ -319,7 +320,7 @@ view i p links =
     { moduleId = i,
       path = Just (libFile "U"),
       partial = False,
-      answer = ParsedAnswer (newParsedSource p.text p.parsed) links
+      answer = ParsedAnswer (newParsedSource p.text p.parsed AnyFact) links
     }
 
 -- | A target's kind.

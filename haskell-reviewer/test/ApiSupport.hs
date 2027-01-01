@@ -79,6 +79,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import HaskellReviewer.Core.Address (Port (..), Token, tokenFromBytes, tokenText)
 import HaskellReviewer.Core.Config (builtinDefaults)
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.Decls (Part (..), PartRole (..), mkExtent)
 import HaskellReviewer.Core.DiffTarget (changeIndex)
 import HaskellReviewer.Core.FileContent
@@ -105,7 +106,12 @@ import HaskellReviewer.Core.ModuleModel
     textOnlyModule,
   )
 import HaskellReviewer.Core.Modules (ModuleId (..), buildModuleIndex)
-import HaskellReviewer.Core.Parser (ParseSettings, defaultParseSettings, parseSource)
+import HaskellReviewer.Core.Parser
+  ( Parse (..),
+    ParseSettings,
+    defaultParseSettings,
+    parseSource,
+  )
 import HaskellReviewer.Core.Prefs (effective, noPrefs)
 import HaskellReviewer.Core.Project
   ( BrokenPackage (..),
@@ -706,7 +712,9 @@ indexDeps api snap =
     { readModule = \p -> case Map.lookup p snap.files.entries of
         Just EntryFile -> api.readEntry snap p EntryFile
         _ -> pure (Left ReadGone),
-      parse = api.parse,
+      parse = \settings t -> do
+        p <- api.parse settings t
+        pure Parse {result = p, used = AnyFact},
       logger = api.logger,
       label = "",
       textKey = textKeyOf snap.source

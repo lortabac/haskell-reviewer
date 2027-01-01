@@ -266,7 +266,7 @@ slotSide v =
       settings = v.settings,
       content = case v.state of
         Ready (IndexedParsed p) ->
-          SideParsed ParsedSide {text = p.text, parsed = p.parsed}
+          SideParsed ParsedSide {text = p.text, parsed = p.parsed, used = p.used}
         _ -> SideNotParsed
     }
 

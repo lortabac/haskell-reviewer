@@ -54,6 +54,7 @@ import HaskellReviewer.Core.ModuleModel
   )
 import HaskellReviewer.Core.Modules (ModuleId (..))
 import HaskellReviewer.Core.Names (DeclId)
+import HaskellReviewer.Core.Parser (sameParse)
 import HaskellReviewer.Core.Project (ComponentName, PackageName)
 import HaskellReviewer.Core.RelPath (RelPath)
 import HaskellReviewer.Core.Renames qualified as Renames
@@ -144,7 +145,8 @@ Other cases:
   component as removed;
 - the line diff over its time limit: "too slow";
 - same text, other settings, no entry in the module: counted per
-  component (loose modules apart). If the text changed, the module is
+  component (loose modules apart). A package CPP didn't ask for is not
+  a difference ('sameParse'). If the text changed, the module is
   not settings-only, even when no area differs: then nothing is listed;
 - changes from the file pairing, unless every path is a module path on
   its side (non-Haskell files, @.cabal@, a module renamed to a
@@ -266,9 +268,10 @@ otherChanges touched pairs changes =
         | SideParsed b <- o.sides.base.content,
           SideParsed h <- o.sides.head.content ->
             b.text == h.text
-              && o.sides.base.settings /= o.sides.head.settings
+              && not (sameSettings (b.used <> h.used) o.sides)
               && not (Set.member p.module_ touched)
       _ -> False
+    sameSettings used s = sameParse used s.base.settings s.head.settings
     basePaths = Set.fromList [s.path | p <- pairs, s <- (sidesOf p).base]
     headPaths = Set.fromList [s.path | p <- pairs, s <- (sidesOf p).head]
     sidesOf p = case p.sides of

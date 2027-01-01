@@ -11,12 +11,13 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.Decls (Extent (..), Part (..), PartRole (..), mkExtent)
 import HaskellReviewer.Core.FileContent (FileContent (..))
 import HaskellReviewer.Core.Git (ObjectId (..))
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
 import HaskellReviewer.Core.Names (DeclId (..), DeclNs (..))
-import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource)
+import HaskellReviewer.Core.Parser (defaultParseSettings, parseSource, parseWithFacts)
 import HaskellReviewer.Core.RelPath (relPathText)
 import HaskellReviewer.Core.SemanticDiff
   ( Change (..),
@@ -134,7 +135,7 @@ indexAll ms index = runWorkers 1 [IndexJob deps index]
             pure $ case [t | (n, t) <- ms, libFile n == p] of
               t : _ -> Right (TextContent t)
               [] -> Left ReadGone,
-          parse = \settings t -> pure (parseSource settings t),
+          parse = \settings t -> pure (parseWithFacts settings t),
           logger = newLogger LevelInfo (\_ -> pure ()),
           label = "",
           textKey = ObjectId
@@ -210,7 +211,7 @@ slotSides = do
         SlotView {path = rel "src/A.hs", settings = defaultParseSettings, state = st}
   case parseSource defaultParseSettings t of
     Parsed pm -> do
-      let s = slotSide (view (Ready (IndexedParsed (newParsedSource t pm))))
+      let s = slotSide (view (Ready (IndexedParsed (newParsedSource t pm AnyFact))))
       relPathText s.path @?= "src/A.hs"
       case s.content of
         SideParsed p -> p.text @?= t
@@ -224,7 +225,7 @@ pairs :: Assertion
 pairs = do
   calls <- newIORef []
   let parsed t = case parseSource defaultParseSettings t of
-        Parsed pm -> SideParsed ParsedSide {text = t, parsed = pm}
+        Parsed pm -> SideParsed ParsedSide {text = t, parsed = pm, used = AnyFact}
         TextOnly _ -> SideNotParsed
       side n c = ModuleSide {path = rel n, settings = defaultParseSettings, content = c}
       a1 = side "A.hs" (parsed "module A where\nf = 1\n")

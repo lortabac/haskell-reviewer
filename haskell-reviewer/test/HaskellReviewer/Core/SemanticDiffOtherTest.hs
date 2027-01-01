@@ -9,10 +9,16 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Cpp (CppEnv (..), FlagSource (..), macroFlag)
+import HaskellReviewer.Core.Cpp.Facts (packageFacts)
 import HaskellReviewer.Core.DeclSimilarity (defaultRenameThreshold)
 import HaskellReviewer.Core.LineDiff (Op (..), Run (..))
 import HaskellReviewer.Core.Modules (ModuleId (..))
-import HaskellReviewer.Core.Parser (ParseSettings (..), defaultParseSettings, parseSource)
+import HaskellReviewer.Core.Parser
+  ( ParseSettings (..),
+    defaultParseSettings,
+    parseSource,
+    parseWithFacts,
+  )
 import HaskellReviewer.Core.Project
   ( ComponentName (..),
     ModuleName (..),
@@ -58,6 +64,7 @@ import SemanticDiffSupport
     SideText (..),
     diffPairs,
     looseModule,
+    moduleSideWith,
     onBoth,
     sideText,
   )
@@ -69,6 +76,7 @@ tests =
   testGroup
     "Semantic diff: other changes"
     [ testCase "settings only: per component, not with an entry" settingsGroups,
+      testCase "settings only: a package counts if CPP asked for it" packageUsed,
       testCase "both sides not parsed: nothing if equal, else both" bothNotParsed,
       testCase "one side not parsed, same text, other settings: not parsed" oneNotParsed,
       testCase "line diff too slow" tooSlow,
@@ -165,6 +173,25 @@ settingsGroups =
         pair Lib "M2" (plain "M2"),
         pair Lib "M4" switched
       ]
+
+-- | Head drops a package (D-430).
+packageUsed :: Assertion
+packageUsed = do
+  found "module A where\nf = 1\n" @?= 0
+  found "{-# LANGUAGE CPP #-}\nmodule A where\n#ifdef MIN_VERSION_b\n#endif\n" @?= 0
+  found "{-# LANGUAGE CPP #-}\nmodule A where\n#ifdef MIN_VERSION_a\n#endif\n" @?= 1
+  where
+    found t = length (diffPairs defaultRenameThreshold [pair t]).others
+    pair t =
+      ModulePair
+        (looseModule "A.hs").id
+        ( BothSides
+            (OnBoth (Pair (with ["a", "b"] t) (with ["b"] t)) (TextDiffed [Run Equal 9]))
+        )
+    with ps t =
+      let s = defaultParseSettings {cpp = defaultParseSettings.cpp {facts = facts ps}}
+       in moduleSideWith aPath s t (parseWithFacts s t)
+    facts = packageFacts . map PackageName
 
 notParsedSide :: ModuleSide
 notParsedSide =

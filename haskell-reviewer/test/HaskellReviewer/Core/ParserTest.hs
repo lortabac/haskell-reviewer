@@ -4,9 +4,11 @@ import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (evaluate)
 import Data.List (nub, sort)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Set qualified as Set
 import Data.Text qualified as Text
 import GHC.Clock (getMonotonicTime)
-import HaskellReviewer.Core.Cpp (CppProblem (..), CppWarning (..))
+import HaskellReviewer.Core.Cpp (CppEnv (..), CppProblem (..), CppWarning (..))
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), packageFacts)
 import HaskellReviewer.Core.Decls
   ( ArgType (..),
     ClassDecl (..),
@@ -69,19 +71,25 @@ import HaskellReviewer.Core.ModuleModel qualified as Model
   )
 import HaskellReviewer.Core.Modules (Literate (..))
 import HaskellReviewer.Core.Parser
-  ( ParseSettings (..),
+  ( Parse (..),
+    ParseSettings (..),
     canonicalExtensionNames,
     defaultParseSettings,
     earlyWarnings,
+    factsUsed,
     parseSource,
+    parseWithFacts,
+    sameCore,
+    sameParse,
   )
-import HaskellReviewer.Core.Project (Extension (..))
+import HaskellReviewer.Core.Project (Extension (..), PackageName (..))
 import HaskellReviewer.Core.Span (Line (..), renderSpan)
 import HaskellReviewer.Core.Tokens (Token (..), TokenClass (..), tokenCount, tokenList)
 import HaskellReviewer.Effects.Parser
   ( cppParseWarmUp,
     cppSettings,
     declsWarmUp,
+    factsGuarded,
     markdownWarmUp,
     parseGuarded,
     parseWithin,
@@ -168,6 +176,49 @@ tests =
         $ \m -> do
           fmap (map exportName) m.exports @?= Just ["x", "y"]
           m.warnings @?= [],
+      testCase "package facts used: only if CPP runs, however it's turned on" $ do
+        let ifdef = "#ifdef MIN_VERSION_a\n#endif\nmodule M where\n"
+            byPragma = "{-# LANGUAGE CPP #-}\n" <> ifdef
+            used s t = do
+              let u = (parseWithFacts s t).used
+              factsUsed s t @?= u
+              factsGuarded s t >>= (@?= u)
+              pure u
+            a = NamesUsed (Set.singleton "MIN_VERSION_a")
+        used defaultParseSettings byPragma >>= (@?= a)
+        used defaultParseSettings ("{-# OPTIONS_GHC -cpp #-}\n" <> ifdef) >>= (@?= a)
+        used defaultParseSettings {extensions = [on "CPP"]} ifdef >>= (@?= a)
+        used defaultParseSettings {ghcOptions = ["-XCPP"]} ifdef >>= (@?= a)
+        -- CPP off: the same text uses nothing.
+        used defaultParseSettings ifdef >>= (@?= mempty)
+        used defaultParseSettings "module M where\n-- MIN_VERSION_a\n" >>= (@?= mempty)
+        -- A pragma error after CPP, and a parse error.
+        used defaultParseSettings (byPragma <> "x = = 1\n") >>= (@?= a)
+        used
+          defaultParseSettings
+          "{-# LANGUAGE CPP #-}\n#ifndef MIN_VERSION_a\n\
+          \{-# LANGUAGE NoSuchThing #-}\n#endif\n"
+          >>= (@?= a)
+        used
+          defaultParseSettings {literate = BirdOrLatex, extensions = [on "CPP"]}
+          "Text.\n\n#ifdef MIN_VERSION_a\n#endif\n> module M where\n"
+          >>= (@?= a),
+      testCase "same core, same parse" $ do
+        let with ps =
+              defaultParseSettings
+                { cpp =
+                    defaultParseSettings.cpp {facts = packageFacts (map PackageName ps)}
+                }
+            uses n = NamesUsed (Set.singleton n)
+        with ["a", "b-c"] == with ["b-c", "a"] @?= True
+        sameCore (with ["a"]) (with []) @?= True
+        sameCore (with ["a"]) (with ["a"]) {extensions = [on "CPP"]} @?= False
+        sameParse mempty (with ["a"]) (with []) @?= True
+        sameParse (uses "MIN_VERSION_b_c") (with ["b-c", "a"]) (with ["b-c"]) @?= True
+        sameParse (uses "MIN_VERSION_a") (with ["b-c", "a"]) (with ["b-c"]) @?= False
+        sameParse AnyFact (with ["a"]) (with []) @?= False
+        sameParse AnyFact (with ["a"]) (with ["a"]) @?= True
+        sameParse mempty (with []) (with []) {ghcOptions = ["-Wall"]} @?= False,
       testCase "cpp-options: ignored words warn"
         $ parsed
           defaultParseSettings {ignoredCppOptions = ["-traditional"]}
@@ -267,7 +318,8 @@ tests =
         slow <- evaluate (slowModule 20000)
         small <- evaluate (slowModule 2)
         stopped <- parseWithin 1_000 defaultParseSettings slow
-        case stopped of
+        stopped.used @?= AnyFact
+        case stopped.result of
           TextOnly t | TooSlow <- t.reason -> t.regions @?= noLineRegions
           other -> assertFailure (take 200 (show other))
         done <- newEmptyMVar
@@ -536,7 +588,7 @@ stopsWithin limit = do
   t0 <- getMonotonicTime
   r <- parseWithin limit settings text
   t1 <- getMonotonicTime
-  case r of
+  case r.result of
     TextOnly t | TooSlow <- t.reason -> t.warnings @?= [UnknownExtension "NoSuchThing"]
     other -> assertFailure (take 200 (show other))
   assertBool (show (limit, t1 - t0)) (t1 - t0 < fromIntegral limit / 1e6 + 1.5)

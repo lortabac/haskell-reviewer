@@ -38,6 +38,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed)
 import HaskellReviewer.Core.DeclSimilarity (SimToken (..))
 import HaskellReviewer.Core.Decls
   ( ClassDecl (..),
@@ -61,7 +62,7 @@ import HaskellReviewer.Core.Decls
   )
 import HaskellReviewer.Core.ModuleModel (ParsedModule (..))
 import HaskellReviewer.Core.Names (DeclId, declName)
-import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser (ParseSettings, sameParse)
 import HaskellReviewer.Core.Parser.InstanceKey (isSym, operatorChar)
 import HaskellReviewer.Core.Sides (Pair (..))
 import HaskellReviewer.Core.SourceText (SourceLines, sliceSpan)
@@ -133,7 +134,9 @@ data StrategyKey
 data SideSource = SideSource
   { lines :: SourceLines,
     parsed :: ParsedModule,
-    settings :: ParseSettings
+    settings :: ParseSettings,
+    -- | The package facts its CPP used ('sameParse').
+    used :: FactsUsed
   }
 
 -- | The units of a module, in source order. A class comes before its
@@ -250,7 +253,7 @@ compareUnits mode bs hs b h
       WithPlaceholders p -> p
     sameText = partTexts bs b == partTexts hs h
     sameForm = formOf names.base b.kind == formOf names.head h.kind
-    sameSettings = bs.settings == hs.settings
+    sameSettings = sameParse (bs.used <> hs.used) bs.settings hs.settings
     instances = isInstance b.kind && isInstance h.kind
     -- Lazy: when the text and form are the same (and the settings too),
     -- no stream is built.

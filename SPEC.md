@@ -1146,9 +1146,10 @@ Layout:
   way, but only when the file has nothing else. A module kept as text
   only (not parsed) on a side: "Not parsed on <side>: see the file
   diff". A file whose line diff passes the time limit: "Diff too slow:
-  see the file diff". Module pairs with the same text and other parse
-  settings and no touched declaration give one line per component:
-  "Settings changed: n modules, no declaration changed". Changed files
+  see the file diff". Module pairs with the same text, parse settings
+  that differ in something the text can use (D-430), and no touched
+  declaration give one line per component: "Settings changed: n
+  modules, no declaration changed". Changed files
   that are not modules (non-Haskell, `.cabal`, a module renamed to a
   non-module path) come from the file pairing, with their sign. Modules
   on one side only with no declaration but splices are listed as added
@@ -2285,7 +2286,8 @@ expressions, `#define` (object- and function-like), `#undef`, `#include`
 inside the snapshot, and `#error` / `#warning` shown as notes. Its output is
 the text GHC sees, plus a **position map** back to the original file and
 the list of excluded regions. These feed the greyed-out display and the
-CPP token class (§5.6). Unknown or unsupported constructs produce a warning
+CPP token class (§5.6). It also records the package macros it was asked
+for (§11.4.4). Unknown or unsupported constructs produce a warning
 on the module, never a crash.
 
 #### 11.4.4 Parsing and the module model
@@ -2314,27 +2316,31 @@ one column), and the end is exclusive. The HIE index uses the same rule
 
 Anything the model lacks is recomputed by parsing again on demand.
 
-**Sharing across sides.** The parse result is keyed by *(blob id,
-effective parse settings)* (D-320). The settings are all the parse depends
-on but the text: language, extensions, ghc-options, the CPP environment,
-literate style and file kind, compared by equality. Included files are not
-read yet, so they are not part of the key. Equal keys share one result, so
-in diff mode an unchanged module is parsed and stored once, with its text.
-A file read from disk (browse mode, a dirty or untracked working-tree
-file) has no blob id up front: it is hashed after the read, with git's
-blob hash of the text read (after the line-end clean step; SHA-256 in
-browse mode), and looked up by that (D-353). The files may be hostile
-(§9.1), so a hit also needs the cached text to equal the text read,
-and a blob never takes a result made from disk. So equal text with
-equal settings shares one result, across sides and reloads, and a
-dirty file edited back to a committed text uses that blob's result. A
-result shown as text because the parse was too slow is shared too,
-within a generation (a reload retries it, §11.5); failures (gone,
-unreadable, crashed) are not. The text search store shares its bytes
-by blob only (a commit's, or a clean working-tree file's index blob);
-it still holds a second copy of each module's text (D-306).
-Resolution depends on the imports of each side, so it stays per side, and
-it is cheap compared with parsing.
+**Sharing across sides.** The parse result is keyed by *(blob id, core
+settings, the package facts the text uses)* (D-320, D-430). The core
+settings are all the parse depends on but the text and the packages:
+language, extensions, ghc-options, the rest of the CPP environment (GHC,
+platform, `-D`/`-U` flags), literate style and file kind, compared by
+equality. The packages of `build-depends` are facts,
+not core: CPP records which ones it asked for, and a result is shared with
+any settings that have the same core and the same value for those. If the
+parse was too slow or crashed, all of them count. Included files are not
+read yet, so they are not part of the key. So in diff mode an unchanged
+module is parsed and stored once, with its text. A file read from disk
+(browse mode, a dirty or untracked working-tree file) has no blob id up
+front: it is hashed after the read, with git's blob hash of the text read
+(after the line-end clean step; SHA-256 in browse mode), and looked up by
+that (D-353). The files may be hostile (§9.1), so a hit also needs the
+cached text to equal the text read, and a blob never takes a result made
+from disk. So equal text with settings that fit shares one result, across
+sides and reloads, and a dirty file edited back to a committed text uses
+that blob's result. A result shown as text because the parse was too slow
+is shared too, within a generation (a reload retries it, §11.5); failures
+(gone, unreadable, crashed) are not. The text search store shares its bytes
+by blob only (a commit's, or a clean working-tree file's index blob); it
+still holds a second copy of each module's text (D-306). Resolution depends
+on the imports of each side, so it stays per side, and it is cheap compared
+with parsing.
 
 #### 11.4.5 Resolution
 
@@ -2506,8 +2512,9 @@ the search box's 8 results, on a large project once the store is loaded
   base's. The sides are listed at the same time, then built one after the
   other, head first (Q-RTS-BLACKHOLE); the workers start once every
   side is built (D-313, D-315). The pool also holds the shared parse
-  results (§11.4.4): a slot whose twin is being parsed waits for that
-  parse instead of doing its own (D-320).
+  results (§11.4.4): a slot whose twin (same blob and core settings) is
+  being parsed waits for that parse. If the result fits it, it takes it;
+  else it parses (D-320, D-430).
 - **Sources.** Each side's snapshot reads its files from one source:
   the disk (ROOT as it is now) or a commit's blobs (D-313).
 - **Reload** (§5.2) builds a new generation off to the side and swaps it
@@ -2517,7 +2524,7 @@ the search box's 8 results, on a large project once the store is loaded
   generation finish against it. Unchanged blobs hit the shared parse
   results (§11.4.4), so a reload re-parses only what changed. A file
   read from disk (dirty, untracked, or browse mode) is hashed after the
-  read; same text and settings reuse the parse (D-353). With `--diff
+  read; same text and settings that fit reuse the parse (D-353). With `--diff
   REV`, head is listed again and base keeps its listing and project
   (its commit can't change; listed again if it failed, or its project
   read crashed or could not read a file); both snapshots are built

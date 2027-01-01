@@ -409,9 +409,9 @@ close o = Run (accText o.acc) o.piece
 
 -- | A name: expand it if it's a macro.
 ident :: Emit s -> Text -> Lexeme -> Ex -> s -> Scanned s
-ident e n lx ex out
-  | inIf ex && n == "defined" = definedOp e lx ex out
-  | otherwise = case lookupMacro n ex.shared.macros of
+ident e n lx ex0 out
+  | inIf ex0 && n == "defined" = definedOp e lx ex0 out
+  | otherwise = case found of
       Nothing -> asIsWith id
       Just LineMacro ->
         let t = Number (Text.pack (show ex.shared.current))
@@ -427,6 +427,8 @@ ident e n lx ex out
             Nothing -> asIsWith (limitHit ExpansionWork)
       Just m -> call e n lx m ex out
   where
+    (found, table) = lookupMacro n ex0.shared.macros
+    ex = withMacros table ex0
     asIsWith f = scan e ex {shared = f ex.shared} (e lx out)
 
 -- | A function-like macro: look for the paren, read the arguments,
@@ -549,9 +551,14 @@ args ex !c
 definedOp :: Emit s -> Lexeme -> Ex -> s -> Scanned s
 definedOp e lx ex out = case definedName ex of
   Just (x, ex') ->
-    let v = if isDefined x ex.shared.macros then "1" else "0"
-     in scan e ex' (e lx {tok = Number v} out)
+    let (yes, table) = isDefined x ex'.shared.macros
+        v = if yes then "1" else "0"
+     in scan e (withMacros table ex') (e lx {tok = Number v} out)
   Nothing -> scan e ex (e lx out)
+
+-- | Go on with the table a lookup gave back.
+withMacros :: MacroTable -> Ex -> Ex
+withMacros table ex = ex {shared = ex.shared {macros = table}}
 
 -- | The @X@ or @( X )@ after @defined@.
 definedName :: Ex -> Maybe (Text, Ex)

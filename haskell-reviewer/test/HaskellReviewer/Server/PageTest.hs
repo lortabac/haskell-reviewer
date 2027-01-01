@@ -14,6 +14,7 @@ import Data.List (nub, sort)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.FileList (EntryKind (..), ListSource (..), mkFileList)
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..), ParsedModule)
 import HaskellReviewer.Core.Modules (ModuleId (..), ModuleIndex, buildModuleIndex)
@@ -495,7 +496,7 @@ viewOf src m =
     { moduleId = LooseModule file,
       path = Just file,
       partial = False,
-      answer = ParsedAnswer (newParsedSource src m) noPageLinks
+      answer = ParsedAnswer (newParsedSource src m AnyFact) noPageLinks
     }
 
 file :: RelPath

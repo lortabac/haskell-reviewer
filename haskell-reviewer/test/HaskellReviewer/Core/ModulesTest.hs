@@ -9,6 +9,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Cpp (CppEnv (..), MacroFlag (..))
+import HaskellReviewer.Core.Cpp.Facts (packageFacts)
 import HaskellReviewer.Core.FileList
   ( EntryKind (..),
     FileList,
@@ -556,7 +557,7 @@ findTest = do
             extensions = [Extension "CPP" True],
             ghcOptions = ["-Wall"],
             cppOptions = ["-DX"],
-            buildDepends = [PackageName "base"],
+            facts = packageFacts [PackageName "base"],
             libraryDepends = []
           }
   findModule idx (ComponentModule (PackageName "p") Lib (ModuleName "A"))
@@ -618,7 +619,7 @@ parseSettingsTest = do
               { ghc = ghc,
                 platform = hostPlatform,
                 flags = [Define "X" "1", Undefine "Y"],
-                buildDepends = [PackageName "base", PackageName "text"]
+                facts = packageFacts [PackageName "base", PackageName "text"]
               }
         }
   fmap (.kind) (settingsOf "S") @?= Just SignatureFile

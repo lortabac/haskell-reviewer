@@ -6,6 +6,7 @@
 module HaskellReviewer.Core.Cpp
   ( -- * Types
     CppEnv (..),
+    withoutFacts,
     MacroFlag (..),
     MacroFlags (..),
     FlagSource (..),
@@ -49,6 +50,12 @@ import HaskellReviewer.Core.Cpp.Expand
     warn,
   )
 import HaskellReviewer.Core.Cpp.Expr (evalCondition)
+import HaskellReviewer.Core.Cpp.Facts
+  ( FactsUsed,
+    PackageFacts,
+    factPrefixes,
+    noPackageFacts,
+  )
 import HaskellReviewer.Core.Cpp.Lines
   ( Directive (..),
     Ending (..),
@@ -72,6 +79,7 @@ import HaskellReviewer.Core.Cpp.Macros
     MacroFlags (..),
     MacroTable,
     defineMacro,
+    factsAsked,
     isDefined,
     isMacroName,
     macroFlag,
@@ -95,7 +103,7 @@ import HaskellReviewer.Core.Cpp.Warning
     Limit (..),
     renderCppWarning,
   )
-import HaskellReviewer.Core.Project (GhcVersion, PackageName, Platform)
+import HaskellReviewer.Core.Project (GhcVersion, Platform)
 
 {- Note [Directive lines]
 
@@ -203,9 +211,11 @@ blow up, so:
 - #if nested at most 1024 deep; deeper ones are false.
 - #if expressions nested (parens, unary operators, ?:) at most 256.
 - At most 256 arguments in a call, and 10,000 #define per file.
+- At most 1,000 names of package macros recorded; over that, all of them
+  count as used (Note [Package facts] in HaskellReviewer.Core.Cpp.Facts).
 - Numbers: more than 64 digits is "too large" before reading it.
 
-Each limit warns once per file.
+Each limit warns once per file (not the one on names recorded).
 -}
 
 -- * Types
@@ -217,10 +227,15 @@ data CppEnv = CppEnv
     platform :: Platform,
     -- | From cpp-options, then ghc-options, in order.
     flags :: [MacroFlag],
-    -- | For @defined(MIN_VERSION_pkg)@ (D-84).
-    buildDepends :: [PackageName]
+    -- | From build-depends, for @defined(MIN_VERSION_pkg)@ (D-84).
+    facts :: PackageFacts
   }
   deriving (Eq, Show)
+
+-- | The environment with no package facts, to compare the rest
+-- ('sameCore' in "HaskellReviewer.Core.Parser").
+withoutFacts :: CppEnv -> CppEnv
+withoutFacts e = e {facts = noPackageFacts}
 
 -- | The text GHC sees, and what we know about it.
 data CppOutput = CppOutput
@@ -229,7 +244,10 @@ data CppOutput = CppOutput
     -- | Sorted, not overlapping. Blank in 'text'.
     regions :: [Region],
     -- | By line.
-    warnings :: [CppWarning]
+    warnings :: [CppWarning],
+    -- | The facts of 'CppEnv' the run asked for. Others don't matter:
+    -- see Note [Package facts] in "HaskellReviewer.Core.Cpp.Facts".
+    used :: FactsUsed
   }
   deriving (Eq, Show)
 
@@ -261,13 +279,19 @@ data RegionKind
 runCpp :: CppEnv -> [MacroFlag] -> Text -> CppOutput
 runCpp env more input
   | null flags && not (any changes physical) && not builtinUsed =
-      CppOutput {text = input, positions = sameLines, regions = [], warnings = []}
+      CppOutput
+        { text = input,
+          positions = sameLines,
+          regions = [],
+          warnings = [],
+          used = mempty
+        }
   | otherwise = finish (go total (start table input) (allLines input))
   where
     flags = env.flags <> more
     -- Every built-in name has one of these in it: a cheap first look.
     builtinUsed =
-      any (`Text.isInfixOf` input) ["__", "_HOST_", "_BUILD_", "MIN_VERSION_"]
+      any (`Text.isInfixOf` input) (["__", "_HOST_", "_BUILD_"] <> factPrefixes)
         && any (isMacroName table) (identWords input)
     physical = Text.splitOn "\n" input
     -- A line cpp changes even with no macro: a directive, a comment,
@@ -278,7 +302,7 @@ runCpp env more input
         || "/*" `Text.isInfixOf` l
         || "\\" `Text.isSuffixOf` Text.dropWhileEnd (\c -> isBlank c || c == '\r') l
     total = Text.count "\n" input + 1
-    table = macroTable env.ghc env.platform env.buildDepends flags
+    table = macroTable env.ghc env.platform env.facts flags
 
 -- * Helpers
 
@@ -529,7 +553,9 @@ kindOf f = case f.branch of
 -- | @#ifdef@ (yes) or @#ifndef@ (no).
 defined :: DLine -> Bool -> St -> (Bool, St)
 defined dl yes st = case firstName dl.args of
-  Just n -> (isDefined n st.shared.macros == yes, st)
+  Just n ->
+    let (found, table) = isDefined n st.shared.macros
+     in (found == yes, setMacros (const table) st)
   Nothing -> (False, warnHere (BadExpression "no macro name") st)
 
 evalIf :: DLine -> St -> (Bool, St)
@@ -576,7 +602,8 @@ finish st =
     { text = Text.intercalate "\n" (reverse st.out),
       positions = st.pmap,
       regions = reverse st.regs,
-      warnings = sortOn (.line) (reverse sh.warnings)
+      warnings = sortOn (.line) (reverse sh.warnings),
+      used = factsAsked sh.macros
     }
   where
     -- Through warn, so the cap holds.

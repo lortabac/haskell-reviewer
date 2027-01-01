@@ -14,6 +14,7 @@ module HaskellReviewer.Core.SemanticDiff.Input
 where
 
 import Data.Text (Text)
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed)
 import HaskellReviewer.Core.LineDiff (Run)
 import HaskellReviewer.Core.ModuleModel (ParsedModule)
 import HaskellReviewer.Core.Modules (ModuleId)
@@ -67,5 +68,7 @@ data SideContent
 -- | A parsed module and its text.
 data ParsedSide = ParsedSide
   { text :: Text,
-    parsed :: ParsedModule
+    parsed :: ParsedModule,
+    -- | The package facts its CPP used ('sameParse').
+    used :: FactsUsed
   }

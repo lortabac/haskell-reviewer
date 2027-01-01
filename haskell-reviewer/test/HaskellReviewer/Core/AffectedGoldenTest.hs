@@ -17,6 +17,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.DeclSimilarity (defaultRenameThreshold)
 import HaskellReviewer.Core.Decls (Extent (..), Part (..))
 import HaskellReviewer.Core.LineDiff (LineDiff (..), Whitespace (..), lineDiff)
@@ -171,7 +172,9 @@ modulePairs fx =
           { path = path,
             settings = defaultParseSettings,
             content = case st of
-              ModuleParsed p -> SideParsed ParsedSide {text = p.text, parsed = p.parsed}
+              ModuleParsed p ->
+                SideParsed
+                  ParsedSide {text = p.text, parsed = p.parsed, used = AnyFact}
               _ -> SideNotParsed
           }
     textOf x m = case Map.lookup m x.states of

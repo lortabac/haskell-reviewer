@@ -7,6 +7,7 @@ module HaskellReviewer.Core.CppTest (tests) where
 import Control.Exception (AllocationLimitExceeded (..), bracket_, evaluate, try)
 import Data.IntMap.Strict qualified as IntMap
 import Data.List (sort)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Cpp
@@ -30,6 +31,7 @@ import HaskellReviewer.Core.Cpp
     runCpp,
     sameLines,
   )
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), packageFacts)
 import HaskellReviewer.Core.CppPropertyTest qualified as Properties
 import HaskellReviewer.Core.Project (GhcVersion (..), PackageName (..), Platform (..))
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
@@ -59,6 +61,7 @@ tests =
       ghcMacros,
       positions,
       limits,
+      factsAsked,
       Properties.tests
     ]
 
@@ -71,7 +74,7 @@ env =
     { ghc = GhcVersion [9, 14, 1],
       platform = Platform {os = "linux", arch = "x86_64"},
       flags = [],
-      buildDepends = [PackageName "base", PackageName "text-short"]
+      facts = packageFacts [PackageName "base", PackageName "text-short"]
     }
 
 -- | Run on these lines.
@@ -81,6 +84,17 @@ run = runCpp env [] . Text.intercalate "\n"
 -- | The output lines.
 cpp :: [Text] -> [Text]
 cpp = outLines . run
+
+-- | The output when CPP doesn't run.
+untouched :: Text -> CppOutput
+untouched t =
+  CppOutput
+    { text = t,
+      positions = sameLines,
+      regions = [],
+      warnings = [],
+      used = mempty
+    }
 
 outLines :: CppOutput -> [Text]
 outLines o = Text.splitOn "\n" o.text
@@ -107,6 +121,63 @@ spanOf a b c d =
     w = fromIntegral
 
 -- * Tests
+
+-- | The package facts a run records. See Note [Package facts] in
+-- "HaskellReviewer.Core.Cpp.Facts".
+factsAsked :: TestTree
+factsAsked =
+  testGroup
+    "package facts"
+    [ testCase "directives" $ do
+        asked ["#ifdef MIN_VERSION_a", "#endif"] @?= ["a"]
+        asked ["#ifndef MIN_VERSION_a", "#endif"] @?= ["a"]
+        asked ["#if defined(MIN_VERSION_a) || defined MIN_VERSION_b", "#endif"]
+          @?= ["a", "b"]
+        asked ["#if 0", "#elif defined(MIN_VERSION_a)", "#endif"] @?= ["a"]
+        asked ["#if 0", "#elifdef MIN_VERSION_a", "#endif"] @?= ["a"]
+        asked ["#if 0", "#elifndef MIN_VERSION_a", "#endif"] @?= ["a"]
+        asked ["#if MIN_VERSION_a(1,2,3)", "#endif"] @?= ["a"],
+      testCase "code, with no directive in the file" $ do
+        asked ["x = MIN_VERSION_a(1,2,3)"] @?= ["a"]
+        asked ["x = MIN_VERSION_a"] @?= ["a"]
+        asked ["-- MIN_VERSION_a"] @?= ["a"]
+        asked ["x = y"] @?= [],
+      testCase "pasted names" $ do
+        asked ["#define HAS(p) defined(MIN_VERSION_/**/p)", "#if HAS(a)", "#endif"]
+          @?= ["a"]
+        asked ["#ifdef MIN_VERSION_/**/a", "#endif"] @?= ["a"]
+        asked ["#define G(x,y) x/**/y", "G(MIN_VERSION_,a)"] @?= ["a"],
+      testCase "a name split by a backslash" $ do
+        asked ["#ifdef MIN_VER\\", "SION_a", "#endif"] @?= ["a"]
+        asked ["x = MIN_VER\\", "SION_a"] @?= ["a"],
+      testCase "through macros: a -D body, a chain of #define" $ do
+        let flag = [Define "HAS" "defined(MIN_VERSION_a)"]
+        names (runCpp env flag "#if HAS\n#endif\n") @?= ["a"]
+        asked ["#define A B", "#define B MIN_VERSION_a", "x = A"] @?= ["a"]
+        -- Defined, not used.
+        asked ["#define A MIN_VERSION_a"] @?= [],
+      testCase "a failed call keeps what it asked for" $
+        asked ["#define F(x) x", "F(MIN_VERSION_a", "#if 1", "#endif"] @?= ["a"],
+      testCase "after #undef and -U" $ do
+        asked ["#undef MIN_VERSION_a"] @?= []
+        asked ["#undef MIN_VERSION_a", "x = MIN_VERSION_a"] @?= ["a"]
+        names (runCpp env [Undefine "MIN_VERSION_a"] "x = MIN_VERSION_a\n") @?= ["a"],
+      testCase "not asked for: skipped, in quotes, in a C comment" $ do
+        asked ["#if 0", "#ifdef MIN_VERSION_a", "#endif", "MIN_VERSION_b", "#endif"]
+          @?= []
+        asked ["#if 1", "#elif defined(MIN_VERSION_a)", "#endif"] @?= []
+        asked ["x = \"MIN_VERSION_a\""] @?= []
+        asked ["x = y /* MIN_VERSION_a */"] @?= [],
+      testCase "over 1000 names: any" $ do
+        let uses n = ["x = MIN_VERSION_p" <> Text.pack (show i) | i <- [1 .. n :: Int]]
+        length (asked (uses 1000)) @?= 1000
+        (run (uses 1001 <> ["y"])).used @?= AnyFact
+    ]
+  where
+    asked = names . run
+    names o = case o.used of
+      NamesUsed ns -> [Text.drop (Text.length "MIN_VERSION_") n | n <- Set.toList ns]
+      AnyFact -> ["any"]
 
 -- | See Note [Directive lines] in "HaskellReviewer.Core.Cpp".
 directiveLines :: TestTree
@@ -153,13 +224,13 @@ basics =
     [ testCase "no directive and no flag: the text as is" $ do
         let t = "#!/usr/bin/env runghc\nmodule M where\nx# = FOO\r\n"
         runCpp env [] t
-          @?= CppOutput {text = t, positions = sameLines, regions = [], warnings = []},
+          @?= untouched t,
       testCase "a built-in name alone is enough to run" $ do
         (runCpp env [] "v = __GLASGOW_HASKELL__\n").text @?= "v = 914\n"
         (runCpp env [] "v = MIN_VERSION_base(1,2,3) linux_HOST_OS\n").text @?= "v = 1 1\n"
         let t = "x__y = a_HOST_b\n"
         runCpp env [] t
-          @?= CppOutput {text = t, positions = sameLines, regions = [], warnings = []},
+          @?= untouched t,
       testCase "a name split by a backslash, a gap or a comment: CPP runs" $ do
         (runCpp env [] "v = __GLASGOW_\\\nHASKELL__\n").text @?= "v = 914\n\n"
         (runCpp env [] "v = linux_HO\\\nST_OS\n").text @?= "v = 1\n\n"
@@ -404,7 +475,7 @@ macros =
         (runCpp e [Undefine "BAR"] "a = FOO BAR\n").text @?= "a = 3 BAR\n"
         (runCpp env [Define "F(x)" "[x]"] "F(1)").text @?= "[1]",
       testCase "-D and -U don't change GHC's macros: GHC passes its own last" $ do
-        let deps = env {buildDepends = [PackageName "base"]}
+        let deps = env {facts = packageFacts [PackageName "base"]}
             run1 fs t = (runCpp deps fs t).text
         run1 [Undefine "__GLASGOW_HASKELL__"] "__GLASGOW_HASKELL__" @?= "914"
         run1 [Define "__GLASGOW_HASKELL__" "1"] "__GLASGOW_HASKELL__" @?= "914"

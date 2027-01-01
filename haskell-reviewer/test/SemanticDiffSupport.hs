@@ -4,6 +4,7 @@ module SemanticDiffSupport
   ( -- * Sides
     looseModule,
     moduleSide,
+    moduleSideWith,
     SideText (..),
     sideText,
     pairSides,
@@ -30,11 +31,12 @@ where
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..))
 import HaskellReviewer.Core.DeclSimilarity (RenameThreshold)
 import HaskellReviewer.Core.LineDiff (LineDiff (..), Whitespace (..), lineDiff)
 import HaskellReviewer.Core.ModuleModel (ModuleParse (..))
 import HaskellReviewer.Core.Modules (ModuleId (..))
-import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser (Parse (..), ParseSettings)
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments)
 import HaskellReviewer.Core.SemanticDiff
   ( Changes,
@@ -66,14 +68,19 @@ looseModule f = Loose {id = LooseModule p, path = p}
   where
     p = fromMaybe (error ("bad path " <> show f)) (relPathFromSegments [f])
 
--- | A side from a parse result. Text only: not parsed.
+-- | 'moduleSideWith', every package fact used.
 moduleSide :: RelPath -> ParseSettings -> Text -> ModuleParse -> ModuleSide
-moduleSide p settings text = \case
+moduleSide p settings text r =
+  moduleSideWith p settings text Parse {result = r, used = AnyFact}
+
+-- | A side from a parse result. Text only: not parsed.
+moduleSideWith :: RelPath -> ParseSettings -> Text -> Parse -> ModuleSide
+moduleSideWith p settings text parse = case parse.result of
   Parsed pm ->
     ModuleSide
       { path = p,
         settings = settings,
-        content = SideParsed ParsedSide {text = text, parsed = pm}
+        content = SideParsed ParsedSide {text = text, parsed = pm, used = parse.used}
       }
   TextOnly _ -> ModuleSide {path = p, settings = settings, content = SideNotParsed}
 

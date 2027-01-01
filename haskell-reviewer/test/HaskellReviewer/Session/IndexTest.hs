@@ -30,6 +30,7 @@ import Control.Exception
   ( AsyncException (..),
     ErrorCall (..),
     IOException,
+    evaluate,
     fromException,
     throwIO,
     try,
@@ -38,9 +39,16 @@ import Control.Monad (forM_, join, void, when)
 import Data.List (nub, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
+import HaskellReviewer.Core.Cpp (CppEnv (..))
+import HaskellReviewer.Core.Cpp.Facts
+  ( FactsUsed (..),
+    factMacros,
+    isFactName,
+  )
 import HaskellReviewer.Core.FileContent (FileContent (..), FileSize (..))
 import HaskellReviewer.Core.FileList (EntryKind (..), ListSource (..), mkFileList)
 import HaskellReviewer.Core.Git (ObjectId (..))
@@ -52,10 +60,17 @@ import HaskellReviewer.Core.ModuleModel
 import HaskellReviewer.Core.ModuleModel qualified as Model (textOnlyModule)
 import HaskellReviewer.Core.Modules (ModuleId (..), buildModuleIndex)
 import HaskellReviewer.Core.NameTable (NameEntry (..))
-import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser
+  ( Parse (..),
+    ParseSettings (..),
+    parseWithFacts,
+  )
 import HaskellReviewer.Core.Project
-  ( DetectedGhc (..),
+  ( Component (..),
+    DetectedGhc (..),
     GhcSource (..),
+    Package (..),
+    PackageName (..),
     Project (..),
     ProjectSource (..),
     parserGhcVersion,
@@ -64,7 +79,7 @@ import HaskellReviewer.Core.References (occKeys)
 import HaskellReviewer.Core.RelPath (RelPath, relPathFromSegments, relPathText)
 import HaskellReviewer.Effects.FileSystem (ReadError (..))
 import HaskellReviewer.Effects.Log (LogLevel (..), Logger (..), newLogger)
-import HaskellReviewer.Effects.Parser (parseGuarded)
+import HaskellReviewer.Effects.Parser (parseGuardedWithFacts)
 import HaskellReviewer.Session.Index
   ( Index,
     IndexDeps (..),
@@ -76,11 +91,13 @@ import HaskellReviewer.Session.Index
     Progress (..),
     ShareCounts (..),
     SlotState (..),
+    SlotView (..),
     awaitModule,
     bigFileSize,
     cacheKeys,
     carrySeen,
     newIndex,
+    newParsedSource,
     newPool,
     ownedCount,
     prioritise,
@@ -93,12 +110,22 @@ import HaskellReviewer.Session.Index
     runWorkers,
     shareCounts,
     slotState,
+    slotView,
     withRequest,
   )
-import Hedgehog (Property, assert, evalIO, forAll, property, (===))
+import Hedgehog (Property, assert, cover, evalIO, forAll, property, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import IndexSupport (isParsing, isReady, waitDone, waitState, within)
+import IndexSupport
+  ( isParsing,
+    isReady,
+    libFile,
+    libProject,
+    modId,
+    waitDone,
+    waitState,
+    within,
+  )
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
@@ -110,6 +137,7 @@ tests =
     [ gateTests,
       poolTests,
       shareTests,
+      factTests,
       testCase "a request jumps the queue" $ do
         fake <- newFake ["A"]
         index <- indexOf ["A", "B", "C", "D"]
@@ -956,7 +984,11 @@ shareTests =
         fake <- newFake []
         pool <- newPool
         let slowly t
-              | t == "slow" = TextOnly (Model.textOnlyModule TooSlow [])
+              | t == "slow" =
+                  Parse
+                    { result = TextOnly (Model.textOnlyModule TooSlow []),
+                      used = AnyFact
+                    }
               | otherwise = textOnly
             deps =
               (textReads fake [("A.hs", "slow"), ("B.hs", "b")])
@@ -1013,6 +1045,296 @@ shareTests =
           release fake "x"
           waitDone h
     ]
+
+-- | Sides with other packages (D-430). Each index is a library with
+-- these dependencies. The fake's parse uses the fact names that are
+-- words of the text, and its result says which ones the settings have.
+factTests :: TestTree
+factTests =
+  testGroup
+    "package facts"
+    [ testCase "not used: one parse. Used: two" $ do
+        fake <- newFake []
+        pool <- newPool
+        let fs =
+              [ ("A", Just "a"),
+                ("B", Just "b MIN_VERSION_q"),
+                ("C", Just "c MIN_VERSION_p")
+              ]
+        h <- library pool ["q"] fs
+        b <- library pool ["p", "q"] fs
+        within (runWorkers 1 (headBase (factReads fake fs) h b))
+        sort <$> readTVarIO fake.parsed
+          >>= (@?= ["a", "b MIN_VERSION_q", "c MIN_VERSION_p", "c MIN_VERSION_p"])
+        atomically (shareCounts h) >>= (@?= ShareCounts {parses = 4, shares = 2})
+        h `has` ("B", ["MIN_VERSION_q"])
+        b `has` ("B", ["MIN_VERSION_q"])
+        h `has` ("C", [])
+        b `has` ("C", ["MIN_VERSION_p"]),
+      testCase "being parsed with other facts: waits, then a hit" $ do
+        let t = "a MIN_VERSION_q"
+            fs = [("A", Just t)]
+        fake <- newFake [t]
+        pool <- newPool
+        h <- library pool ["q"] fs
+        b <- library pool ["p", "q"] fs
+        heldBy fake t (headBase (factReads fake fs) h b) $ do
+          waitsFor b "A" h
+          release fake t
+          waitDone h
+          waitDone b
+        readTVarIO fake.parsed >>= (@?= [t])
+        b `has` ("A", ["MIN_VERSION_q"])
+        atomically (ownedCount pool) >>= (@?= 0),
+      testCase "being parsed with other facts: waits, then parses" $ do
+        let t = "a MIN_VERSION_p"
+            fs = [("A", Just t)]
+        fake <- newFake [t]
+        pool <- newPool
+        h <- library pool ["q"] fs
+        b <- library pool ["p", "q"] fs
+        heldBy fake t (headBase (factReads fake fs) h b) $ do
+          waitsFor b "A" h
+          release fake t
+          waitDone h
+          waitDone b
+        readTVarIO fake.parsed >>= (@?= [t, t])
+        readTVarIO fake.most >>= (@?= 1)
+        h `has` ("A", [])
+        b `has` ("A", ["MIN_VERSION_p"])
+        atomically (ownedCount pool) >>= (@?= 0),
+      testCase "three slots, two groups: two parses" $ do
+        let t = "a MIN_VERSION_p"
+            fs = [("A", Just t)]
+        fake <- newFake []
+        pool <- newPool
+        is <- mapM (\ps -> library pool ps fs) [["p"], ["q"], ["p", "q"]]
+        within (runWorkers 3 [IndexJob (factReads fake fs) i | i <- is])
+        readTVarIO fake.parsed >>= (@?= [t, t])
+        sequence_ [i `has` ("A", ps) | (i, ps) <- zip is [[p], [], [p]]]
+        atomically (shareCounts (firstOf is))
+          >>= (@?= ShareCounts {parses = 2, shares = 1})
+        atomically (cacheKeys pool) >>= (@?= Map.fromList [(ObjectId t, 2)]),
+      testCase "the owner can't read it: the waiting slot reads it" $ do
+        fake <- newFake []
+        pool <- newPool
+        gate <- newEmptyMVar
+        let fs = [("A", Just "a")]
+            ok = factReads fake fs
+            failing =
+              ok {readModule = \_ -> readMVar gate >> pure (Left (ReadFailed "no"))}
+        h <- library pool ["q"] fs
+        b <- library pool ["p"] fs
+        withAsync (runWorkers 2 [IndexJob failing h, IndexJob ok b]) $ \_ -> do
+          waitState h (modId "A") isParsing
+          waitsFor b "A" h
+          putMVar gate ()
+          waitDone h
+          waitDone b
+        atomically (slotState h (modId "A"))
+          >>= (@?= Just (Failed (SourceUnreadable "no")))
+        b `has` ("A", [])
+        readTVarIO fake.parsed >>= (@?= ["a"])
+        atomically (ownedCount pool) >>= (@?= 0),
+      testCase "the owner is big and put back: no hang, each parsed once" $ do
+        -- L holds the lock. A is read only then: found big, put back.
+        let FileSize limit = bigFileSize
+            lock = "l" <> Text.replicate limit "x"
+            t = "a MIN_VERSION_p " <> Text.replicate limit "x"
+            hf = [("L", Just lock), ("A", Just t)]
+            bf = [("A", Just t)]
+        fake <- newFake [lock]
+        pool <- newPool
+        let reads' = factReads fake hf
+            deps =
+              reads'
+                { readModule = \f -> do
+                    when (f == libFile "A") . atomically $
+                      readTVar fake.parsed >>= check . elem lock
+                    reads'.readModule f
+                }
+        h <- library pool ["q"] hf
+        b <- library pool ["p"] bf
+        withAsync (runWorkers 2 (headBase deps h b)) $ \_ -> do
+          within (atomically (readTVar fake.bigRunning >>= check . (>= 1)))
+          release fake lock
+          waitDone h
+          waitDone b
+        sort <$> readTVarIO fake.parsed >>= (@?= [t, t, lock])
+        readTVarIO fake.bigMost >>= (@?= 1)
+        h `has` ("A", [])
+        b `has` ("A", [p])
+        atomically (ownedCount pool) >>= (@?= 0),
+      testCase "a cancel, with a slot waiting: nothing is left owned" $ do
+        let t = "a MIN_VERSION_p"
+            fs = [("A", Just t)]
+        fake <- newFake [t]
+        pool <- newPool
+        h <- library pool ["q"] fs
+        b <- library pool ["p"] fs
+        withAsync (runWorkers 2 (headBase (factReads fake fs) h b)) $ \workers -> do
+          within (atomically (readTVar fake.parsed >>= check . elem t))
+          waitsFor b "A" h
+          cancel workers
+          void (within (waitCatch workers))
+        atomically (ownedCount pool) >>= (@?= 0)
+        atomically (cacheKeys pool) >>= (@?= Map.empty)
+        -- The next run parses both.
+        release fake t
+        h2 <- library pool ["q"] fs
+        b2 <- library pool ["p"] fs
+        within (runWorkers 2 (headBase (factReads fake fs) h2 b2))
+        h2 `has` ("A", [])
+        b2 `has` ("A", [p]),
+      testCase "a request for the waiting slot is answered" $ do
+        let t = "a MIN_VERSION_p"
+            fs = [("A", Just t)]
+        fake <- newFake [t]
+        pool <- newPool
+        h <- library pool ["q"] fs
+        b <- library pool ["p"] fs
+        heldBy fake t (headBase (factReads fake fs) h b) $
+          withAsync (awaitModule b (modId "A")) $ \request -> do
+            waitsFor b "A" h
+            poll request >>= assertBool "answered before the parse" . isNothing
+            release fake t
+            r <- within (waitCatch request)
+            either (assertFailure . show) (@?= Just (Right (factResult [p]))) r,
+      testCase "too slow: only equal settings take it" $ do
+        fake <- newFake []
+        pool <- newPool
+        let fs = [("A", Just "a")]
+            slow = Parse {result = TextOnly slowModule, used = AnyFact}
+            slowModule = Model.textOnlyModule TooSlow []
+            deps = factReads fake fs
+            slowDeps = deps {parse = \s t -> slow <$ deps.parse s t}
+        is <- mapM (\ps -> library pool ps fs) [["p"], ["q"], ["p"]]
+        within (runWorkers 1 [IndexJob slowDeps i | i <- is])
+        readTVarIO fake.parsed >>= (@?= ["a", "a"])
+        atomically (shareCounts (firstOf is))
+          >>= (@?= ShareCounts {parses = 2, shares = 1}),
+      testCase "a result from disk with other facts: a blob reads, then replaces it" $ do
+        fake <- newFake []
+        pool <- newPool
+        let t = "a MIN_VERSION_p"
+            run ps blob = do
+              i <- library pool ps [("A", blob)]
+              within (runWorkers 1 [IndexJob (factReads fake [("A", Just t)]) i])
+              pure i
+            entries = Map.elems <$> atomically (cacheKeys pool)
+        _ <- run ["p"] Nothing
+        -- No blob, other facts it doesn't use: a hit.
+        d <- run ["p", "q"] Nothing
+        readTVarIO fake.parsed >>= (@?= [t])
+        d `has` ("A", [p])
+        -- A blob: parsed, one entry.
+        b <- run ["p", "r"] (Just t)
+        readTVarIO fake.parsed >>= (@?= [t, t])
+        b `has` ("A", [p])
+        entries >>= (@?= [1])
+        -- It's the blob's now: a hit for the next blob.
+        _ <- run ["p"] (Just t)
+        readTVarIO fake.parsed >>= (@?= [t, t])
+        -- A disk result it doesn't fit stays.
+        _ <- run ["q"] Nothing
+        _ <- run ["r"] (Just t)
+        readTVarIO fake.parsed >>= (@?= [t, t, t, t])
+        entries >>= (@?= [2]),
+      testCase "a result from disk stays out while a blob's parse has the core" $ do
+        let t = "a MIN_VERSION_p"
+            fs = [("A", Just t)]
+        -- Only the blob's parse is held.
+        held <- newFake [t]
+        free <- newFake []
+        pool <- newPool
+        b <- library pool ["p"] fs
+        d <- library pool ["q"] [("A", Nothing)]
+        let entries = atomically (cacheKeys pool)
+            one = Map.fromList [(ObjectId t, 1)]
+            jobs = [IndexJob (factReads held fs) b, IndexJob (factReads free fs) d]
+        heldBy held t jobs $ do
+          waitState d (modId "A") isReady
+          -- The Owned entry, alone.
+          atomically (ownedCount pool) >>= (@?= 1)
+          entries >>= (@?= one)
+          release held t
+          waitDone b
+        d `has` ("A", [])
+        b `has` ("A", [p])
+        entries >>= (@?= one)
+        atomically (ownedCount pool) >>= (@?= 0),
+      testCase "prune: a package dropped. Not used: kept. Used: goes" $ do
+        fake <- newFake []
+        pool <- newPool
+        let fs = [("A", Just "a"), ("B", Just "b MIN_VERSION_p")]
+            deps = factReads fake fs
+        g1 <- library pool ["p", "q"] fs
+        within (runWorkers 1 [IndexJob deps g1])
+        g2 <- library pool ["q"] fs
+        pruneCache pool [g2] >>= (@?= 1)
+        Map.keys <$> atomically (cacheKeys pool) >>= (@?= [ObjectId "a"])
+        within (runWorkers 1 [IndexJob deps g2])
+        readTVarIO fake.parsed >>= (@?= ["a", "b MIN_VERSION_p", "b MIN_VERSION_p"])
+        g2 `has` ("B", [])
+    ]
+  where
+    p = "MIN_VERSION_p"
+    -- The fake's result when the settings have these names.
+    factResult ns = IndexedTextOnly (factModule ns)
+    has index (n, ns) =
+      atomically (slotState index (modId n)) >>= (@?= Just (Ready (factResult ns)))
+    firstOf = \case
+      i : _ -> i
+      [] -> error "no index"
+    -- Run two workers, and the action once this text's parse is held.
+    heldBy fake t jobs act =
+      withAsync (runWorkers 2 jobs) $ \_ -> do
+        within (atomically (readTVar fake.parsed >>= check . elem t))
+        act
+    -- The first index's module waits for the other's.
+    waitsFor index n owner = do
+      atomically (slotState owner (modId n)) >>= (@?= Just Parsing)
+      atomically (slotState index (modId n)) >>= (@?= Just Pending)
+
+factModule :: [Text] -> TextOnlyModule
+factModule ns = Model.textOnlyModule (Preprocessed (Text.unwords ("facts" : ns))) []
+
+-- | The fake's deps, for modules of 'library': each blob is its text.
+-- The parse uses the fact names that are words of the text.
+factReads :: Fake -> [(Text, Maybe Text)] -> IndexDeps
+factReads fake fs =
+  fake.deps
+    { readModule = \f ->
+        pure . Right . TextContent $
+          fromMaybe (error ("no text for " <> show f)) (join (lookup f files)),
+      parse = \s t -> do
+        _ <- fake.deps.parse s t
+        let asked = filter isFactName (Text.words t)
+            given = map fst (factMacros s.cpp.facts)
+        pure
+          Parse
+            { result = TextOnly (factModule (filter (`elem` given) asked)),
+              used = NamesUsed (Set.fromList asked)
+            }
+    }
+  where
+    files = [(libFile n, t) | (n, t) <- fs]
+
+-- | An index of one library with these dependencies and modules, with
+-- each module's blob, in this pool.
+library :: Pool -> [Text] -> [(Text, Maybe Text)] -> IO Index
+library pool deps ms =
+  newIndex
+    pool
+    (\f -> ObjectId <$> join (lookup f [(libFile n, b) | (n, b) <- ms]))
+    ( buildModuleIndex
+        project {packages = map withDeps project.packages}
+        (mkFileList FromDisk 0 [(libFile n, EntryFile) | (n, _) <- ms])
+    )
+  where
+    project = libProject (map fst ms)
+    withDeps pkg = pkg {components = map dependOn pkg.components}
+    dependOn c = c {buildDepends = map PackageName deps}
 
 -- | The fake's deps, reading each file's blob as its text, or its
 -- name if it has none. Give every file of 'indexBlobs'.
@@ -1165,7 +1487,8 @@ parsingTests :: TestTree
 parsingTests =
   testGroup
     "Index names"
-    [ testCase "the name table grows as modules are done" $ do
+    [ testProperty "random packages: each slot has its own settings' parse" factProperty,
+      testCase "the name table grows as modules are done" $ do
         fake <- newFake ["module B where\nb = 1\n"]
         let deps =
               fake.deps
@@ -1174,7 +1497,7 @@ parsingTests =
                     _ -> "module B where\nb = 1\n",
                   parse = \s t -> do
                     _ <- fake.deps.parse s t
-                    parseGuarded s t
+                    parseGuardedWithFacts s t
                 }
         index <- indexOf ["A", "B"]
         withAsync (runWorkers 1 [IndexJob deps index]) $ \_ -> do
@@ -1201,7 +1524,7 @@ parsingTests =
               (textReads fake texts)
                 { parse = \st t -> do
                     _ <- fake.deps.parse st t
-                    parseGuarded st t,
+                    parseGuardedWithFacts st t,
                   textKey = const (ObjectId "same")
                 }
         index <- indexOf ["A", "B"]
@@ -1219,7 +1542,7 @@ parsingTests =
                 { readModule = \_ -> pure (Right (TextContent text)),
                   parse = \st t -> do
                     _ <- fake.deps.parse st t
-                    parseGuarded st t
+                    parseGuardedWithFacts st t
                 }
         pool <- newPool
         h <- indexBlobs pool [("A.hs", Just "x")]
@@ -1232,6 +1555,87 @@ parsingTests =
         names <- atomically (readNames b)
         fmap (map (.name)) names @?= Map.fromList [(m "Moved", ["a"])]
     ]
+
+-- | Random sides with random packages, with the real parser: each slot
+-- has what a parse with its own settings gives, and a blob is parsed once
+-- per group of slots that differ on a package it uses (D-430).
+factProperty :: Property
+factProperty = property $ do
+  sides <-
+    forAll . Gen.list (Range.constant 1 4) $
+      (,)
+        <$> Gen.subsequence ["p", "q", "r"]
+        <*> Gen.list (Range.constant 0 5) ((,) <$> Gen.element texts <*> blobbed)
+  workers <- forAll (Gen.int (Range.linear 1 4))
+  let names = zip (map (Text.pack . ('M' :) . show) [1 :: Int ..])
+      slots = [(k, n) | (k, (_, ms)) <- zip [0 ..] sides, (n, _) <- names ms]
+  -- "none" isn't a module; it keeps the list non-empty.
+  asks <- forAll (Gen.list (Range.linear 0 6) (Gen.element ((0, "none") : slots)))
+  (got, counts, owned) <- evalIO $ do
+    -- Shared by the workers (Q-RTS-BLACKHOLE).
+    mapM_ evaluate texts
+    fake <- newFake []
+    pool <- newPool
+    jobs <- mapM (job fake pool . fmap names) sides
+    withAsync (runWorkers workers jobs) $ \run -> do
+      forM_ asks $ \(k, n) ->
+        within (awaitModule (jobs !! k).index (modId n))
+      within (waitCatch run) >>= either throwIO pure
+    got <-
+      atomically . sequence $
+        [ (t,b,) <$> slotView j.index (modId n)
+        | (j, (_, ms)) <- zip jobs sides,
+          (n, (t, b)) <- names ms
+        ]
+    counts <- atomically (mapM (shareCounts . (.index)) (take 1 jobs))
+    owned <- atomically (ownedCount pool)
+    pure (got, counts, owned)
+  owned === 0
+  forM_ got $ \(t, _, view) -> case view of
+    Just v -> v.state === fresh v.settings t
+    Nothing -> assert False
+  let groups =
+        length . nub $
+          [(t, answers t v.settings) | (t, _, Just v) <- got]
+      keyless = length [() | (_, False, _) <- got]
+      total = sum (map (.parses) counts)
+  cover 30 "a parse shared across packages" (length counts == 1 && shared got)
+  assert (total >= groups && total <= groups + keyless)
+  sum (map (\c -> c.parses + c.shares) counts) === length got
+  where
+    blobbed = Gen.frequency [(4, pure True), (1, pure False)]
+    job fake pool (ps, ms) = do
+      index <- library pool ps [(n, if b then Just t else Nothing) | (n, (t, b)) <- ms]
+      let deps = factReads fake [(n, Just t) | (n, (t, _)) <- ms]
+      pure
+        IndexJob
+          { deps = deps {parse = \s t -> evaluate (parseWithFacts s t)},
+            index = index
+          }
+    fresh s t =
+      let r = parseWithFacts s t
+       in Ready $ case r.result of
+            Parsed pm -> IndexedParsed (newParsedSource t pm r.used)
+            TextOnly o -> IndexedTextOnly o
+    -- What the facts say for the names the text uses.
+    answers t s = case (parseWithFacts s t).used of
+      NamesUsed ns -> [n | n <- Set.toList ns, n `elem` map fst (factMacros s.cpp.facts)]
+      AnyFact -> ["any"]
+    shared got =
+      or
+        [ a.cpp.facts /= b.cpp.facts && answers t a == answers t b
+        | (t, _, Just SlotView {settings = a}) <- got,
+          (t', _, Just SlotView {settings = b}) <- got,
+          t == t'
+        ]
+    texts =
+      [ "module M where\na = 1\n",
+        cpp "#ifdef MIN_VERSION_p\nb = 1\n#endif\n",
+        cpp "#define HAS(x) defined(MIN_VERSION_/**/x)\n#if HAS(q)\nc = 1\n#endif\n",
+        cpp "#ifdef MIN_VERSION_p\n#ifdef MIN_VERSION_r\nd = = 1\n#endif\n#endif\n",
+        cpp "#if 0\n#ifdef MIN_VERSION_r\n#endif\n#endif\ne = 1\n"
+      ]
+    cpp t = "{-# LANGUAGE CPP #-}\nmodule M where\n" <> t
 
 -- * Fakes
 
@@ -1260,7 +1664,7 @@ newFake held = do
   bigMost <- newTVarIO 0
   logged <- newTVarIO []
   gates <- Map.fromList <$> mapM (\t -> (t,) <$> newEmptyMVar) held
-  let parse :: ParseSettings -> Text -> IO ModuleParse
+  let parse :: ParseSettings -> Text -> IO Parse
       parse _ t = do
         let FileSize limit = bigFileSize
             isBig = Text.length t > limit
@@ -1307,8 +1711,8 @@ release fake t = case Map.lookup t fake.gates of
   Just gate -> putMVar gate ()
   Nothing -> assertFailure ("not held: " <> show t)
 
-textOnly :: ModuleParse
-textOnly = TextOnly textOnlyModule
+textOnly :: Parse
+textOnly = Parse {result = TextOnly textOnlyModule, used = mempty}
 
 textOnlyModule :: TextOnlyModule
 -- Not TooSlow: a reload drops those (D-353).
