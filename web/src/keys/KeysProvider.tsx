@@ -16,6 +16,7 @@ import {
   useContext,
 } from "solid-js";
 import { fileStepTexts, notDiffMode } from "../diff/words";
+import { parseOtherHash } from "../changes/otherStops";
 import { type CameFrom, emptyUi, uiState } from "../changes/uiState";
 import { usePrefs } from "../prefs/store";
 import { useSession } from "../session";
@@ -324,10 +325,11 @@ export function KeysProvider(props: ParentProps): JSX.Element {
   const cameFrom = (l: ViewLinks, href: string): CameFrom => {
     const i = href.indexOf("#");
     const from: CameFrom = { hash: i < 0 ? "" : href.slice(i) };
+    const entry = i >= 0 && parseOtherHash(from.hash) === undefined;
     for (const v of ["docs", "source", "diff"] as const) {
       // Docs know the declaration, not the line: the entry's own source
       // and diff are better.
-      if (l.current === "docs" && v !== "docs" && i >= 0) continue;
+      if (l.current === "docs" && v !== "docs" && entry) continue;
       const a = l.at?.(v);
       const t = a === null ? undefined : (a ?? hrefOnly(viewHref(v)));
       if (t !== undefined) from[v] = { href: t.href, state: t.state };

@@ -46,6 +46,7 @@ import {
   useViewLinks,
   type ViewTarget,
 } from "../keys/KeysProvider";
+import { otherTarget } from "../changes/landing";
 import { useChanges } from "../changes/store";
 import {
   badgeTexts,
@@ -715,6 +716,13 @@ function ModulePage(props: {
       if (b !== undefined) return { href: changesPath + b.hash };
       el = el.parentElement?.closest("li.subdecl, section.decl");
     }
+    // The file's line in Other changes, if any (D-429).
+    const path = props.page.path;
+    const other =
+      path === null
+        ? undefined
+        : otherTarget(changes.state(), side(), path, true);
+    if (other !== undefined) return other;
     return changed() === undefined
       ? { href: changesPath }
       : { href: changesPath, words: changesTexts.noChangeHere };

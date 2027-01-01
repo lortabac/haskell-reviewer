@@ -1,5 +1,5 @@
 import { useLocation, useResolvedPath } from "@solidjs/router";
-import { changesTarget } from "../changes/landing";
+import { changesTarget, otherTarget } from "../changes/landing";
 import { useChanges } from "../changes/store";
 import {
   createEffect,
@@ -157,6 +157,10 @@ function FilePage(props: { path: string }): JSX.Element {
   // Set by FileText: save the cursor's line in history (D-339).
   let leave: (() => void) | undefined;
   const diffLink = useDiffLink();
+  // The Changes answer, for 3: asked at mount (diff mode), so it is
+  // there when the key comes.
+  const answer = useChanges();
+  onMount(() => void answer.state());
   useViewLinks({
     current: "source",
     docs: () => {
@@ -173,7 +177,9 @@ function FilePage(props: { path: string }): JSX.Element {
         : to === "diff"
           ? diffHooks?.at()
           : to === "changes"
-            ? diffHooks?.changes()
+            ? // No text: the file's line in Other changes.
+              (diffHooks?.changes() ??
+              otherTarget(answer.state(), side(), props.path))
             : diffHooks?.own(),
     missing: (to) =>
       to === "diff" ? (diffHooks?.why() ?? changesTexts.unchanged) : undefined,
@@ -373,10 +379,7 @@ function FileText(props: {
   const quietReload = useQuietReload();
   const base = useResolvedPath(() => "/");
   const index = createMemo(() => lineIndex(props.text));
-  // The Changes answer, for 3: asked at mount (diff mode), so it is
-  // there when the key comes.
   const answer = useChanges();
-  onMount(() => void answer.state());
   // Diff mode: the change signs, and n / p between them (D-348).
   const diffLink = useDiffLink();
   const changes = createSourceChanges({

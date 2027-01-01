@@ -17,6 +17,8 @@ import {
 import { getCbor } from "../api/client";
 import { decodeMarkdownPage, type MarkdownPage } from "../api/markdown";
 import type { Doc } from "../api/richtext";
+import { otherTarget } from "../changes/landing";
+import { useChanges } from "../changes/store";
 import { useDiffLink } from "../diff/link";
 import { useDiffFiles } from "../diff/store";
 import { useAnswerGeneration } from "../events/generation";
@@ -83,6 +85,9 @@ function MarkdownPageView(props: { path: string }): JSX.Element {
     () => props.path,
   );
   const diffLink = useDiffLink();
+  // The Changes answer, for 3: asked at mount (diff mode).
+  const answer = useChanges();
+  onMount(() => void answer.state());
   useViewLinks({
     current: "docs",
     docs: () => mdHref(side(), props.path),
@@ -91,7 +96,9 @@ function MarkdownPageView(props: { path: string }): JSX.Element {
     at: (to) =>
       to === "docs"
         ? { href: mdHref(side(), props.path) + location.hash }
-        : undefined,
+        : to === "changes"
+          ? otherTarget(answer.state(), side(), props.path)
+          : undefined,
   });
   // b: the same file on the other side, the hash kept (D-349).
   const diffFiles = useDiffFiles();

@@ -173,9 +173,16 @@ describe("ChangesView", () => {
     expect(focusedTitle()).toBe("method area");
     press("p");
     expect(focusedTitle()).toBe("class Named");
-    // The last open entry: then no more (Moved and Formatting closed).
+    // The last open entry (Moved and Formatting closed): then the lines
+    // of Other changes (D-429), then no more.
     const visible = entries(main).filter(shownEntry);
     visible.at(-1)!.focus();
+    const lines = [...main.querySelectorAll<HTMLElement>("li.change-other")];
+    press("j");
+    expect(document.activeElement).toBe(lines[0]);
+    press("k");
+    expect(document.activeElement).toBe(visible.at(-1));
+    lines.at(-1)!.focus();
     press("j");
     expect(status()).toBe(changesTexts.noMore);
   });
@@ -846,6 +853,38 @@ describe("Changes entries (D-389)", () => {
       await vi.waitFor(() => expect(at()).toBe("/tok/diff/x.cabal#head-L7"));
     });
 
+    it("a line of Other changes: 1, 2, 4, s, y; a hash lands on it", async () => {
+      const { root, main } = openWith(
+        "/tok/changes#file:sem%2Fsrc%2FSplice.hs",
+        readyWith(),
+      );
+      await loaded(main);
+      const line = (path: string) =>
+        main.querySelector<HTMLElement>(`li.change-other[data-path="${path}"]`);
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(line("sem/src/Splice.hs")),
+      );
+      const href = (v: string) => item(root, v)?.getAttribute("href");
+      expect(href("Diff")).toBe("/tok/diff/sem/src/Splice.hs#head-L7");
+      expect(href("Source")).toBe("/tok/src/head/sem/src/Splice.hs#L7");
+      expect(href("Docs")).toBe("/tok/docs/head/Splice");
+      press("s");
+      expect(status()?.trim()).toBe(changesTexts.noLineDiff);
+      line("notes.txt")!.focus();
+      expect(href("Diff")).toBe("/tok/diff/notes.txt");
+      press("1", "Digit1");
+      expect(status()?.trim()).toBe("No docs for this line.");
+      // A settings line has no file.
+      [...main.querySelectorAll<HTMLElement>("li.change-other")]
+        .at(-1)!
+        .focus();
+      press("4", "Digit4");
+      expect(status()?.trim()).toBe("No diff for this line.");
+      line("notes.txt")!.focus();
+      press("Enter", "Enter");
+      await vi.waitFor(() => expect(at()).toBe("/tok/diff/notes.txt"));
+    });
+
     it("the entry 3 landed on: where 3 came from; another: its own", async () => {
       const { root, main } = openWith(
         "/tok/changes",
@@ -1279,8 +1318,8 @@ describe("Affected (not modified) (D-393)", () => {
     await loaded(main);
     toggle(main);
     await vi.waitFor(() => expect(users(main)).toHaveLength(5));
-    const last = entries(main).filter(shownEntry).at(-1)!;
-    last.focus();
+    // The last stop: Other changes' last line (D-429).
+    [...main.querySelectorAll<HTMLElement>("li.change-other")].at(-1)!.focus();
     press("j");
     expect(status()).toBe(changesTexts.noMore);
   });

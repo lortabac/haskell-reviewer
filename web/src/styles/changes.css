@@ -86,6 +86,7 @@
 /* Their links and buttons too: Tab or Shift+Tab never hides one under
    the headings (WCAG 2.4.11). */
 .change-entry,
+.change-other,
 .affected-user,
 :is(.change-entry, .affected-user) :is(a, button, [tabindex]) {
   scroll-margin-top: calc(
@@ -102,6 +103,7 @@
   }
 
   .change-entry,
+  .change-other,
   .affected-user,
   :is(.change-entry, .affected-user) :is(a, button, [tabindex]) {
     scroll-margin-top: calc(var(--changes-sum-h, 0px) + var(--space-3));
@@ -118,10 +120,12 @@
 /* One entry: a rule above and the title on a band, as the docs'
    declarations (docs.css, D-401). */
 .change-entry:focus,
+.change-other:focus,
 .affected-user:focus {
   outline: none;
 }
 
+.change-other:focus-visible,
 .affected-user:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;

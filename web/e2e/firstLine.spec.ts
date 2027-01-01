@@ -195,7 +195,7 @@ test("docs: g g and G focus the first and last declaration", async ({
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
-test("changes: g g and G focus the first and last entry", async ({
+test("changes: g g focuses the first entry, G the last line", async ({
   page,
   startServer,
   semanticProject,
@@ -209,7 +209,8 @@ test("changes: g g and G focus the first and last entry", async ({
   await expect(entries.first()).toBeVisible();
   await page.locator(".frame-sidebar a").first().focus();
   await page.keyboard.press("Shift+G");
-  await expect(entries.last()).toBeFocused();
+  // Other changes come last (D-429).
+  await expect(page.locator("#main li.change-other").last()).toBeFocused();
   await page.keyboard.press("g");
   await page.keyboard.press("g");
   await expect(entries.first()).toBeFocused();
@@ -275,9 +276,14 @@ test("changes with diff follows focus: g g and G close the last followed diff", 
   await page.keyboard.press("j");
   await page.keyboard.press("k");
   await expect(toggle(e)).toHaveAttribute("aria-expanded", "true");
+  // The last line of Other changes has no diff here (D-429).
   await page.keyboard.press("Shift+G");
-  await expect(last).toBeFocused();
+  const lines = page.locator("#main li.change-other");
+  await expect(lines.last()).toBeFocused();
   await expect(toggle(e)).toHaveAttribute("aria-expanded", "false");
+  await lines.first().focus();
+  await page.keyboard.press("k");
+  await expect(last).toBeFocused();
   // The last entry has a diff: it follows.
   await expect(toggle(last)).toHaveAttribute("aria-expanded", "true");
 });

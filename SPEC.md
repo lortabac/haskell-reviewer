@@ -427,7 +427,7 @@ back/forward, new tabs and copy-paste between tabs work. Shape:
 /<token>/src/<side>/<path/to/File.hs>[#L<n>[-L<m>]]
 /<token>/md/<side>/<path/to/File.md>[#<anchor>]
 /<token>/diff/<path/to/File.hs>[?<query>][#<side>-L<n>]
-/<token>/changes[#<module-ref>@<decl>]
+/<token>/changes[#<module-ref>@<decl> or #file:<path>]
 /<token>/refs/<side>/<module>?decl=<decl>
 /<token>/search/<side>?q=<text>
 ```
@@ -997,7 +997,8 @@ Layout:
   pending: "Loading changes… n of m modules"; on an error: "Couldn't
   load the changes. See the terminal for details."; browse mode: "Not
   in diff mode.". `j`/`k` and `n`/`p` move between the entries of open
-  groups ("No more changes." at the ends); `]`/`[` say "Not on this
+  groups, then the lines of Other changes ("No more changes." at the
+  ends); `]`/`[` say "Not on this
   page."; Copy location copies the focused entry's main side as
   `path:first-last`. A hash URL focuses its entry and opens its group,
   else "Entry not found.".
@@ -1160,7 +1161,13 @@ Layout:
   the file diff", or each changed area as a link to the diff at its
   line ("imports, line 7", "splice, base line 3"); a settings line
   ("flags:lib: Settings changed: 1 module, no declaration changed")
-  has no link; a file: its sign (+ − ~ →) and path.
+  has no link; a file: its sign (+ − ~ →) and path. Each line is a
+  `j`/`k`/`n`/`p` stop after the entries, and `3` from a file with no
+  entry at the cursor lands on its line (D-429; hash `#file:<path>`,
+  percent-encoded). On a line, `1`, `2` and `4` go to the file's docs,
+  source and diff, at the first changed area ("No docs for this line."
+  if none), `Enter` opens its diff, `y` and Copy location copy the path,
+  `s` says "No diff to show on this line.".
 
 **Navigation**: the view has no identifier links, so that it stays a
 summary. In an entry's expanded diff, hovering an identifier with a card
@@ -1321,10 +1328,10 @@ its on/off switch) also when shortcuts are off (D-297, D-364, D-371).
 | `Enter` | Open the focused item (in the source view: follow the link); native, no binding. On a focused Changes entry: its source (D-11, D-389); on an instance bundle: opens or closes it (D-405) |
 | `g d` | Go to definition of the identifier under the cursor/focus |
 | `g r` | Find references |
-| `g g` / `G` | First / last line, focus in the code (D-423). Source: line 1 (last), column 0, as Ctrl+Home / Ctrl+End. Diff: the first (last) row, a gap row's cell; side by side keeps the cursor's side. Docs: the first (last) top-level declaration, page at the top (bottom). Changes: the first (last) entry of the open groups, the diff following as with `j`/`k`. Other pages: `g g` focuses the heading, page at the top; `G` scrolls to the bottom, focus stays ("Bottom of the page."). No history entry, hash unchanged; the selection is kept as with Ctrl+Home; find and refs bars stay open. From the header's search box press Esc until focus leaves it (D-209).. |
+| `g g` / `G` | First / last line, focus in the code (D-423). Source: line 1 (last), column 0, as Ctrl+Home / Ctrl+End. Diff: the first (last) row, a gap row's cell; side by side keeps the cursor's side. Docs: the first (last) top-level declaration, page at the top (bottom). Changes: the first (last) `j`/`k` stop, the diff following as with `j`/`k`. Other pages: `g g` focuses the heading, page at the top; `G` scrolls to the bottom, focus stays ("Bottom of the page."). No history entry, hash unchanged; the selection is kept as with Ctrl+Home; find and refs bars stay open. From the header's search box press Esc until focus leaves it (D-209).. |
 | `s` | Toggle the inline source of the focused declaration; in the Changes view, the diff of the focused entry ("No entry here." without one, D-389; on an entry with no diff, D-418, says so); on a diff opened by following focus (config.toml), hides it (D-404); on an instance bundle, opens or closes it (D-405) |
 | `f` | Find in file (source and diff views) |
-| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `1`, `2` and `4` act on the last entry that had focus: the docs, the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. `3` lands on the entry (M4/T10, D-392): docs: the focused item's (a constructor or field: its parent's; a Removed item: its own); source and diff: the entry with the smallest span around the cursor's line on its side. No entry there: the top, and "No changed declaration here.". `3` remembers where it was pressed (D-428; from docs to an entry: only the docs place): on `/changes`, with no entry visited yet, or on the entry `3` landed on, `1`, `2` and `4` go back there (the exact line and side). A view that place doesn't have: the entry's, else "No docs where you came from.". Not come by `3` from a file (Home, a pasted URL), and no entry yet: "Go to an entry first (j / k)." The header links do the same |
+| `1` `2` `3` `4` | Docs · Source · Changes · Diff (`3`/`4` diff mode only; the header's view links, in that order). Changes (§4.6) and Docs are high level and land on a declaration; Diff and Source are low level and land on a line (D-379). `1` ↔ `3`: the focused declaration of the docs ↔ its entry. `2` ↔ `4`: the source cursor's line ↔ the diff at that line. `3` from the source or diff view: the entry of the declaration around the cursor's line. `4` from docs: the diff at the declaration's line. On `/changes`, `1`, `2` and `4` act on the last entry (or line of Other changes) that had focus: the docs, the source at its declaration, the diff at its line (base side for a removed one). An untouched declaration, or a page with none (Markdown, refs): the top of the view. URLs stay `/changes` and `/diff/…`. `4` from docs is there since M4/T09 (D-391): the focused item's line (a method too), else the first declaration on screen. `3` lands on the entry (M4/T10, D-392): docs: the focused item's (a constructor or field: its parent's; a Removed item: its own); source and diff: the entry with the smallest span around the cursor's line on its side. No entry there: the file's line in Other changes if it has one (D-429; from a Markdown or binary file too), else the top. "No changed declaration here." unless the whole file is that line (not Haskell, not parsed, too slow). `3` remembers where it was pressed (D-428; from docs to an entry: only the docs place): on `/changes`, with no entry visited yet, or on the entry `3` landed on, `1`, `2` and `4` go back there (the exact line and side). A view that place doesn't have: the entry's, else "No docs where you came from.". Not come by `3` from a file (Home, a pasted URL), and no entry yet: "Go to an entry first (j / k)." The header links do the same |
 | `u` | Toggle unified / side-by-side (diff view; the View menu's Layout items). Saves the preference; when the page is too narrow it says "Side by side needs a wider window." and changes nothing (D-345, D-366) |
 | `b` | View on the other side (base/head), at the same place (§5.1, D-349). Diff mode only |
 | `r` | Reload (§5.2, D-354): the Reload button in the header. Browse mode and `--diff REV` |

@@ -180,7 +180,9 @@ test("3 then 4: back to the diff's line, no entry there (D-428)", async ({
   ]) {
     await openDiff(page, server, url);
     await page.keyboard.press("3");
-    await expect(page).toHaveURL(/\/changes$/);
+    await expect(page).toHaveURL(
+      url.includes("cabal") ? /\/changes#file:sem%2Fsem\.cabal$/ : /\/changes$/,
+    );
     await expect(entries(page).first()).toBeVisible();
     // A click on nothing changes nothing.
     await main(page).locator(".changes-summary").click();
@@ -219,6 +221,49 @@ test("3 then 4: a moved declaration's base line; j: the entry's own", async ({
   await expect(page).toHaveURL(/\/diff\//);
   expect(page.url()).not.toContain("MoveFrom.hs");
   await expect(main(page).locator(".code-line-target")).toBeVisible();
+});
+
+const otherLine = (page: Page, path: string): Locator =>
+  main(page).locator(`li.change-other[data-path="${path}"]`);
+
+test("3 with no entry: the file's line in Other changes (D-429)", async ({
+  page,
+  startServer,
+  semanticProject,
+}) => {
+  const server = await start(startServer, semanticProject.root);
+  await openDiff(page, server, "diff/sem/sem.cabal#head-L3");
+  await page.keyboard.press("3");
+  await expect(otherLine(page, "sem/sem.cabal")).toBeFocused();
+  // Another line: its own diff, at its first area. Back: that line.
+  await otherLine(page, "sem/src/Splice.hs").focus();
+  await page.keyboard.press("4");
+  await expect(page).toHaveURL(/\/diff\/sem\/src\/Splice\.hs#head-L7$/);
+  await expect(main(page).locator(".code-line-target")).toBeVisible();
+  await page.goBack();
+  await expect(otherLine(page, "sem/src/Splice.hs")).toBeFocused();
+  // Not parsed: its docs page is there.
+  await otherLine(page, "sem/src/Broken.hs").focus();
+  await page.keyboard.press("1");
+  await expect(page).toHaveURL(/\/docs\/head\/Broken$/);
+  await expect(main(page).locator("h1")).toContainText("Broken");
+  // From docs, and a Markdown page.
+  const answered = readyAnswer(page);
+  await page.goto(server.base + "docs/head/Splice");
+  await answered;
+  await expect(main(page).locator("section.decl").first()).toBeVisible();
+  await page.keyboard.press("3");
+  await expect(otherLine(page, "sem/src/Splice.hs")).toBeFocused();
+  await expect(status(page)).toHaveText("No changed declaration here.");
+  const again = readyAnswer(page);
+  await page.goto(server.base + "md/head/README.md");
+  await again;
+  await expect(main(page).locator("h1").first()).toBeVisible();
+  await page.keyboard.press("3");
+  await expect(otherLine(page, "README.md")).toBeFocused();
+  await expectNoAxeViolations(page, "a line of Other changes");
+  await page.keyboard.press("1");
+  await expect(page).toHaveURL(/\/md\/head\/README\.md$/);
 });
 
 test("3 from docs: 1 back to a method; a Removed item: its base diff", async ({

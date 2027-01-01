@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type ChangeEntry, decodeChanges } from "../api/changes";
 import { changesFixture } from "../../test/changes";
-import { entryAtLine, changesTarget } from "./landing";
+import { entryAtLine, changesTarget, otherTarget } from "./landing";
+import { otherKey, otherPlaces } from "./otherStops";
 import type { ChangesState } from "./store";
 import { changesTexts } from "./words";
 
@@ -83,5 +84,64 @@ describe("changesTarget", () => {
     expect(changesTarget({ kind: "loading" }, "head", "a.hs", 1)).toEqual({
       href: "/changes",
     });
+  });
+});
+
+describe("the file's line in Other changes (D-429)", () => {
+  const st = ready();
+  it("each side's path; a file only on the other side: none", () => {
+    expect(otherTarget(st, "head", "notes.txt")).toEqual({
+      href: "/changes#file:notes.txt",
+    });
+    expect(otherTarget(st, "base", "notes.txt")).toBeUndefined();
+    expect(otherTarget(st, "base", "old.txt")?.href).toBe(
+      "/changes#file:old.txt",
+    );
+    expect(otherTarget(st, "head", "sem/src/Sig.hs")).toBeUndefined();
+    expect(otherTarget({ kind: "loading" }, "head", "notes.txt")).toBe(
+      undefined,
+    );
+  });
+  it("no entry at the line: that line; words if the file has code", () => {
+    expect(changesTarget(st, "head", "sem/src/Splice.hs", 1)).toEqual({
+      href: "/changes#file:sem%2Fsrc%2FSplice.hs",
+      words: changesTexts.noChangeHere,
+    });
+    expect(changesTarget(st, "head", "sem/src/Broken.hs", 3)).toEqual({
+      href: "/changes#file:sem%2Fsrc%2FBroken.hs",
+    });
+  });
+  it("no cursor: a file with code may have entries, none", () => {
+    expect(otherTarget(st, "head", "sem/src/Splice.hs")).toBeUndefined();
+    expect(otherTarget(st, "head", "sem/src/Splice.hs", true)?.words).toBe(
+      changesTexts.noChangeHere,
+    );
+  });
+  it("a rename: each side's path, one line", () => {
+    const o = {
+      kind: "file",
+      status: "renamed",
+      path: "b.txt",
+      oldPath: "a.txt",
+    } as const;
+    const s = { ...st, value: { ...st.value, others: [o] } };
+    const href = "/changes#file:b.txt";
+    expect(otherTarget(s, "base", "a.txt")).toEqual({ href });
+    expect(otherTarget(s, "head", "b.txt")).toEqual({ href });
+    expect(otherTarget(s, "head", "a.txt")).toBeUndefined();
+  });
+  it("a module that changed component: two lines, each its side", () => {
+    const f = { kind: "file", path: "src/R.hs", oldPath: null } as const;
+    const gone = { ...f, status: "removed" } as const;
+    const added = { ...f, status: "added" } as const;
+    expect(otherKey(gone)).not.toBe(otherKey(added));
+    const ref = () => "R";
+    expect(otherPlaces(gone, ref).source?.href).toBe("/src/base/src/R.hs");
+    expect(otherPlaces(added, ref).source?.href).toBe("/src/head/src/R.hs");
+    expect(otherPlaces(added, ref).docs?.href).toBe("/docs/head/R");
+  });
+  it("one key per line", () => {
+    const keys = st.value.others.map(otherKey);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

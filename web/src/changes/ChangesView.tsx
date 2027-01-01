@@ -96,6 +96,7 @@ import { AffectedSection } from "./AffectedSection";
 import { ChangeHead } from "./ChangeHead";
 import { hasTargets } from "./affected";
 import { OtherChanges } from "./OtherChanges";
+import { otherHash, otherKey, otherPlaces, parseOtherHash } from "./otherStops";
 import { useChanges } from "./store";
 import {
   type ChangesUi,
@@ -113,6 +114,7 @@ import {
   groupTitles,
   moduleMovedText,
   noMarksNote,
+  noneOnLine,
   noneThere,
   pendingText,
   renamesSkippedText,
@@ -121,9 +123,18 @@ import {
 } from "./words";
 
 const entrySel = "section.change-entry";
+// What j / k stop on: entries and the lines of Other changes (D-429).
+const stopSel = `${entrySel}, li.change-other`;
 
 // An instance bundle (D-405): an entry section holding entries.
 const isBundle = (el: Element) => el.classList.contains("change-bundle");
+
+interface Stop {
+  hash: string | undefined;
+  docs?: Place | undefined;
+  source?: Place | undefined;
+  diff?: Place | undefined;
+}
 
 // Open or close a bundle: a click on its button (D-408).
 function toggleBundle(el: Element): void {
@@ -330,9 +341,9 @@ function ChangesPage(): JSX.Element {
   const followTo = (el: HTMLElement) => {
     if (!untrack(prefs.diffFollowsFocus)) return;
     // A bundle never opens by following (D-405), nor an entry with no
-    // diff (D-418): the last diff closes.
+    // diff (D-418), nor a line of Other changes: the last diff closes.
     const key =
-      isBundle(el) || el.dataset.noDiff !== undefined
+      !el.matches(entrySel) || isBundle(el) || el.dataset.noDiff !== undefined
         ? undefined
         : el.dataset.key;
     const f = untrack(follow);
@@ -431,18 +442,18 @@ function ChangesPage(): JSX.Element {
   // Keys and header (D-379, D-388).
   // j k n p: the diff follows first, then the scroll (D-404).
   const step = (dir: 1 | -1) => () => {
-    const to = root === undefined ? undefined : findStep(root, dir, entrySel);
+    const to = root === undefined ? undefined : findStep(root, dir, stopSel);
     if (to === undefined) return changesTexts.noMore;
     followTo(to);
     goToSection(to);
     return true;
   };
-  const focusedEntry = (): HTMLElement | undefined => {
+  const focusedStop = (): HTMLElement | undefined => {
     const a = document.activeElement;
     if (root === undefined || a === null || !root.contains(a)) return undefined;
-    return a.closest<HTMLElement>(entrySel) ?? undefined;
+    return a.closest<HTMLElement>(stopSel) ?? undefined;
   };
-  const focus = lastFocus(() => root, entrySel);
+  const focus = lastFocus(() => root, stopSel);
   // Every entry as shown, by key: the focused section's entry. A
   // bundle's is its first member (D-405).
   const byKey = createMemo(() => {
@@ -458,36 +469,60 @@ function ChangesPage(): JSX.Element {
     }
     return m;
   });
+  const diffLink = useDiffLink();
   const entryOf = (key: string | undefined): ShownEntry | undefined =>
     key === undefined ? undefined : byKey().get(key);
-  // 1, 2, 4 and the header go by the last entry that had focus, also
+  const otherByKey = createMemo(
+    () => new Map(others().map((o) => [otherKey(o), o])),
+  );
+  const refAt = (side: MainSide, path: string): string | undefined => {
+    const refs = side === "head" ? modules.byRef() : modules.otherByRef();
+    for (const r of refs?.values() ?? []) if (r.path === path) return r.ref;
+    return undefined;
+  };
+  // Where 1, 2 and 4 go from an entry or a line of Other changes, by
+  // its key. hash: its own.
+  const stopOf = (key: string | undefined): Stop | undefined => {
+    const e = entryOf(key);
+    if (e !== undefined) {
+      const l = entryLinks(e, diffLink);
+      // A source or diff line: jump there, as Enter does.
+      const state = { codeJump: true };
+      return {
+        hash: entryOwnHash(e),
+        docs: l && { href: l.docs },
+        source: l && { href: l.source, state },
+        diff: l?.diff === undefined ? undefined : { href: l.diff, state },
+      };
+    }
+    const o = key === undefined ? undefined : otherByKey().get(key);
+    if (o === undefined) return undefined;
+    return { hash: otherHash(o), ...otherPlaces(o, refAt) };
+  };
+  // 1, 2, 4 and the header go by the last one that had focus, also
   // once focus is elsewhere (a click on nothing). None yet, or the one
   // 3 landed on: the place 3 came from (D-428).
   const [last, setLast] = createSignal(first.last);
   onMount(() => {
     const onFocusIn = () => {
-      const k = focusedEntry()?.dataset.key;
+      const k = focusedStop()?.dataset.key;
       if (k !== undefined) setLast(k);
     };
     document.addEventListener("focusin", onFocusIn);
     onCleanup(() => document.removeEventListener("focusin", onFocusIn));
   });
-  const diffLink = useDiffLink();
   const placeIn = (to: "docs" | "source" | "diff"): Place | undefined => {
-    const e = entryOf(last());
+    const stop = stopOf(last());
     const from = ui().from;
-    if (from !== undefined && (!e || entryOwnHash(e) === from.hash)) {
+    if (from !== undefined && (!stop || stop.hash === from.hash)) {
       const p = from[to];
       if (p !== undefined) return p;
     }
-    const href = e === undefined ? undefined : entryLinks(e, diffLink)?.[to];
-    if (href === undefined) return undefined;
-    // A source or diff line: jump there, as Enter does.
-    return to === "docs" ? { href } : { href, state: { codeJump: true } };
+    return stop?.[to];
   };
   // g g / G: the first or last entry, the diff following as j / k.
   const endEntry = (end: "first" | "last") => () => {
-    const items = root === undefined ? [] : sections(root, entrySel);
+    const items = root === undefined ? [] : sections(root, stopSel);
     const to = end === "first" ? items[0] : items.at(-1);
     if (to === undefined) return false;
     followTo(to);
@@ -502,7 +537,8 @@ function ChangesPage(): JSX.Element {
     prevChange: step(-1),
     // s: the focused entry's diff (D-389).
     source: () => {
-      const entry = focusedEntry();
+      const entry = focusedStop();
+      if (entry?.matches(entrySel) === false) return changesTexts.noLineDiff;
       // A bundle: open or close it (D-405).
       if (entry !== undefined && isBundle(entry)) {
         toggleBundle(entry);
@@ -545,6 +581,7 @@ function ChangesPage(): JSX.Element {
     at: (to) => (to === "changes" ? undefined : (placeIn(to) ?? null)),
     missing: (to) => {
       if (entryOf(last()) !== undefined) return undefined;
+      if (stopOf(last()) !== undefined) return noneOnLine(to);
       return ui().from === undefined ? changesTexts.pickEntry : noneThere(to);
     },
     // A reload lands here with the reader's ui: the router's state may
@@ -627,12 +664,12 @@ function ChangesPage(): JSX.Element {
   // Focus the entry a hash names, or say why not. Gives a cancel.
   const land = (hash: string, shown: HTMLElement[]): (() => void) => {
     const want = parseEntryHash(hash);
-    const el =
+    const path = parseOtherHash(hash);
+    const el = shown.find((e) =>
       want === undefined
-        ? undefined
-        : shown.find(
-            (e) => e.dataset.ref === want.ref && e.dataset.id === want.id,
-          );
+        ? path !== undefined && e.dataset.path === path
+        : e.dataset.ref === want.ref && e.dataset.id === want.id,
+    );
     if (el !== undefined) return landAndFocus(el);
     keys?.say(changesTexts.notFound);
     return () => {};
@@ -665,9 +702,7 @@ function ChangesPage(): JSX.Element {
         // Restored once: a later leave saves the focus of then.
         if (back !== undefined) update((u) => ({ ...u, focus: undefined }));
         if (!mayFocus()) return;
-        const shown = [
-          ...(root?.querySelectorAll<HTMLElement>(entrySel) ?? []),
-        ];
+        const shown = [...(root?.querySelectorAll<HTMLElement>(stopSel) ?? [])];
         if (back !== undefined) {
           const el = shown.find((e) => e.dataset.key === back);
           if (el !== undefined) {

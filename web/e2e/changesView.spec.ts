@@ -142,11 +142,19 @@ test("j / k and n / p move between entries; closed groups are skipped", async ({
   await focusedIs(page, "method area");
   await page.keyboard.press("p");
   await focusedIs(page, "class Named");
-  // The last open entry is in Docs changes: then no more.
+  // The last open entry is in Docs changes: then the lines of Other
+  // changes (D-429), then no more.
   await entry(page, "docsF").focus();
   await page.keyboard.press("j");
-  await expect(status(page)).toHaveText("No more changes.");
+  const lines = main(page).locator("li.change-other");
+  await expect(lines.first()).toBeFocused();
+  await page.keyboard.press("k");
   await focusedIs(page, "docsF");
+  await page.keyboard.press("Shift+G");
+  await expect(lines.last()).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(status(page)).toHaveText("No more changes.");
+  await expect(lines.last()).toBeFocused();
 });
 
 test("header: Changes current, sides off, Copy location, ] and 4", async ({
