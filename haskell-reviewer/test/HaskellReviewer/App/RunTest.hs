@@ -65,6 +65,7 @@ import Data.Text.Encoding qualified as Text.Encoding
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Version (versionBranch)
+import Data.Word (Word64)
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import HaskellReviewer.App.Changes (ChangesJob (..), computeChanges, warmUpChanges)
 import HaskellReviewer.App.Run (Deps (..), run)
@@ -115,6 +116,7 @@ import HaskellReviewer.Effects.Clock
   )
 import HaskellReviewer.Effects.FileSystem
   ( ListError (..),
+    ReadError (..),
     RootError (..),
   )
 import HaskellReviewer.Effects.Git
@@ -304,6 +306,7 @@ tests =
       reloadTests,
       diffTests,
       cabalChangeTests,
+      settingsNoiseTests,
       renamesTests,
       changesTests,
       testCase "--port is passed to listen" $ do
@@ -1749,6 +1752,122 @@ cabalChangeTests =
       ]
   where
     golden side = "../fixtures/repos/cabal-change." <> side <> ".json"
+
+-- | A package dropped from build-depends, on @settings-noise.sh@
+-- (D-430): only the modules whose CPP asks for it are marked, changed
+-- and parsed twice. The real parser, one worker. Goldens in
+-- fixtures/repos.
+settingsNoiseTests :: TestTree
+settingsNoiseTests =
+  testGroup
+    "settings-noise"
+    [ goldenVsString "head module tree" (golden "head") $
+        noise "HEAD~1..HEAD" id $
+          \_ _ app -> line <$> getSide app "modules" "head",
+      goldenVsString "base module tree" (golden "base") $
+        noise "HEAD~1..HEAD" id $
+          \_ _ app -> line <$> getSide app "modules" "base",
+      goldenVsString "api/changes" (golden "api") $
+        noise "HEAD~1..HEAD" id $ \_ fake app -> do
+          waitLines fake "changes: " 1
+          r <- getSidePath app ["changes"]
+          r.status @?= 200
+          either (assertFailure . show) (pure . (<> "\n")) (cborToJson r.body),
+      testCase "log lines: changed first, parsed once or twice" $
+        noise "HEAD~1..HEAD" id $ \_ fake _ -> do
+          waitLines fake "indexing: 17 parsed, 4 shared" 1
+          out <- readIORef fake.console
+          let changed = "changed: 7 on head, 7 on base, indexed first"
+          assertBool (show out) (changed `elem` out)
+          -- Base's 11 files, head's 4 edited ones.
+          settingsLines out @?= ["settings: 15 texts read in 0 ms"],
+      testCase "working tree: reloads parse only the modules that use it" $
+        noise "HEAD~1" id $ \repo fake app -> do
+          waitLines fake "indexing: 17 parsed, 4 shared" 1
+          dropped <- gitOut repo ["show", "HEAD:p.cabal"]
+          kept <- gitOut repo ["show", "HEAD~1:p.cabal"]
+          marked app >>= (@?= users)
+          -- The package is back. Only head's EditedCpp and HeadUses are
+          -- new: the others have base's text, or don't use it.
+          writeFile (repo </> "p.cabal") kept
+          r <- reload app
+          (r.status, r.body) @?= (200, "{\"generation\":2}")
+          waitLines fake "indexing: 19 parsed, 24 shared" 1
+          marked app >>= (@?= [])
+          -- Dropped again: the five head texts that use it.
+          writeFile (repo </> "p.cabal") dropped
+          r2 <- reload app
+          (r2.status, r2.body) @?= (200, "{\"generation\":3}")
+          waitLines fake "indexing: 24 parsed, 41 shared" 1
+          marked app >>= (@?= users)
+          out <- readIORef fake.console
+          -- None for generation 2: the packages were the same.
+          length (settingsLines out) @?= 2,
+      testCase "a text that can't be read: that module is marked" $ do
+        first <- newIORef True
+        let failing = onPlain first (pure (Left ReadGone))
+        noise "HEAD~1..HEAD" failing $ \_ fake app -> do
+          marked app >>= (@?= sort ("Plain" : users))
+          waitLines fake "changed: 8 on head, 8 on base" 1
+          waitLines fake "settings: 14 texts read in " 1
+          -- Only the first read failed: the parse is shared all the same.
+          waitLines fake "indexing: 17 parsed, 4 shared" 1,
+      testCase "a read that throws: a line, every module is marked" $ do
+        first <- newIORef True
+        let crashing = onPlain first (ioError (userError "boom"))
+        noise "HEAD~1..HEAD" crashing $ \_ fake app -> do
+          length <$> marked app >>= (@?= 11)
+          waitLines fake "changed: 11 on head, 11 on base" 1
+          out <- readIORef fake.console
+          let crashed =
+                "haskell-reviewer: cannot read the modules' package macros: \
+                \user error (boom)"
+          assertBool (show out) (crashed `elem` out)
+          waitLines fake "indexing: 17 parsed, 4 shared" 1,
+      testCase "over the time limit: nothing more is read, every module is marked" $ do
+        ticks <- newIORef (0 :: Word64)
+        let slow d =
+              d
+                { clock =
+                    d.clock
+                      { monotonic =
+                          atomicModifyIORef' ticks $ \t ->
+                            (t + 6_000_000_000, MonotonicTime t)
+                      }
+                }
+        noise "HEAD~1..HEAD" slow $ \_ fake app -> do
+          length <$> marked app >>= (@?= 11)
+          waitLines fake "settings: 0 texts read in " 1
+    ]
+  where
+    -- Head's or base's text uses the package.
+    users = ["BaseUses", "EditedCpp", "HeadUses", "Pasted", "Uses", "UsesImport"]
+    golden n = "../fixtures/repos/settings-noise." <> n <> ".json"
+    noise diff tweak =
+      runChangesOf "settings-noise" diff (\d -> tweak d {indexWorkers = pure 1})
+    line r = r.body <> "\n"
+    settingsLines = filter ("settings: " `Text.isPrefixOf`)
+    -- The first read of Plain.hs does this instead.
+    onPlain first act d =
+      d
+        { readEntry = \src p k -> do
+            now <-
+              if relPathText p == "src/Plain.hs"
+                then atomicModifyIORef' first (False,)
+                else pure False
+            if now then act else d.readEntry src p k
+        }
+    -- Head's modules with a settings mark.
+    marked app = do
+      r <- getSide app "modules" "head"
+      r.status @?= 200
+      let body = Text.Encoding.decodeUtf8 (LBS.toStrict r.body)
+      pure
+        [ name
+        | part <- drop 1 (Text.splitOn "\"id\":\"p:lib:" body),
+          "\"settingsChanged\":true" `Text.isInfixOf` part,
+          let name = Text.takeWhile (/= '"') part
+        ]
 
 -- | api/diff-files through 'run' and the real probe on @renames.sh@
 -- (D-325): ROOT is pkg/, so other/ is outside. Goldens in

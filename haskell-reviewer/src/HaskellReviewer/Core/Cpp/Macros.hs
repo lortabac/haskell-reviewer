@@ -83,7 +83,9 @@ VERSION_pkg for every exposed package; Cabal hides them all and adds
 its own for the build-depends. We don't know the versions, so (SPEC
 §3.1, D-84): MIN_VERSION_pkg(...) is 1 for any package, but
 defined(MIN_VERSION_pkg) only for build-depends, with - turned into _.
-VERSION_pkg is left out.
+VERSION_pkg is left out. The table records which packages it was asked
+for: a change to the others is not a change for the module (Note
+[Package facts] in "HaskellReviewer.Core.Cpp.Facts").
 
 Left out, as they depend on flags: __PIC__, AVX/SSE4/FMA,
 __GLASGOW_HASKELL_LLVM__, __GLASGOW_HASKELL_ASSERTS_IGNORED__. Also

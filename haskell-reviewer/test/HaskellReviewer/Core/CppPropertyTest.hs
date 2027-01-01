@@ -2,7 +2,7 @@
 -- macros, quotes, comments and backslashes.
 module HaskellReviewer.Core.CppPropertyTest (tests) where
 
-import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit, toLower, toUpper)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
@@ -26,6 +26,7 @@ import HaskellReviewer.Core.Cpp.Facts
     agreeOn,
     packageFacts,
   )
+import HaskellReviewer.Core.Modules (Literate (..))
 import HaskellReviewer.Core.Parser
   ( Parse (..),
     ParseSettings (..),
@@ -34,7 +35,12 @@ import HaskellReviewer.Core.Parser
     parseWithFacts,
     sameParse,
   )
-import HaskellReviewer.Core.Project (GhcVersion (..), PackageName (..), Platform (..))
+import HaskellReviewer.Core.Project
+  ( Extension (..),
+    GhcVersion (..),
+    PackageName (..),
+    Platform (..),
+  )
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import Hedgehog (Gen, Property, annotate, assert, cover, forAll, property, (===))
 import Hedgehog.Gen qualified as Gen
@@ -54,6 +60,7 @@ tests =
       testProperty "regions: sorted, apart, blank in the output" regionsOk,
       testProperty "facts that agree on the names used: same output" sameOutput,
       testProperty "facts that agree on the names used: same parse" sameResult,
+      testProperty "factsUsed is the parse's, however CPP is turned on" sameFacts,
       testProperty "mapSpan sameLines is the identity" identity
     ]
 
@@ -290,6 +297,55 @@ sameResult = property $ do
   b.result === a.result
   b.used === a.used
   factsUsed (settings ps) text === a.used
+
+-- | 'factsUsed' takes a shortcut when CPP can't be on (Note [CPP surely
+-- off] in "HaskellReviewer.Core.Parser"). One file, with CPP turned on in
+-- each way, and off.
+sameFacts :: Property
+sameFacts = property $ do
+  body <- forAll (genFactFile (Gen.element ["a = 1", "b = 2"]))
+  ps <- forAll genPackages
+  options <- forAll (anyCase "OPTIONS_GHC")
+  old <- forAll (anyCase "options")
+  gap <- forAll (Gen.element ["", " ", "\n", "\t"])
+  let base = defaultParseSettings {cpp = defaultParseSettings.cpp {facts = facts' ps}}
+      code = "module M where\n#ifdef MIN_VERSION_p\n#endif\n" <> body
+      pragma p = "{-#" <> gap <> p <> " #-}\n" <> code
+      latex t = "Prose.\n\\begin{code}\n" <> t <> "\n\\end{code}\n"
+      literate = base {literate = BirdOrLatex}
+      on =
+        [ ("LANGUAGE CPP", base, pragma "LANGUAGE CPP"),
+          ("LANGUAGE in any case, a list", base, pragma "language LambdaCase,CPP"),
+          ("OPTIONS_GHC -cpp", base, pragma (options <> " -cpp")),
+          ("OPTIONS -cpp", base, pragma (old <> " -cpp")),
+          ("after a near miss", base, "{-o-}" <> pragma (old <> " -cpp")),
+          ("OPTIONS_GHC -XCPP", base, pragma (options <> " -Wall -XCPP")),
+          ("quoted", base, pragma (options <> " \"-cpp\"")),
+          ("quoted and escaped", base, pragma (options <> " \"-X\\67PP\"")),
+          ("Turkish I", base, pragma "OPT\304\&ONS_GHC -cpp"),
+          ("literate, LANGUAGE", literate, latex (pragma "LANGUAGE CPP")),
+          ("literate, OPTIONS_GHC", literate, latex (pragma (options <> " -cpp"))),
+          ("component extension", base {extensions = [Extension "CPP" True]}, code),
+          ("component -cpp", base {ghcOptions = ["-Wall", "-cpp"]}, code),
+          ("component -XCPP", base {ghcOptions = ["-XCPP"]}, code)
+        ]
+      off =
+        [ ("off", base, code),
+          ("literate, off", literate, latex code),
+          ("another extension", base, pragma "LANGUAGE LambdaCase"),
+          ("component NoCPP", base {extensions = [Extension "CPP" False]}, code),
+          ("-F", base, pragma (options <> " -cpp -F -pgmF x"))
+        ]
+      check wanted (name, settings, text) = do
+        let used = (parseWithFacts settings text).used
+        annotate (show (name, text))
+        cover 90 name (wanted used)
+        factsUsed settings text === used
+  mapM_ (check (/= mempty)) on
+  mapM_ (check (== mempty)) off
+  where
+    anyCase w = Text.pack <$> mapM (\c -> Gen.element [c, flipCase c]) (Text.unpack w)
+    flipCase c = if isAsciiLower c then toUpper c else toLower c
 
 packages :: [Text]
 packages = ["p", "q", "r", "s"]

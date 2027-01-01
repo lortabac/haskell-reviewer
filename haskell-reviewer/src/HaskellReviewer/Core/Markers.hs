@@ -20,7 +20,7 @@ where
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import HaskellReviewer.Core.Changed (ModuleKey (..))
+import HaskellReviewer.Core.Changed (FactsRead, ModuleKey (..), factsOf)
 import HaskellReviewer.Core.Modules
   ( ComponentModules (..),
     ModuleEntry (..),
@@ -29,7 +29,7 @@ import HaskellReviewer.Core.Modules
     ModuleRole,
     PackageModules (..),
   )
-import HaskellReviewer.Core.Parser (ParseSettings)
+import HaskellReviewer.Core.Parser (ParseSettings, sameParse)
 import HaskellReviewer.Core.RelPath (RelPath)
 import HaskellReviewer.Core.Renames
   ( Change (..),
@@ -50,9 +50,10 @@ Modules are paired by 'ModuleId' across the sides (D-44).
   - pB /= pH and the files were not paired (or one side has no file):
     modified;
   - else none.
-- Settings changed (on both sides only): the 'ParseSettings' or the
-  role (exposed, other, ...) differ. A component change already
-  changes the 'ModuleId'.
+- Settings changed (on both sides only): the role (exposed, other, ...)
+  differs, or the 'ParseSettings' differ in something the text can use
+  (D-430, Note [Changed modules] in "HaskellReviewer.Core.Changed"). A
+  component change already changes the 'ModuleId'.
 
 Every module of a side gets a 'Marker', 'noMarker' if nothing changed.
 -}
@@ -112,24 +113,31 @@ noMarker = Marker {change = Nothing, settingsChange = SettingsSame}
 
 -- | The markers of every module of each side. See Note [Module
 -- markers].
-moduleMarkers :: Pairing -> Pair (Map ModuleId ModuleFacts) -> Pair (Map ModuleId Marker)
-moduleMarkers pairing facts =
+moduleMarkers ::
+  FactsRead ->
+  Pairing ->
+  Pair (Map ModuleId ModuleFacts) ->
+  Pair (Map ModuleId Marker)
+moduleMarkers factsRead pairing facts =
   Pair
     { head = Map.union both (alone ModuleAdded <$ facts.head),
       base = Map.union both (alone ModuleRemoved <$ facts.base)
     }
   where
     -- Once per module on both sides: the settings compare is the cost.
-    both = Map.intersectionWith onBoth facts.base facts.head
+    both = Map.intersectionWithKey onBoth facts.base facts.head
     alone c = Marker {change = Just c, settingsChange = SettingsSame}
-    onBoth b h =
+    onBoth i b h =
       Marker
         { change = fileChange b.path h.path,
           settingsChange =
-            if b.settings /= h.settings || b.role /= h.role
-              then SettingsChanged
-              else SettingsSame
+            if sameSettings i b.settings h.settings && b.role == h.role
+              then SettingsSame
+              else SettingsChanged
         }
+    sameSettings i = \cases
+      (Just b) (Just h) -> sameParse (factsOf factsRead i) b h
+      b h -> b == h
     fileChange pb ph = case (pb, ph) of
       (Just x, Just y)
         | Map.lookup x renames == Just y -> Just ModuleRenamed

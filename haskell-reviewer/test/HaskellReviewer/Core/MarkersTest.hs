@@ -6,7 +6,9 @@ import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import HaskellReviewer.Core.Changed (moduleKeys)
+import HaskellReviewer.Core.Changed (FactsRead (..), moduleKeys, noFactsRead)
+import HaskellReviewer.Core.Cpp (CppEnv (..))
+import HaskellReviewer.Core.Cpp.Facts (packageFacts, useFact)
 import HaskellReviewer.Core.FileList (ListSource (..), fileListCap, mkFileList)
 import HaskellReviewer.Core.Markers
   ( Marker (..),
@@ -24,7 +26,7 @@ import HaskellReviewer.Core.Modules
     renderModuleId,
   )
 import HaskellReviewer.Core.Parser (ParseSettings (..), defaultParseSettings)
-import HaskellReviewer.Core.Project (Platform (..))
+import HaskellReviewer.Core.Project (PackageName (..), Platform (..))
 import HaskellReviewer.Core.Renames
   ( Change (..),
     ExecChange (..),
@@ -86,16 +88,32 @@ tests =
           @?= Marker Nothing SettingsChanged
         both [] (facts "a.hs") (factsWith (Just "a.hs") (Just RoleExposed) Nothing)
           @?= Marker Nothing SettingsChanged,
+      testCase "a package dropped: only if the text uses it" $ do
+        let with ps = factsWith (Just "a.hs") (Just RoleExposed) (Just (depends ps))
+            drops used = bothWith used [] (with ["x", "y"]) (with ["y"])
+            uses name = FactsRead (Map.singleton m (useFact name mempty))
+        drops (uses "MIN_VERSION_y") @?= noMarker
+        drops (uses "MIN_VERSION_x") @?= Marker Nothing SettingsChanged
+        -- Not read.
+        drops noFactsRead @?= Marker Nothing SettingsChanged
+        -- Its file modified too: no settings mark either.
+        let change = Modified ModifiedFile {path = rel "a.hs", note = Nothing}
+        bothWith (uses "MIN_VERSION_y") [change] (with ["x", "y"]) (with ["y"])
+          @?= Marker (Just ModuleModified) SettingsSame
+        -- Another order.
+        both [] (with ["x", "y"]) (with ["y", "x"]) @?= noMarker,
       testCase "cabal-change.sh" cabalChange
     ]
   where
     m = LooseModule (rel "a.hs")
     n = LooseModule (rel "b.hs")
     alone c = Marker (Just c) SettingsSame
-    markers cs h b =
-      moduleMarkers (pairing cs) Pair {head = Map.fromList h, base = Map.fromList b}
-    both cs b h =
-      let r = markers cs [(m, h)] [(m, b)]
+    markers = markersWith noFactsRead
+    markersWith used cs h b =
+      moduleMarkers used (pairing cs) Pair {head = Map.fromList h, base = Map.fromList b}
+    both = bothWith noFactsRead
+    bothWith used cs b h =
+      let r = markersWith used cs [(m, h)] [(m, b)]
        in if r.head Map.! m == r.base Map.! m
             then r.head Map.! m
             else error "sides differ"
@@ -108,6 +126,13 @@ tests =
           exec = SameExec
         }
     pairing cs = Pairing {changes = cs, limit = WithinLimits}
+
+-- | The default settings with these build-depends.
+depends :: [Text] -> ParseSettings
+depends ps =
+  defaultParseSettings
+    { cpp = defaultParseSettings.cpp {facts = packageFacts (map PackageName ps)}
+    }
 
 facts :: Text -> ModuleFacts
 facts p = factsWith (Just p) (Just RoleExposed) (Just defaultParseSettings)
@@ -131,7 +156,7 @@ cabalChange = withCanonicalTemp $ \tmp -> do
   h <- factsAt (tmp </> "head")
   sides <- repoSides repo "" "HEAD~1" "HEAD"
   let pairing = pairFiles defaultSettings sides.entries sides.contents
-      r = moduleMarkers pairing Pair {head = h, base = b}
+      r = moduleMarkers noFactsRead pairing Pair {head = h, base = b}
       changed side =
         sortOn
           fst
