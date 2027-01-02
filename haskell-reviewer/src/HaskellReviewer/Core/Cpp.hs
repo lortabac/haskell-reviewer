@@ -73,6 +73,7 @@ import HaskellReviewer.Core.Cpp.Lines
     nextLine,
     startsDirective,
   )
+import HaskellReviewer.Core.Cpp.MachDeps (includeMachDeps)
 import HaskellReviewer.Core.Cpp.Macros
   ( FlagSource (..),
     MacroFlag (..),
@@ -177,13 +178,14 @@ with gcc 15, and what we copy:
 
 Where gcc stops with an error, we warn and go on: a recursive macro or
 a wrong argument count leaves the name as is; a bad #if is false;
-#error is a note; #include is empty.
+#error is a note; #include is empty, except MachDeps.h, which is built
+in (Note [MachDeps.h] in HaskellReviewer.Core.Cpp.MachDeps).
 
 defined(X) works in #if, also when a macro makes it. Values are 64
 bits, signed or unsigned, with C's conversions; division by zero and
 shifts by 64 or more give 0 (or -1 for a negative >>) with a warning.
 
-Not done: #include files. Left as is (gcc
+Not done: reading #include files. Left as is (gcc
 expands them): __FILE__, __DATE__, __TIME__, __TIMESTAMP__,
 __BASE_FILE__, __COUNTER__, __INCLUDE_LEVEL__ and __STDC_HOSTED__ (1).
 __STDC__ stays in gcc too (traditional mode).
@@ -286,7 +288,7 @@ runCpp env more input
           warnings = [],
           used = mempty
         }
-  | otherwise = finish (go total (start table input) (allLines input))
+  | otherwise = finish (go total (start env.platform table input) (allLines input))
   where
     flags = env.flags <> more
     -- Every built-in name has one of these in it: a cheap first look.
@@ -328,7 +330,10 @@ data St = St
     pmap :: PositionMap,
     -- | Newest first.
     regs :: [Region],
-    defines :: Int
+    defines :: Int,
+    platform :: Platform,
+    -- | MachDeps.h has been read: its @#pragma once@.
+    machDepsRead :: Bool
   }
 
 -- | An open @#if@.
@@ -369,8 +374,8 @@ maxDefines :: Int
 maxDefines = 10000
 
 -- | The budget is in Note [CPP limits].
-start :: MacroTable -> Text -> St
-start table input =
+start :: Platform -> MacroTable -> Text -> St
+start platform table input =
   St
     { shared = newShared table (3 * Text.length input + 1048576),
       frames = [],
@@ -378,7 +383,9 @@ start table input =
       out = [],
       pmap = sameLines,
       regs = [],
-      defines = 0
+      defines = 0,
+      platform = platform,
+      machDepsRead = False
     }
 
 isActive :: St -> Bool
@@ -477,7 +484,24 @@ activeDirective dl st = case dl.name of
   _ -> Nothing
   where
     ok s = Just (s, DirectiveLines)
-    included = warnHere (IncludeIgnored (Text.strip dl.args))
+    included s
+      | isMachDeps dl.args = readMachDeps s
+      | otherwise = warnHere (IncludeIgnored (Text.strip dl.args)) s
+
+-- | What follows @#include@ names MachDeps.h. As gcc, text after the
+-- name doesn't matter. A comment inside @<…>@ is removed first, so we
+-- accept it, unlike gcc (rare; for T05a's header-name reader).
+isMachDeps :: Text -> Bool
+isMachDeps args =
+  any
+    (`Text.isPrefixOf` Text.dropWhile isBlank args)
+    ["\"MachDeps.h\"", "<MachDeps.h>"]
+
+-- | Its macros don't count for the @#define@ limit: they come once.
+readMachDeps :: St -> St
+readMachDeps st
+  | st.machDepsRead = st
+  | otherwise = (setMacros (includeMachDeps st.platform) st) {machDepsRead = True}
 
 defineLine :: DLine -> St -> St
 defineLine dl st

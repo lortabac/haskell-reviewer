@@ -10,6 +10,8 @@ import Data.List (sort)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Foreign (Ptr, Storable (..), finiteBitSize)
+import Foreign.C.Types (CDouble, CInt, CLLong, CLong)
 import HaskellReviewer.Core.Cpp
   ( CppEnv (..),
     CppOutput (..),
@@ -32,12 +34,14 @@ import HaskellReviewer.Core.Cpp
     sameLines,
   )
 import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), packageFacts)
+import HaskellReviewer.Core.Cpp.MachDeps (machDeps)
 import HaskellReviewer.Core.CppPropertyTest qualified as Properties
 import HaskellReviewer.Core.Project
   ( ComponentName (..),
     GhcVersion (..),
     PackageName (..),
     Platform (..),
+    hostPlatform,
   )
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import HaskellReviewer.Effects.Parser (cppLimitsWarmUp, cppWarmUp)
@@ -66,6 +70,7 @@ tests =
       conditions,
       ghcMacros,
       cabalMacros,
+      machDepsHeader,
       positions,
       limits,
       factsAsked,
@@ -259,6 +264,14 @@ basics =
       testCase "the warm-up does everything (Q-RTS-BLACKHOLE)" $ do
         -- Every line must do something, so the shared values get built.
         assertBool "warnings" (length cppWarmUp.warnings >= 20)
+        -- Every MachDeps.h name expanded, so its body is built: the line
+        -- with all of them is there, expanded.
+        let names = Text.unwords (map fst (machDeps hostPlatform))
+            ls = ["#include \"MachDeps.h\"", "m = " <> names]
+            o = runCpp env {platform = hostPlatform} [] (Text.intercalate "\n" ls)
+            line = outLines o !! 1
+        assertBool "names left" (not ("SIZEOF_" `Text.isInfixOf` line))
+        assertBool "no MachDeps.h line" (line `elem` outLines cppWarmUp)
         let PositionMap m = cppWarmUp.positions
         let expanded = [() | c <- IntMap.elems m, Expanded _ _ <- IntMap.elems c]
         assertBool "expansions" (length expanded >= 8),
@@ -1062,3 +1075,265 @@ bounded mb ls = do
     assertBool "output too big" (Text.length o.text <= 4 * Text.length input + 1048576)
     length (outLines o) @?= length ls
     pure o
+
+-- | Our copy of GHC's MachDeps.h. The values are written out here, not
+-- taken from 'machDeps'.
+machDepsHeader :: TestTree
+machDepsHeader =
+  testGroup
+    "MachDeps.h"
+    [ testCase "the names and bodies on x86_64 Linux" $
+        sort (machDeps (linux "x86_64")) @?= sort bodies64,
+      testCase "the values on x86_64 and aarch64" $ do
+        let names = map fst expected64
+        length names @?= 78
+        sort (map fst (machDeps (linux "x86_64"))) @?= sort names
+        mapM_
+          (\p -> values p names @?= expected64)
+          [linux "x86_64", linux "aarch64", Platform "darwin" "aarch64"],
+      testCase "an unknown arch counts as 64-bit" $
+        values (linux "sparc99") (map fst expected64) @?= expected64,
+      testCase "mingw32: a long is 4 bytes" $ do
+        let p = Platform "mingw32" "x86_64"
+        map snd (values p ["SIZEOF_LONG", "ALIGNMENT_UNSIGNED_LONG", "SIZEOF_HSINT"])
+          @?= ["4", "4", "8"]
+        map snd (values (Platform "mingw32" "i386") ["ALIGNMENT_DOUBLE"]) @?= ["8"],
+      testCase "i386: 32-bit" $
+        map
+          snd
+          ( values
+              (linux "i386")
+              [ "SIZEOF_HSWORD",
+                "SIZEOF_LONG",
+                "SIZEOF_DOUBLE",
+                "ALIGNMENT_DOUBLE",
+                "ALIGNMENT_INT64",
+                "TAG_BITS",
+                "TAG_MASK",
+                "WORD_SIZE_IN_BITS",
+                "WORD_SIZE_IN_BITS_FLOAT"
+              ]
+          )
+          @?= ["4", "4", "8", "4", "4", "2", "((1 << 2) - 1)", "32", "32.0"],
+      testCase "other 32-bit archs: 4-byte words, 8-byte doubles" $
+        mapM_
+          ( \a ->
+              map snd (values (linux a) ["SIZEOF_VOID_P", "ALIGNMENT_DOUBLE"])
+                @?= ["4", "8"]
+          )
+          ["arm", "powerpc", "wasm32", "javascript"],
+      testCase "the host, against Foreign.Storable" $
+        values
+          hostPlatform
+          [ "SIZEOF_INT",
+            "SIZEOF_LONG",
+            "SIZEOF_LONG_LONG",
+            "SIZEOF_DOUBLE",
+            "SIZEOF_VOID_P",
+            "SIZEOF_HSWORD",
+            "SIZEOF_HSCHAR",
+            "ALIGNMENT_INT",
+            "ALIGNMENT_LONG",
+            "ALIGNMENT_LONG_LONG",
+            "ALIGNMENT_DOUBLE",
+            "ALIGNMENT_VOID_P",
+            "WORD_SIZE_IN_BITS"
+          ]
+          `hasValues` [ sizeOf (0 :: CInt),
+                        sizeOf (0 :: CLong),
+                        sizeOf (0 :: CLLong),
+                        sizeOf (0 :: CDouble),
+                        sizeOf (undefined :: Ptr ()),
+                        sizeOf (0 :: Word),
+                        sizeOf 'x',
+                        alignment (0 :: CInt),
+                        alignment (0 :: CLong),
+                        alignment (0 :: CLLong),
+                        alignment (0 :: CDouble),
+                        alignment (undefined :: Ptr ()),
+                        finiteBitSize (0 :: Word)
+                      ],
+      testCase "every form of the line, with no warning" $
+        mapM_
+          ( \l -> do
+              let o = run [l, "WORD_SIZE_IN_BITS"]
+              outLines o @?= ["", "64"]
+              o.warnings @?= []
+              o.regions @?= [Region DirectiveLines 1 1]
+          )
+          [ "#include \"MachDeps.h\"",
+            "#include <MachDeps.h>",
+            "#import \"MachDeps.h\"",
+            "#include_next <MachDeps.h>",
+            "# include\"MachDeps.h\" more",
+            "#include /* c */ \"MachDeps.h\" // c"
+          ],
+      testCase "other headers are still read as empty" $
+        warns
+          [ "#include \"ghcautoconf.h\"",
+            "#include <HsBaseConfig.h>",
+            "#include \"machdeps.h\"",
+            "#include H",
+            "#include \"./MachDeps.h\"",
+            "#include <MachDeps.h",
+            "#include \"MachDeps.h"
+          ]
+          @?= [ (1, IncludeIgnored "\"ghcautoconf.h\""),
+                (2, IncludeIgnored "<HsBaseConfig.h>"),
+                (3, IncludeIgnored "\"machdeps.h\""),
+                (4, IncludeIgnored "H"),
+                (5, IncludeIgnored "\"./MachDeps.h\""),
+                (6, IncludeIgnored "<MachDeps.h"),
+                (7, IncludeIgnored "\"MachDeps.h")
+              ],
+      testCase "only after the line, and not from a skipped one" $ do
+        cpp ["TAG_BITS", include, "TAG_BITS"] @?= ["TAG_BITS", "", "3"]
+        cpp ["#if 0", include, "#endif", "TAG_BITS"] @?= ["", "", "", "TAG_BITS"],
+      testCase "the second include does nothing" $
+        cpp [include, "#undef TAG_BITS", include, "TAG_BITS"]
+          @?= ["", "", "", "TAG_BITS"],
+      testCase "a later #define or #undef wins" $ do
+        cpp [include, "#define SIZEOF_VOID_P 2", "SIZEOF_HSINT"] @?= ["", "", "2"]
+        cpp [include, "#undef SIZEOF_HSINT", "SIZEOF_HSINT"]
+          @?= ["", "", "SIZEOF_HSINT"],
+      testCase "an earlier #define or -D, guarded names and others" $ do
+        let after_ = "WORD_SIZE_IN_BITS TAG_BITS SIZEOF_HSINT"
+            defs =
+              [ "#define WORD_SIZE_IN_BITS 5",
+                "#define TAG_BITS 6",
+                "#define SIZEOF_HSINT 7"
+              ]
+            flags =
+              [ Define "WORD_SIZE_IN_BITS" "5",
+                Define "TAG_BITS" "6",
+                Define "SIZEOF_HSINT" "7"
+              ]
+        drop 4 (cpp (defs <> [include, after_])) @?= ["5 6 8"]
+        outLines (runCpp env flags (include <> "\n" <> after_)) @?= ["", "5 6 8"],
+      testCase "-DWORD_SIZE_IN_BITS leaves _FLOAT undefined" $
+        outLines
+          ( runCpp
+              env
+              [Define "WORD_SIZE_IN_BITS" "32"]
+              (include <> "\nWORD_SIZE_IN_BITS_FLOAT")
+          )
+          @?= ["", "WORD_SIZE_IN_BITS_FLOAT"],
+      testCase "no package fact is used" $
+        (run [include, "#ifdef TAG_BITS", "SIZEOF_HSINT", "#endif"]).used @?= mempty
+    ]
+  where
+    include = "#include \"MachDeps.h\""
+    linux = Platform "linux"
+    hasValues got ns = map snd got @?= map (Text.pack . show) ns
+    -- What each name expands to after the include.
+    values p names =
+      let ls = include : names
+          o = runCpp env {platform = p} [] (Text.intercalate "\n" ls)
+       in zip names (drop 1 (outLines o))
+
+-- | Every name on x86_64 and aarch64, as expanded.
+expected64 :: [(Text, Text)]
+expected64 =
+  concatMap
+    both
+    [ ("CHAR", "1"),
+      ("UNSIGNED_CHAR", "1"),
+      ("INT8_T", "1"),
+      ("UINT8_T", "1"),
+      ("SHORT", "2"),
+      ("UNSIGNED_SHORT", "2"),
+      ("INT16_T", "2"),
+      ("UINT16_T", "2"),
+      ("INT", "4"),
+      ("UNSIGNED_INT", "4"),
+      ("INT32_T", "4"),
+      ("UINT32_T", "4"),
+      ("FLOAT", "4"),
+      ("LONG", "8"),
+      ("UNSIGNED_LONG", "8"),
+      ("LONG_LONG", "8"),
+      ("UNSIGNED_LONG_LONG", "8"),
+      ("INT64_T", "8"),
+      ("UINT64_T", "8"),
+      ("DOUBLE", "8"),
+      ("VOID_P", "8"),
+      ("HSCHAR", "4"),
+      ("HSINT", "8"),
+      ("HSWORD", "8"),
+      ("HSDOUBLE", "8"),
+      ("HSFLOAT", "4"),
+      ("HSPTR", "8"),
+      ("HSFUNPTR", "8"),
+      ("HSSTABLEPTR", "8"),
+      ("INT8", "1"),
+      ("WORD8", "1"),
+      ("INT16", "2"),
+      ("WORD16", "2"),
+      ("INT32", "4"),
+      ("WORD32", "4"),
+      ("INT64", "8"),
+      ("WORD64", "8")
+    ]
+    <> [ ("WORD_SIZE_IN_BITS", "64"),
+         ("WORD_SIZE_IN_BITS_FLOAT", "64.0"),
+         ("TAG_BITS", "3"),
+         ("TAG_MASK", "((1 << 3) - 1)")
+       ]
+  where
+    both (t, v) = [("SIZEOF_" <> t, v), ("ALIGNMENT_" <> t, v)]
+
+-- | Every name on x86_64 Linux, with its body.
+bodies64 :: [(Text, Text)]
+bodies64 =
+  concatMap
+    both
+    [ ("CHAR", "1"),
+      ("UNSIGNED_CHAR", "1"),
+      ("INT8_T", "1"),
+      ("UINT8_T", "1"),
+      ("SHORT", "2"),
+      ("UNSIGNED_SHORT", "2"),
+      ("INT16_T", "2"),
+      ("UINT16_T", "2"),
+      ("INT", "4"),
+      ("UNSIGNED_INT", "4"),
+      ("INT32_T", "4"),
+      ("UINT32_T", "4"),
+      ("FLOAT", "4"),
+      ("LONG", "8"),
+      ("UNSIGNED_LONG", "8"),
+      ("LONG_LONG", "8"),
+      ("UNSIGNED_LONG_LONG", "8"),
+      ("INT64_T", "8"),
+      ("UINT64_T", "8"),
+      ("DOUBLE", "8"),
+      ("VOID_P", "8")
+    ]
+    <> concatMap
+      alias
+      [ ("HSCHAR", "WORD32"),
+        ("HSINT", "VOID_P"),
+        ("HSWORD", "VOID_P"),
+        ("HSDOUBLE", "DOUBLE"),
+        ("HSFLOAT", "FLOAT"),
+        ("HSPTR", "VOID_P"),
+        ("HSFUNPTR", "VOID_P"),
+        ("HSSTABLEPTR", "VOID_P"),
+        ("INT8", "INT8_T"),
+        ("WORD8", "UINT8_T"),
+        ("INT16", "INT16_T"),
+        ("WORD16", "UINT16_T"),
+        ("INT32", "INT32_T"),
+        ("WORD32", "UINT32_T"),
+        ("INT64", "INT64_T"),
+        ("WORD64", "UINT64_T")
+      ]
+    <> [ ("WORD_SIZE_IN_BITS", "64"),
+         ("WORD_SIZE_IN_BITS_FLOAT", "64.0"),
+         ("TAG_BITS", "3"),
+         ("TAG_MASK", "((1 << TAG_BITS) - 1)")
+       ]
+  where
+    both (t, v) = [("SIZEOF_" <> t, v), ("ALIGNMENT_" <> t, v)]
+    alias (t, c) =
+      [("SIZEOF_" <> t, "SIZEOF_" <> c), ("ALIGNMENT_" <> t, "ALIGNMENT_" <> c)]

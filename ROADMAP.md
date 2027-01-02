@@ -370,8 +370,8 @@ broke during M1–M4 feedback.
 
 **In**
 - Full CPP (§3.1): Cabal macros synthesised per side, `#include` inside
-  the snapshot with `include-dirs`, optional built-in `MachDeps.h`
-  (D-84), `--cpp-define`, `--flag` on top of
+  the snapshot with `include-dirs`, built-in `MachDeps.h`
+  (D-84, D-432), `--cpp-define`, `--flag` on top of
   `.cabal` defaults and `cabal.project` (D-67); the header tooltip shows
   the assumptions and where each flag value came from (§11.4.2). (Basic
   CPP is already in M1, D-83.)

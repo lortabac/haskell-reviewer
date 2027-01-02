@@ -33,7 +33,8 @@ data CppProblem
     ErrorDirective Text
   | -- | @#warning@, with its text.
     WarningDirective Text
-  | -- | @#include@ (and @#include_next@, @#import@): read as empty.
+  | -- | @#include@ (and @#include_next@, @#import@) of anything but
+    -- MachDeps.h: read as empty.
     IncludeIgnored Text
   | -- | A gcc directive we don't run (@#assert@, @#unassert@).
     UnsupportedDirective Text

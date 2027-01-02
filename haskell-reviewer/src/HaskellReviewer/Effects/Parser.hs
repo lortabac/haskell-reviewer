@@ -51,6 +51,7 @@ import HaskellReviewer.Core.Cpp
     runCpp,
   )
 import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), packageFacts)
+import HaskellReviewer.Core.Cpp.MachDeps (machDeps)
 import HaskellReviewer.Core.Highlight (Run (..), highlightModule, noRuns, runList)
 import HaskellReviewer.Core.LineRegions (noLineRegions)
 import HaskellReviewer.Core.Markdown (Markdown (..), MarkdownEnv (..), parseMarkdown)
@@ -670,6 +671,9 @@ cppWarmUp =
           "#endif",
           "#error e",
           "#warning w",
+          "#include \"MachDeps.h\"",
+          -- Every name, to build its body.
+          "m = " <> Text.unwords (map fst (machDeps hostPlatform)),
           "#include \"x.h\"",
           "#line 1",
           "#assert a",

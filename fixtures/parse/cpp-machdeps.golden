@@ -1,0 +1,17 @@
+parsed
+module: Mask @4:8-4:12
+exports:
+  lowMask@4:14-4:21 @4:14-4:21
+imports:
+  import GHC.Exts@6:8-6:16 @6:1-7:73
+    only:
+      Word@7:4-7:8 (W#@7:10-7:12) @7:4-7:13
+      isTrue#@7:15-7:22 @7:15-7:22
+      leWord#@7:24-7:31 @7:24-7:31
+      minusWord#@7:33-7:43 @7:33-7:43
+      uncheckedShiftL#@7:45-7:61 @7:45-7:61
+      word2Int#@7:63-7:72 @7:63-7:72
+language: GHC2021
+from pragmas: CPP, MagicHash
+enabled: BangPatterns, BinaryLiterals, CPP, ConstrainedClassMethods, ConstraintKinds, DeriveDataTypeable, DeriveFoldable, DeriveFunctor, DeriveGeneric, DeriveLift, DeriveTraversable, DoAndIfThenElse, EmptyCase, EmptyDataDecls, EmptyDataDeriving, ExistentialQuantification, ExplicitForAll, FieldSelectors, FlexibleContexts, FlexibleInstances, ForeignFunctionInterface, GADTSyntax, GeneralizedNewtypeDeriving, HexFloatLiterals, ImplicitPrelude, ImplicitStagePersistence, ImportQualifiedPost, InstanceSigs, KindSignatures, ListTuplePuns, MagicHash, MonomorphismRestriction, MultiParamTypeClasses, NamedFieldPuns, NamedWildCards, NumericUnderscores, PatternGuards, PolyKinds, PostfixOperators, RankNTypes, RelaxedPolyRec, ScopedTypeVariables, StandaloneDeriving, StandaloneKindSignatures, StarIsType, TraditionalRecordSyntax, TupleSections, TypeApplications, TypeOperators, TypeSynonymInstances
+warnings:

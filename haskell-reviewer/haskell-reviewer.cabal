@@ -57,6 +57,7 @@ library
     HaskellReviewer.Core.Cpp.Expr
     HaskellReviewer.Core.Cpp.Facts
     HaskellReviewer.Core.Cpp.Lines
+    HaskellReviewer.Core.Cpp.MachDeps
     HaskellReviewer.Core.Cpp.Macros
     HaskellReviewer.Core.Cpp.Positions
     HaskellReviewer.Core.Cpp.Warning

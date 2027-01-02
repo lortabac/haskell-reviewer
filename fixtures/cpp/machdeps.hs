@@ -1,0 +1,18 @@
+before = WORD_SIZE_IN_BITS SIZEOF_HSINT
+#include "MachDeps.h"
+sizes = SIZEOF_HSINT ALIGNMENT_HSCHAR SIZEOF_LONG SIZEOF_WORD16
+bits = WORD_SIZE_IN_BITS WORD_SIZE_IN_BITS_FLOAT TAG_BITS TAG_MASK
+literal = WORD_SIZE_IN_BITS##
+#if WORD_SIZE_IN_BITS == 64
+wide = True
+#else
+wide = False
+#endif
+#if TAG_MASK != 7
+no
+#endif
+#define SIZEOF_VOID_P 2
+redefined = SIZEOF_HSINT SIZEOF_HSWORD
+#undef TAG_BITS
+#include <MachDeps.h>
+again = TAG_BITS TAG_MASK SIZEOF_VOID_P

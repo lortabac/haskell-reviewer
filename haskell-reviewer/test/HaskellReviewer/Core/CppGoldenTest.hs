@@ -62,6 +62,7 @@ cases =
     "cabal-macros-flags",
     "directives",
     "flags",
+    "machdeps",
     "macros",
     "positions",
     "real-world",

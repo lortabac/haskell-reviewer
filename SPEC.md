@@ -276,9 +276,13 @@ Rules:
     evaluate to 0 in `#if`.
   - `#include` is resolved only **inside the side's snapshot**, using the
     component's `include-dirs`. Anything else (system headers, generated
-    headers) is treated as empty, and a warning is shown. GHC's
-    `MachDeps.h` (`WORD_SIZE_IN_BITS`, …, for the host) may be built in.
-    Not required; planned for M5 (D-84).
+    headers) is treated as empty, and a warning is shown.
+  - GHC's `MachDeps.h` is built in, with the host's values and no
+    warning: `SIZEOF_*`, `ALIGNMENT_*`, `WORD_SIZE_IN_BITS`(`_FLOAT`),
+    `TAG_BITS`, `TAG_MASK`. The other `ghcautoconf.h` names are not
+    defined, and `ghcautoconf.h` itself is read as empty like any other
+    header (D-432). Once includes are read, a project's own `MachDeps.h`
+    wins, if the include search finds it.
   - `--cpp-define NAME[=VAL]` (repeatable) and `--flag [PKG:][-]NAME`
     override any of these. A bare `NAME` applies to every package that
     declares the flag.
