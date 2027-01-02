@@ -176,6 +176,10 @@ cases =
             ["-Wall", "-DFROM_GHC_OPTIONS", "-optP-DOPT_P=2", "-DUNDONE"]
       },
     plain "cpp-include.hs",
+    -- WORD_SIZE_IN_BITS from the built-in MachDeps.h, in code and in #if.
+    (plain "cpp-machdeps.hs")
+      { settings = withCpp (cppWith {platform = Platform "linux" "x86_64"})
+      },
     -- -F -pgmF inside #if 1: preprocessed, as GHC.
     plain "cpp-pgmf.hs",
     -- A BOM, then CPP: columns on line 1 don't count it.

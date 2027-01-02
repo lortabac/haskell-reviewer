@@ -110,6 +110,7 @@ genDirective =
       "#undef FOO",
       "#error e",
       "#include \"a.h\"",
+      "#include \"MachDeps.h\"",
       "#bogus FOO",
       "#",
       "#line 3",

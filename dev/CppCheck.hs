@@ -11,7 +11,9 @@
 --
 -- Both sides use the same assumptions: GHC 9.14.1, the host platform,
 -- MIN_VERSION_x(a,b,c) = 1 and VERSION_x = "unknown" for every x the
--- file uses, #include read as empty, no flags. So this checks the mechanics only.
+-- file uses, #include read as empty, no flags. So this checks the mechanics
+-- only. The exception is MachDeps.h: gcc reads the installed GHC's one,
+-- which checks our built-in copy.
 module Main (main) where
 
 import Control.Monad (forM)
@@ -39,7 +41,7 @@ import System.Directory
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeExtension, (</>))
-import System.Process (readProcessWithExitCode)
+import System.Process (readProcess, readProcessWithExitCode)
 
 main :: IO ()
 main = do
@@ -49,9 +51,12 @@ main = do
   createDirectoryIfMissing True tmp
   let header = tmp </> "ghcversion.h"
   writeFile header ghcVersionH
+  rtsDirs <- words <$> readProcess "ghc-pkg" includeDirs ""
   results <- forM files $ \f -> do
     t <- Text.IO.readFile f
-    if any isDirective (Text.lines t) then Just <$> check tmp header f t else pure Nothing
+    if any isDirective (Text.lines t)
+      then Just <$> check rtsDirs tmp header f t
+      else pure Nothing
   let rs = [r | Just r <- results]
   putStrLn $
     "same: "
@@ -60,11 +65,13 @@ main = do
       <> show (length [() | Differ <- rs])
       <> ", gcc failed: "
       <> show (length [() | GccFailed <- rs])
+  where
+    includeDirs = ["field", "rts", "include-dirs", "--simple-output"]
 
 data Result = Same | Differ | GccFailed
 
-check :: FilePath -> FilePath -> FilePath -> Text -> IO Result
-check tmp header f t = do
+check :: [FilePath] -> FilePath -> FilePath -> FilePath -> Text -> IO Result
+check rtsDirs tmp header f t = do
   let input = tmp </> "input.hs"
       names = minVersions t
       env =
@@ -76,7 +83,7 @@ check tmp header f t = do
           }
       ours = Text.splitOn "\n" (runCpp env [] t).text
   Text.IO.writeFile input (Text.unlines (map blankInclude (Text.splitOn "\n" t)))
-  (code, out, err) <- readProcessWithExitCode "gcc" (gccArgs header names input) ""
+  (code, out, err) <- readProcessWithExitCode "gcc" (gccArgs rtsDirs header names input) ""
   let theirs = byLine input (lines out)
       diffs =
         [ (n, o, g)
@@ -100,9 +107,10 @@ check tmp header f t = do
       putStrLn ("  " <> show n <> " gcc:  " <> Text.unpack g)
 
 -- | GHC's cpp flags (ghc -v3 shows them) for the host, plus MIN_VERSION_x.
-gccArgs :: FilePath -> [Text] -> FilePath -> [String]
-gccArgs header names input =
+gccArgs :: [FilePath] -> FilePath -> [Text] -> FilePath -> [String]
+gccArgs rtsDirs header names input =
   ["-E", "-undef", "-traditional", "-x", "assembler-with-cpp", "-include", header]
+    <> map ("-I" <>) rtsDirs
     <> map ("-D" <>) platformMacros
     <> ["-D__GLASGOW_HASKELL_TH__", "-D__IO_MANAGER_MIO__=1"]
     <> (if arch `elem` ["x86_64", "i386"] then ["-D__SSE__", "-D__SSE2__"] else [])
@@ -146,10 +154,14 @@ minVersions t =
 isWordChar :: Char -> Bool
 isWordChar c = c == '_' || isAsciiLower c || isAsciiUpper c || isDigit c
 
--- | gcc would fail on a missing file; we read #include as empty.
+-- | gcc would fail on a missing file; we read #include as empty. Lines
+-- with MachDeps.h stay.
 blankInclude :: Text -> Text
 blankInclude l = case Text.stripPrefix "#" l of
-  Just r | any (`Text.isPrefixOf` Text.dropWhile (== ' ') r) ["include", "import"] -> ""
+  Just r
+    | any (`Text.isPrefixOf` Text.dropWhile (== ' ') r) ["include", "import"],
+      not ("MachDeps.h" `Text.isInfixOf` r) ->
+        ""
   _ -> l
 
 -- | ghcversion.h of GHC 9.14.1, and Cabal's tool macros.
