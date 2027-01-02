@@ -33,7 +33,12 @@ import HaskellReviewer.Core.Cpp
   )
 import HaskellReviewer.Core.Cpp.Facts (FactsUsed (..), packageFacts)
 import HaskellReviewer.Core.CppPropertyTest qualified as Properties
-import HaskellReviewer.Core.Project (GhcVersion (..), PackageName (..), Platform (..))
+import HaskellReviewer.Core.Project
+  ( ComponentName (..),
+    GhcVersion (..),
+    PackageName (..),
+    Platform (..),
+  )
 import HaskellReviewer.Core.Span (Col (..), Line (..), Span (..))
 import HaskellReviewer.Effects.Parser (cppLimitsWarmUp, cppWarmUp)
 import System.Mem (disableAllocationLimit, enableAllocationLimit, setAllocationCounter)
@@ -46,6 +51,7 @@ import Test.Tasty
     testGroup,
   )
 import Test.Tasty.HUnit (HUnitFailure, assertBool, assertFailure, testCase, (@?=))
+import TestSupport (LocalPackage (..), localFacts)
 
 tests :: TestTree
 -- Runs inside warmUpParser, which runs CPP too (see test/Main.hs).
@@ -59,6 +65,7 @@ tests =
       directives,
       conditions,
       ghcMacros,
+      cabalMacros,
       positions,
       limits,
       factsAsked,
@@ -697,6 +704,121 @@ ghcMacros =
         (runCpp windows [] "#\n__IO_MANAGER_WINIO__").text
           @?= "\n1"
     ]
+
+-- | The environment of an exe of my-pkg 1.2, depending on the local
+-- other-pkg 0.3 and on dep (D-431). With @own@, on my-pkg too.
+cabalEnv :: Bool -> CppEnv
+cabalEnv own = env {facts = fs}
+  where
+    fs =
+      localFacts
+        (LocalPackage (PackageName "my-pkg") "1.2")
+        [LocalPackage (PackageName "other-pkg") "0.3"]
+        (Exe "x")
+        (map PackageName (["dep", "other-pkg"] <> ["my-pkg" | own]))
+
+cabalMacros :: TestTree
+cabalMacros =
+  testGroup
+    "Cabal's macros"
+    [ testCase "values" $ do
+        expands "VERSION_dep" "\"unknown\""
+        expands "VERSION_other_pkg" "\"0.3\""
+        expands "VERSION_my_pkg" "\"1.2\""
+        expands "CURRENT_PACKAGE_VERSION" "\"1.2\""
+        expands "CURRENT_COMPONENT_ID" "\"my-pkg-1.2-inplace-x\""
+        expands "CURRENT_PACKAGE_KEY" "CURRENT_PACKAGE_KEY"
+        expands "TOOL_VERSION_ghc" "\"9.14.1\""
+        expands "TOOL_VERSION_ghc_pkg" "\"9.14.1\""
+        expands "TOOL_VERSION_runghc" "\"9.14.1\""
+        expands "MIN_VERSION_my_pkg(9,9,9)" "1",
+      testCase "- is _ in package and tool names" $ do
+        keepsIn ["#ifdef VERSION_other_pkg"] @?= True
+        keepsIn ["#ifdef MIN_VERSION_my_pkg"] @?= True
+        keepsIn ["#ifdef MIN_TOOL_VERSION_ghc_pkg"] @?= True
+        keepsIn ["#ifdef VERSION_other-pkg"] @?= False,
+      testCase "only for packages and GHC's tools" $ do
+        keepsIn ["#ifdef VERSION_other"] @?= False
+        keepsIn ["#ifdef TOOL_VERSION_alex"] @?= False
+        keepsIn ["#ifdef MIN_TOOL_VERSION_alex"] @?= False
+        keepsIn ["#if MIN_TOOL_VERSION_alex(9,9,9)"] @?= True
+        expands "MIN_TOOL_VERSION_alex(9,9,9)" "1"
+        let undef = (cabalEnv False) {flags = [Undefine "MIN_TOOL_VERSION_alex"]}
+        (runCpp undef [] "MIN_TOOL_VERSION_alex(1,2,3)").text
+          @?= "MIN_TOOL_VERSION_alex(1,2,3)",
+      testCase "MIN_TOOL_VERSION_ghc compares" $ do
+        let at a = keepsIn ["#if MIN_TOOL_VERSION_ghc(" <> a <> ")"]
+        map at ["9,14,1", "9,14,0", "9,13,9", "8,99,9"] @?= [True, True, True, True]
+        map at ["9,14,2", "9,15,0", "10,0,0"] @?= [False, False, False]
+        let old = (cabalEnv False) {ghc = GhcVersion [9, 12]}
+            t =
+              "#if MIN_TOOL_VERSION_runghc(9,12,0) && !MIN_TOOL_VERSION_ghc(9,12,1)\n\
+              \TOOL_VERSION_ghc\n#endif"
+        (runCpp old [] t).text @?= "\n\"9.12.0\"\n",
+      testCase "-D: ours wins for a dependency, the flag for the rest" $ do
+        let flag e n = (runCpp e {flags = [Define n "F"]} [] ("#\n" <> n)).text
+            value e n = flag (cabalEnv e) n
+        value False "VERSION_dep" @?= "\n\"unknown\""
+        value False "VERSION_other_pkg" @?= "\n\"0.3\""
+        value False "VERSION_my_pkg" @?= "\nF"
+        value False "CURRENT_PACKAGE_VERSION" @?= "\nF"
+        value False "CURRENT_COMPONENT_ID" @?= "\nF"
+        value False "CURRENT_PACKAGE_KEY" @?= "\nF"
+        value False "TOOL_VERSION_ghc" @?= "\nF"
+        value False "VERSION_other" @?= "\nF"
+        -- Also a dependency: GHC's.
+        value True "VERSION_my_pkg" @?= "\n\"1.2\""
+        let calls n =
+              let e = (cabalEnv False) {flags = [Define (n <> "(a,b,c)") "0"]}
+               in (runCpp e [] ("#\n" <> n <> "(1,2,3)")).text
+        calls "MIN_VERSION_dep" @?= "\n1"
+        calls "MIN_VERSION_my_pkg" @?= "\n0"
+        calls "MIN_TOOL_VERSION_ghc" @?= "\n0",
+      testCase "-U does nothing; #undef in the file works" $ do
+        let value n =
+              let e = (cabalEnv False) {flags = [Undefine n]}
+               in (runCpp e [] ("#\n" <> n)).text
+        mapM_
+          (\(n, v) -> value n @?= "\n" <> v)
+          [ ("VERSION_dep", "\"unknown\""),
+            ("VERSION_my_pkg", "\"1.2\""),
+            ("CURRENT_PACKAGE_VERSION", "\"1.2\""),
+            ("TOOL_VERSION_ghc", "\"9.14.1\""),
+            ("VERSION_other", "VERSION_other")
+          ]
+        (runCpp (cabalEnv False) [] "#undef VERSION_dep\nVERSION_dep").text
+          @?= "\nVERSION_dep",
+      testCase "a new name alone, with no directive, is expanded" $
+        mapM_
+          (\(n, v) -> (runCpp (cabalEnv False) [] n).text @?= v)
+          [ ("VERSION_dep", "\"unknown\""),
+            ("MIN_TOOL_VERSION_alex(1,2,3)", "1"),
+            ( "MIN_TOOL_VERSION_ghc(1,2,3)",
+              "( (1) < 9 || (1) == 9 && (2) < 14\
+              \ || (1) == 9 && (2) == 14 && (3) <= 1 )"
+            ),
+            ("TOOL_VERSION_ghc", "\"9.14.1\""),
+            ("CURRENT_COMPONENT_ID", "\"my-pkg-1.2-inplace-x\""),
+            ("CURRENT_PACKAGE_VERSION", "\"1.2\"")
+          ],
+      testCase "a library's CURRENT_PACKAGE_KEY alone is expanded" $
+        (runCpp env {facts = libraryFacts} [] "CURRENT_PACKAGE_KEY").text
+          @?= "\"p-1-inplace\"",
+      testCase "names recorded, pasted too" $ do
+        let used t = (runCpp (cabalEnv False) [] t).used
+        used "VERSION_a" @?= NamesUsed (Set.singleton "VERSION_a")
+        used "x = CURRENT_PACKAGE_VERSION"
+          @?= NamesUsed (Set.singleton "CURRENT_PACKAGE_VERSION")
+        used "#define P(x,y) x/**/y\nP(VERSION_,a) P(CURRENT_,PACKAGE_VERSION)"
+          @?= NamesUsed (Set.fromList ["VERSION_a", "CURRENT_PACKAGE_VERSION"])
+    ]
+  where
+    expands m v = (runCpp (cabalEnv False) [] ("#\n" <> m)).text @?= "\n" <> v
+    keepsIn ls =
+      "yes"
+        `elem` outLines
+          (runCpp (cabalEnv False) [] (Text.unlines (ls <> ["yes", "#endif"])))
+    libraryFacts = localFacts (LocalPackage (PackageName "p") "1") [] Lib []
 
 positions :: TestTree
 positions =

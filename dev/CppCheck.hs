@@ -10,8 +10,8 @@
 -- dirs. Run with `make cpp-check`.
 --
 -- Both sides use the same assumptions: GHC 9.14.1, the host platform,
--- MIN_VERSION_x(a,b,c) = 1 and defined for every x the file uses,
--- #include read as empty, no flags. So this checks the mechanics only.
+-- MIN_VERSION_x(a,b,c) = 1 and VERSION_x = "unknown" for every x the
+-- file uses, #include read as empty, no flags. So this checks the mechanics only.
 module Main (main) where
 
 import Control.Monad (forM)
@@ -22,6 +22,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import HaskellReviewer.Core.Cpp (CppEnv (..), CppOutput (..), isDirective, runCpp)
+import HaskellReviewer.Core.Cpp.Facts (packageFacts)
 import HaskellReviewer.Core.Project
   ( GhcVersion (..),
     PackageName (..),
@@ -71,7 +72,7 @@ check tmp header f t = do
           { ghc = GhcVersion [9, 14, 1],
             platform = hostPlatform,
             flags = [],
-            buildDepends = map PackageName names
+            facts = packageFacts (map PackageName names)
           }
       ours = Text.splitOn "\n" (runCpp env [] t).text
   Text.IO.writeFile input (Text.unlines (map blankInclude (Text.splitOn "\n" t)))
@@ -106,6 +107,7 @@ gccArgs header names input =
     <> ["-D__GLASGOW_HASKELL_TH__", "-D__IO_MANAGER_MIO__=1"]
     <> (if arch `elem` ["x86_64", "i386"] then ["-D__SSE__", "-D__SSE2__"] else [])
     <> ["-DMIN_VERSION_" <> Text.unpack n <> "(a,b,c)=1" | n <- names]
+    <> ["-DVERSION_" <> Text.unpack n <> "=\"unknown\"" | n <- names]
     <> [input]
   where
     os = Text.unpack hostPlatform.os
@@ -128,13 +130,15 @@ byLine input = go False 1 IntMap.empty
         | all isDigit k, "\"" `isPrefixOf` file -> Just (read k, init (drop 1 file))
       _ -> Nothing
 
--- | The MIN_VERSION_x names a file uses, without GLASGOW_HASKELL.
+-- | The x of the MIN_VERSION_x and VERSION_x a file uses, without
+-- GLASGOW_HASKELL.
 minVersions :: Text -> [Text]
 minVersions t =
   sort . nub $
     [ n
     | w <- Text.split (not . isWordChar) t,
-      Just n <- [Text.stripPrefix "MIN_VERSION_" w],
+      Just n <-
+        [Text.stripPrefix "MIN_VERSION_" w, Text.stripPrefix "VERSION_" w],
       n /= "GLASGOW_HASKELL",
       not (Text.null n)
     ]
@@ -148,10 +152,10 @@ blankInclude l = case Text.stripPrefix "#" l of
   Just r | any (`Text.isPrefixOf` Text.dropWhile (== ' ') r) ["include", "import"] -> ""
   _ -> l
 
--- | ghcversion.h of GHC 9.14.1.
+-- | ghcversion.h of GHC 9.14.1, and Cabal's tool macros.
 ghcVersionH :: String
 ghcVersionH =
-  unlines
+  unlines $
     [ "#define __GHCVERSION_H__",
       "#define __GLASGOW_HASKELL__ 914",
       "#define __GLASGOW_HASKELL_FULL_VERSION__ \"9.14.1\"",
@@ -165,6 +169,13 @@ ghcVersionH =
       "          && (pl1) == __GLASGOW_HASKELL_PATCHLEVEL1__ \\",
       "          && (pl2) <= __GLASGOW_HASKELL_PATCHLEVEL2__ )"
     ]
+      <> concatMap tool ["ghc", "ghc_pkg", "runghc"]
+  where
+    tool t =
+      [ "#define TOOL_VERSION_" <> t <> " \"9.14.1\"",
+        "#define MIN_TOOL_VERSION_" <> t <> "(a,b,c) ( (a) < 9 || \\",
+        "  (a) == 9 && (b) < 14 || (a) == 9 && (b) == 14 && (c) <= 1 )"
+      ]
 
 -- | Every .hs file under a dir (or the file itself).
 findHs :: FilePath -> IO [FilePath]

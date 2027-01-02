@@ -21,9 +21,12 @@ import HaskellReviewer.Core.Cpp
     sameLines,
   )
 import HaskellReviewer.Core.Cpp.Facts
-  ( FactsUsed (..),
+  ( DefinedBy (..),
+    Fact (..),
+    FactsUsed (..),
     PackageFacts,
     agreeOn,
+    factMacros,
     packageFacts,
   )
 import HaskellReviewer.Core.Modules (Literate (..))
@@ -36,7 +39,8 @@ import HaskellReviewer.Core.Parser
     sameParse,
   )
 import HaskellReviewer.Core.Project
-  ( Extension (..),
+  ( ComponentName (..),
+    Extension (..),
     GhcVersion (..),
     PackageName (..),
     Platform (..),
@@ -47,6 +51,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
+import TestSupport (LocalPackage (..), localFacts)
 
 tests :: TestTree
 tests =
@@ -266,25 +271,35 @@ regionsOk = property $ do
   sequence_ [assert (r.lastLine <= length outLs) | r <- o.regions]
 
 -- | Any two sets of packages that agree on the names one run asked for
--- give the same output. See Note [Package facts] in
--- "HaskellReviewer.Core.Cpp.Facts".
+-- give the same output. A package's version only counts if asked. See
+-- Note [Package facts] in "HaskellReviewer.Core.Cpp.Facts".
 sameOutput :: Property
 sameOutput = property $ do
-  t <- forAll (genFactFile genFactCode)
-  flags <- forAll (Gen.list (Range.linear 0 2) (Gen.element factFlags))
   ps <- forAll genPackages
-  let out qs = runCpp env {facts = facts' qs} flags t
+  t0 <- forAll (genFactFile genFactCode)
+  flags0 <- forAll (Gen.list (Range.linear 0 2) (Gen.element factFlags))
+  -- Now and then, one of the package's own macros and a flag for it:
+  -- rare by chance.
+  aimed <- forAll (Gen.frequency [(2, pure Nothing), (1, Just <$> genOwnFlag ps)])
+  let (t, flags) = case aimed of
+        Nothing -> (t0, flags0)
+        Just f -> (flagName f <> "\n" <> t0, f : flags0)
+      out qs = runCpp env {facts = facts' qs} flags t
       a = out ps
   qs <- forAll (genAgreeing a.used ps)
   cover 30 "other packages" (facts' ps /= facts' qs)
   cover 10 "other packages, some names used" (facts' ps /= facts' qs && a.used /= mempty)
+  cover 10 "other version, not asked" (otherVersion ps qs)
+  cover 5 "other packages, a flag on an own macro used" $
+    facts' ps /= facts' qs && flagOnOwn a.used flags ps
   assert (agreeOn a.used (facts' ps) (facts' qs))
   out qs === a
 
 -- | The same, through the parser.
 sameResult :: Property
 sameResult = property $ do
-  t <- forAll (genFactFile (Gen.element ["a = 1", "b = 2", "c = MIN_VERSION_p(1,2,3)"]))
+  let codes = ["a = 1", "b = 2", "c = MIN_VERSION_p(1,2,3)", "d = VERSION_p"]
+  t <- forAll (genFactFile (Gen.element codes))
   ps <- forAll genPackages
   let settings qs =
         defaultParseSettings {cpp = defaultParseSettings.cpp {facts = facts' qs}}
@@ -350,28 +365,120 @@ sameFacts = property $ do
 packages :: [Text]
 packages = ["p", "q", "r", "s"]
 
-facts' :: [Text] -> PackageFacts
-facts' = packageFacts . map PackageName
+-- | A component of a local package and its build-depends, all local. A
+-- dependency on its own package has the same version ('withOwn').
+data Packages = Packages
+  { own :: LocalPackage,
+    component :: ComponentName,
+    depends :: [LocalPackage]
+  }
+  deriving (Eq, Show)
 
-genPackages :: Gen [Text]
-genPackages = Gen.subsequence packages
+facts' :: Packages -> PackageFacts
+facts' ps = localFacts ps.own ps.depends ps.component (map (.name) ps.depends)
+
+withOwn :: LocalPackage -> ComponentName -> [LocalPackage] -> Packages
+withOwn own component depends =
+  Packages
+    { own = own,
+      component = component,
+      depends = [if d.name == own.name then own else d | d <- depends]
+    }
+
+genPackages :: Gen Packages
+genPackages = do
+  own <- genPackage =<< Gen.element packages
+  depends <- Gen.subsequence packages >>= mapM genPackage
+  component <- genComponent
+  pure (withOwn own component depends)
+
+genPackage :: Text -> Gen LocalPackage
+genPackage p = LocalPackage (PackageName p) <$> Gen.element ["1", "2"]
+
+genComponent :: Gen ComponentName
+genComponent = Gen.element [Lib, Exe "x"]
 
 -- | Packages that agree with these on the names used, random elsewhere.
-genAgreeing :: FactsUsed -> [Text] -> Gen [Text]
+-- If only @MIN_VERSION_p@ was used, the version is random too.
+genAgreeing :: FactsUsed -> Packages -> Gen Packages
 genAgreeing used ps = do
   others <- genPackages
-  pure [p | p <- packages, if asked p then p `elem` ps else p `elem` others]
+  depends <- concat <$> mapM (dependency others) packages
+  own <- if current then pure ps.own else genOwn depends
+  component <- if current then pure ps.component else genComponent
+  pure (withOwn own component depends)
   where
-    asked p = case used of
-      NamesUsed ns -> Set.member ("MIN_VERSION_" <> p) ns
+    dependency others p
+      | askedVersion p = pure (named p ps.depends)
+      | asked p = mapM (const (genPackage p)) (named p ps.depends)
+      | otherwise = pure (named p others.depends)
+    genOwn depends
+      -- Its own macros were used: the same package.
+      | asked o && null (named o ps.depends) =
+          if askedVersion o then pure ps.own else genPackage o
+      -- Any other one that doesn't define a name used. A dependency's
+      -- macros win over its own.
+      | otherwise = do
+          p <- Gen.element [p | p <- packages, not (asked p) || isDep p]
+          case named p depends of
+            d : _ -> pure d
+            [] -> genPackage p
+      where
+        isDep p = not (null (named p depends))
+        PackageName o = ps.own.name
+    named p = filter ((== PackageName p) . (.name))
+    asked p = askedVersion p || askedName ("MIN_VERSION_" <> p)
+    askedVersion p = askedName ("VERSION_" <> p)
+    current =
+      any
+        (askedName . ("CURRENT_" <>))
+        ["PACKAGE_KEY", "COMPONENT_ID", "PACKAGE_VERSION"]
+    askedName n = case used of
+      NamesUsed ns -> Set.member n ns
       AnyFact -> True
+
+-- | A package on both sides, with another version.
+otherVersion :: Packages -> Packages -> Bool
+otherVersion ps qs =
+  or [p.version /= q.version | p <- locals ps, q <- locals qs, p.name == q.name]
+  where
+    locals x = x.own : x.depends
+
+-- | The macros that only Cabal's header gives: a flag wins over them.
+ownMacros :: Packages -> [Text]
+ownMacros ps = [n | (n, f) <- factMacros (facts' ps), f.by == ByCabal]
+
+-- | A flag for one of the package's own macros, which CPP asked for.
+flagOnOwn :: FactsUsed -> [MacroFlag] -> Packages -> Bool
+flagOnOwn used flags ps = any ((`elem` names) . flagName) flags
+  where
+    names = filter wasAsked (ownMacros ps)
+    wasAsked n = case used of
+      NamesUsed ns -> Set.member n ns
+      AnyFact -> True
+
+-- | A flag for one of the package's own macros.
+genOwnFlag :: Packages -> Gen MacroFlag
+genOwnFlag ps = do
+  n <- Gen.element (ownMacros ps)
+  Gen.element [Define n "9", Undefine n]
+
+-- | The macro a flag is for.
+flagName :: MacroFlag -> Text
+flagName = \case
+  Define n _ -> Text.takeWhile (/= '(') n
+  Undefine n -> n
 
 factFlags :: [MacroFlag]
 factFlags =
   [ Undefine "MIN_VERSION_p",
     Define "MIN_VERSION_q(a,b,c)" "0",
     Define "USES" "defined(MIN_VERSION_r)",
-    Undefine "MIN_VERSION_s"
+    Undefine "MIN_VERSION_s",
+    Undefine "VERSION_p",
+    Define "VERSION_q" "9",
+    Define "CURRENT_PACKAGE_VERSION" "9",
+    Undefine "CURRENT_COMPONENT_ID"
   ]
 
 -- | A file that asks for packages in every way, mostly well nested.
@@ -399,6 +506,9 @@ genFactFile code = Text.unlines . (defs <>) . concat <$> Gen.list (Range.linear 
         "#ifdef MIN_VER\\\nSION_" <> p,
         "#if HAS(" <> p <> ")",
         "#if defined MIN_VERSION_" <> p <> " && MIN_VERSION_" <> p <> "(1,2,3)",
+        "#ifdef VERSION_" <> p,
+        "#if defined(VERSION_/**/" <> p <> ")",
+        "#ifdef CURRENT_PACKAGE_KEY",
         "#if USES",
         "#if 0"
       ]
@@ -418,6 +528,10 @@ genFactCode = Text.concat <$> Gen.list (Range.linear 0 6) (Gen.element pieces)
     pieces =
       ["MIN_VERSION_" <> p | p <- packages]
         <> ["JOIN(MIN_VERSION_," <> p <> ")" | p <- packages]
+        <> ["VERSION_" <> p | p <- packages]
+        <> ["JOIN(VERSION_," <> p <> ")" | p <- packages]
+        <> ["CURRENT_PACKAGE_VERSION", "CURRENT_COMPONENT_ID"]
+        <> ["JOIN(CURRENT_,PACKAGE_KEY)"]
         <> ["(1,2,3)", "JOIN(", "HAS(", "(", ")", ",", " ", "x", "\"", "/*", "*/", "\\"]
 
 identity :: Property

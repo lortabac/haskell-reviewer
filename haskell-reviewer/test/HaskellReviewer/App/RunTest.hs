@@ -35,6 +35,7 @@ import Control.Concurrent.STM qualified as STM
 import Control.Exception
   ( AsyncException (..),
     Exception,
+    bracket_,
     evaluate,
     finally,
     throwIO,
@@ -307,6 +308,7 @@ tests =
       diffTests,
       cabalChangeTests,
       settingsNoiseTests,
+      cabalMacrosTests,
       renamesTests,
       changesTests,
       testCase "--port is passed to listen" $ do
@@ -1824,6 +1826,32 @@ settingsNoiseTests =
                 \user error (boom)"
           assertBool (show out) (crashed `elem` out)
           waitLines fake "indexing: 17 parsed, 4 shared" 1,
+      testCase "a crash in a worker: one line, the other workers stop" $ do
+        reads' <- newReads
+        -- One worker throws, once all four are reading.
+        let act n
+              | n == 4 = waitBusy reads' 4 >> ioError (userError "boom")
+              | otherwise = stuck
+        noise "HEAD~1..HEAD" (onWorkers reads' act) $ \_ fake app -> do
+          length <$> within10 (marked app) >>= (@?= 11)
+          readTVarIO reads'.busy >>= (@?= 0)
+          waitLines fake "indexing: 17 parsed, 4 shared" 1
+          out <- readIORef fake.console
+          filter ("haskell-reviewer: cannot read" `Text.isPrefixOf`) out
+            @?= [ "haskell-reviewer: cannot read the modules' package macros: \
+                  \user error (boom)"
+                ]
+          settingsLines out @?= [],
+      testCase "stop while four workers read: none is left" $ do
+        reads' <- newReads
+        out <- noise "HEAD~1..HEAD" (onWorkers reads' (const stuck)) $
+          \_ fake _ -> do
+            waitBusy reads' 4
+            pure (readIORef fake.console)
+        -- 'run' is done. One read each.
+        readTVarIO reads'.busy >>= (@?= 0)
+        readTVarIO reads'.started >>= (@?= 4)
+        filter ("haskell-reviewer: cannot" `Text.isPrefixOf`) <$> out >>= (@?= []),
       testCase "over the time limit: nothing more is read, every module is marked" $ do
         ticks <- newIORef (0 :: Word64)
         let slow d =
@@ -1857,6 +1885,27 @@ settingsNoiseTests =
                 else pure False
             if now then act else d.readEntry src p k
         }
+    -- The first four reads, one per worker, do this instead.
+    onWorkers rs act d =
+      d
+        { readEntry = \src p k -> do
+            n <- atomically $ do
+              n <- (+ 1) <$> readTVar rs.started
+              n <$ writeTVar rs.started n
+            if n <= 4
+              then
+                bracket_
+                  (atomically (STM.modifyTVar' rs.busy (+ 1)))
+                  (atomically (STM.modifyTVar' rs.busy (subtract 1)))
+                  (act n)
+              else d.readEntry src p k
+        }
+    -- Not for ever: the teardown waits for the workers, so a test that
+    -- fails to stop them must still end.
+    stuck = threadDelay 20_000_000 >> ioError (userError "not stopped")
+    newReads = Reads <$> newTVarIO 0 <*> newTVarIO 0
+    waitBusy rs n =
+      within10 (atomically (readTVar rs.busy >>= STM.check . (>= n)))
     -- Head's modules with a settings mark.
     marked app = do
       r <- getSide app "modules" "head"
@@ -1868,6 +1917,50 @@ settingsNoiseTests =
           "\"settingsChanged\":true" `Text.isInfixOf` part,
           let name = Text.takeWhile (/= '"') part
         ]
+
+-- | The reads of a test with 'onWorkers'.
+data Reads = Reads
+  { started :: STM.TVar Int,
+    -- | Reading now, out of the ones changed.
+    busy :: STM.TVar Int
+  }
+
+-- | A version bump, on @cabal-macros.sh@ (D-431): only the modules
+-- whose CPP asks for the version are marked and parsed twice. The real
+-- parser, one worker. Goldens in fixtures/repos.
+cabalMacrosTests :: TestTree
+cabalMacrosTests =
+  testGroup
+    "cabal-macros"
+    [ goldenVsString "head module tree" (golden "head") $
+        bump $
+          \_ _ app -> line <$> getSide app "modules" "head",
+      goldenVsString "base module tree" (golden "base") $
+        bump $
+          \_ _ app -> line <$> getSide app "modules" "base",
+      goldenVsString "api/changes" (golden "api") $
+        bump $ \_ fake app -> do
+          waitLines fake "changes: " 1
+          r <- getSidePath app ["changes"]
+          r.status @?= 200
+          either (assertFailure . show) (pure . (<> "\n")) (cborToJson r.body),
+      testCase "log lines: changed first, parsed once or twice" $
+        bump $ \_ fake _ -> do
+          waitLines fake "indexing: 6 parsed, 2 shared" 1
+          out <- readIORef fake.console
+          let changed = "changed: 2 on head, 2 on base, indexed first"
+          assertBool (show out) (changed `elem` out)
+          filter ("settings: " `Text.isPrefixOf`) out
+            @?= ["settings: 4 texts read in 0 ms"]
+    ]
+  where
+    golden n = "../fixtures/repos/cabal-macros." <> n <> ".json"
+    bump =
+      runChangesOf
+        "cabal-macros"
+        "HEAD~1..HEAD"
+        (\d -> d {indexWorkers = pure 1})
+    line r = r.body <> "\n"
 
 -- | api/diff-files through 'run' and the real probe on @renames.sh@
 -- (D-325): ROOT is pkg/, so other/ is outside. Goldens in
@@ -2672,7 +2765,7 @@ skipOnGhc912 name body
       testCase (name <> " (skipped on GHC 9.12, Q-RTS-BLACKHOLE)") (pure ())
   | otherwise = testCase name body
 
-blockForever :: IO ()
+blockForever :: IO a
 blockForever = forever (threadDelay 1_000_000)
 
 assertRunning :: Maybe a -> Assertion

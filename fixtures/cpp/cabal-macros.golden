@@ -1,0 +1,100 @@
+== text
+{-# LANGUAGE CPP #-}
+-- my-pkg 1.2, sublibrary foo. It depends on base and on the local
+-- other-pkg 0.3.
+module CabalMacros where
+
+-- A dependency we don't know the version of.
+versionBase = "unknown"
+
+versionBaseDefined = 1
+
+
+-- A local dependency. - is _.
+versionOther = "0.3"
+
+otherDefined = 1
+
+
+-- The package itself.
+versionSelf = "1.2"
+
+selfDefined = 1
+
+
+-- Nobody's.
+versionNone = VERSION_none
+
+noneDefined = 1
+
+
+packageVersion = "1.2"
+packageKey = "my-pkg-1.2-inplace-foo"
+componentId = "my-pkg-1.2-inplace-foo"
+
+
+currentDefined = True
+
+
+-- GHC's tools.
+toolGhc = "9.14.1"
+toolGhcPkg = "9.14.1"
+toolRunghc = "9.14.1"
+
+
+
+
+ghcNewEnough = True
+
+
+
+
+
+runghcDefined = True
+
+
+-- Another tool.
+
+
+
+
+alexNewEnough = True
+
+
+== regions
+directive 8-8
+directive 10-10
+directive 14-14
+directive 16-16
+directive 20-20
+directive 22-22
+directive 26-26
+directive 28-28
+directive 33-34
+directive 36-36
+directive 42-42
+excluded 43-43
+directive 44-45
+directive 47-48
+excluded 49-49
+directive 50-51
+directive 53-53
+directive 56-56
+excluded 57-57
+directive 58-59
+directive 61-61
+== warnings
+== positions
+7: 1 copied 7:1 15 expanded 7:15-7:27
+9: 1 copied 9:1 22 expanded 9:22-9:45
+13: 1 copied 13:1 16 expanded 13:16-13:33
+15: 1 copied 15:1 16 expanded 15:16-15:44
+19: 1 copied 19:1 15 expanded 19:15-19:29
+21: 1 copied 21:1 15 expanded 21:15-21:40
+27: 1 copied 27:1 15 expanded 27:15-27:38
+30: 1 copied 30:1 18 expanded 30:18-30:41
+31: 1 copied 31:1 14 expanded 31:14-31:33
+32: 1 copied 32:1 15 expanded 32:15-32:35
+39: 1 copied 39:1 11 expanded 39:11-39:27
+40: 1 copied 40:1 14 expanded 40:14-40:34
+41: 1 copied 41:1 14 expanded 41:14-41:33

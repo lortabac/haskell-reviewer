@@ -4,12 +4,19 @@ module HaskellReviewer.Core.ModulesTest (tests) where
 
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Cpp (CppEnv (..), MacroFlag (..))
-import HaskellReviewer.Core.Cpp.Facts (packageFacts)
+import HaskellReviewer.Core.Cpp.Facts
+  ( DefinedBy (..),
+    Fact (..),
+    PackageMacro (..),
+    componentFacts,
+    factMacros,
+  )
 import HaskellReviewer.Core.FileList
   ( EntryKind (..),
     FileList,
@@ -536,8 +543,51 @@ settingsTests =
     [ testCase "findModule: the component's settings; GHC2021 for other files" findTest,
       testCase
         "moduleParseSettings: component, file and the project's GHC"
-        parseSettingsTest
+        parseSettingsTest,
+      testCase "package macros: CURRENT_* by component" currentTest,
+      testCase "package macros: local and other versions" versionsTest
     ]
+
+-- | The package macros of each component of the index.
+macrosOf :: ModuleIndex -> [(ComponentName, [(Text, Fact)])]
+macrosOf idx =
+  [(c.name, factMacros c.settings.facts) | p <- idx.packages, c <- p.components]
+
+currentTest :: Assertion
+currentTest = do
+  let names = [Lib, SubLib "s", Exe "e", Test "t", Bench "b"]
+      idx = onePackage [] [comp n [] | n <- names]
+      current =
+        [ (n, [(m, v) | (m, Fact (StringMacro v) ByCabal) <- ms, isCurrent m])
+        | (n, ms) <- macrosOf idx
+        ]
+      isCurrent = Text.isPrefixOf "CURRENT_"
+      version = ("CURRENT_PACKAGE_VERSION", "1.0")
+      both i =
+        [("CURRENT_COMPONENT_ID", i), ("CURRENT_PACKAGE_KEY", i), version]
+      one i = [("CURRENT_COMPONENT_ID", i), version]
+  current
+    @?= [ (Lib, both "p-1.0-inplace"),
+          (SubLib "s", both "p-1.0-inplace-s"),
+          (Exe "e", one "p-1.0-inplace-e"),
+          (Test "t", one "p-1.0-inplace-t"),
+          (Bench "b", one "p-1.0-inplace-b")
+        ]
+
+versionsTest :: Assertion
+versionsTest = do
+  let c =
+        (lib [])
+          { P.buildDepends = [PackageName "other-pkg", PackageName "base"]
+          }
+      q = packageAt "0.3" "other-pkg" []
+      idx = index (files []) (project [package "p" [c], q])
+      ms = concatMap snd (macrosOf idx)
+  [(m, f) | (m, f) <- ms, "VERSION_" `Text.isPrefixOf` m]
+    @?= [ ("VERSION_base", Fact (StringMacro "unknown") ByGhc),
+          ("VERSION_other_pkg", Fact (StringMacro "0.3") ByGhc),
+          ("VERSION_p", Fact (StringMacro "1.0") ByCabal)
+        ]
 
 findTest :: Assertion
 findTest = do
@@ -551,13 +601,14 @@ findTest = do
             P.buildDepends = [PackageName "base"]
           }
       idx = onePackage ["p/src/A.hs", "p/tools/B.lhs", "p/tools/C.lhsig"] [c]
+      local = Map.singleton (PackageName "p") "1.0"
       settings =
         ComponentSettings
           { language = GHC2024,
             extensions = [Extension "CPP" True],
             ghcOptions = ["-Wall"],
             cppOptions = ["-DX"],
-            facts = packageFacts [PackageName "base"],
+            facts = componentFacts local (package "p" [c]) c,
             libraryDepends = []
           }
   findModule idx (ComponentModule (PackageName "p") Lib (ModuleName "A"))
@@ -619,7 +670,11 @@ parseSettingsTest = do
               { ghc = ghc,
                 platform = hostPlatform,
                 flags = [Define "X" "1", Undefine "Y"],
-                facts = packageFacts [PackageName "base", PackageName "text"]
+                facts =
+                  componentFacts
+                    (Map.singleton (PackageName "p") "1.0")
+                    (package "p" [c])
+                    c
               }
         }
   fmap (.kind) (settingsOf "S") @?= Just SignatureFile
@@ -656,10 +711,13 @@ implicitProject :: [ProjectWarning] -> Project
 implicitProject ws = (project []) {P.source = ImplicitRootCabalFiles, P.warnings = ws}
 
 package :: Text -> [Component] -> Package
-package name cs =
+package = packageAt "1.0"
+
+packageAt :: Text -> Text -> [Component] -> Package
+packageAt version name cs =
   Package
     { name = PackageName name,
-      version = "1.0",
+      version = version,
       cabalFile = path "p/p.cabal",
       flags = [],
       components = cs

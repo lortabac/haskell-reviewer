@@ -32,6 +32,10 @@ module TestSupport
     assertFds,
     cancelledManyTimes,
 
+    -- * Package macros
+    LocalPackage (..),
+    localFacts,
+
     -- * Test order
     linearTimeGate,
     afterLinearTimeGate,
@@ -46,9 +50,20 @@ import Control.Monad (forM, forM_, unless, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.List (isPrefixOf, sort)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe)
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
+import HaskellReviewer.Core.Cpp.Facts (PackageFacts, componentFacts)
+import HaskellReviewer.Core.Project
+  ( Component (..),
+    ComponentName,
+    Language (..),
+    Package (..),
+    PackageName (..),
+  )
+import HaskellReviewer.Core.RelPath (relPathFromSegments)
 import HaskellReviewer.Core.Root (Root (..))
 import HaskellReviewer.Effects.Clock (Microseconds)
 import HaskellReviewer.Effects.Git
@@ -431,3 +446,41 @@ linearTimeGate =
 -- group (D-378).
 afterLinearTimeGate :: TestTree -> TestTree
 afterLinearTimeGate = Tasty.after AllFinish "/Linear time gate/"
+
+-- * Package macros
+
+-- | A package of the project.
+data LocalPackage = LocalPackage
+  { name :: PackageName,
+    version :: Text
+  }
+  deriving (Eq, Show)
+
+-- | The package macros of a component of the first package, with these
+-- other local packages and build-depends.
+localFacts ::
+  LocalPackage -> [LocalPackage] -> ComponentName -> [PackageName] -> PackageFacts
+localFacts own others component depends =
+  componentFacts
+    (Map.fromList [(p.name, p.version) | p <- own : others])
+    Package
+      { name = own.name,
+        version = own.version,
+        cabalFile = maybe (error "bad path") id (relPathFromSegments ["p.cabal"]),
+        flags = [],
+        components = []
+      }
+    Component
+      { name = component,
+        buildable = True,
+        sourceDirs = [],
+        language = Haskell2010,
+        extensions = [],
+        buildDepends = depends,
+        libraryDepends = [],
+        mainIs = Nothing,
+        modules = [],
+        ghcOptions = [],
+        cppOptions = [],
+        includeDirs = []
+      }

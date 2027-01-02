@@ -251,16 +251,29 @@ Rules:
     **host** platform.
   - Cabal flags take their `.cabal` **default** values, unless
     `cabal.project` sets them (D-67).
-  - `MIN_VERSION_pkg(…)` evaluates to **true** for any package. But
+  - `MIN_VERSION_pkg(…)` evaluates to **true** for any package, and
+    `MIN_TOOL_VERSION_x(…)` for any tool but GHC's. But
     `defined(MIN_VERSION_pkg)` and `#ifdef MIN_VERSION_pkg` are true only
-    for packages in the component's `build-depends` on that side, with `-`
-    in names turned into `_` (D-84). `__GLASGOW_HASKELL__` and
+    for packages in the component's `build-depends` on that side and the
+    package itself, with `-` in names turned into `_` (D-84, D-431).
+    `__GLASGOW_HASKELL__` and
     `MIN_VERSION_GLASGOW_HASKELL(…)` are both derived from the **detected
     project GHC version** (§7.1), falling back to the parser's version, so
     the two can never disagree.
-  - Cabal's generated macros (`VERSION_pkg`, `CURRENT_PACKAGE_VERSION`,
-    `CURRENT_COMPONENT_ID`) are synthesised from the `.cabal` file on that
-    side. As in `cpp`, undefined macros evaluate to 0 in `#if`.
+  - Cabal's generated macros are made from the `.cabal` files of that
+    side (D-431):
+    - `VERSION_pkg` for the same packages: the version for local ones,
+      `"unknown"` for others;
+    - `CURRENT_PACKAGE_VERSION`, `CURRENT_COMPONENT_ID` and, in a
+      library, `CURRENT_PACKAGE_KEY`, with cabal-install's in-place id
+      (`p-0.1-inplace`, `p-0.1-inplace-foo`);
+    - `TOOL_VERSION_t` and `MIN_TOOL_VERSION_t` for `ghc`, `ghc_pkg` and
+      `runghc`, with the detected GHC version.
+
+    A `-D` flag wins over them, but not over a dependency's
+    `VERSION_pkg` and `MIN_VERSION_pkg`, which GHC defines after the
+    flags. `-U` does nothing to either. As in `cpp`, undefined macros
+    evaluate to 0 in `#if`.
   - `#include` is resolved only **inside the side's snapshot**, using the
     component's `include-dirs`. Anything else (system headers, generated
     headers) is treated as empty, and a warning is shown. GHC's
@@ -1986,8 +1999,9 @@ appears at once and fills in progressively.
   the Changes view is ready as early as possible. Modules are paired by
   id. A module is changed if it is on one side only, its blob differs,
   or its parse settings (extensions, CPP flags, ...) differ in something
-  its text can use (D-430): the packages of `build-depends` count only if
-  CPP asked for them. To know that, the text of a module with other
+  its text can use (D-430): the package macros (from `build-depends` and
+  from the names and versions of local packages, D-431) count only if CPP
+  asked for them. To know that, the text of a module with other
   packages and equal other settings is read once, before the module tree
   is shown. A module moved by
   `hs-source-dirs` with the same blob and settings is not changed (D-317).
@@ -2327,8 +2341,9 @@ settings, the package facts the text uses)* (D-320, D-430). The core
 settings are all the parse depends on but the text and the packages:
 language, extensions, ghc-options, the rest of the CPP environment (GHC,
 platform, `-D`/`-U` flags), literate style and file kind, compared by
-equality. The packages of `build-depends` are facts,
-not core: CPP records which ones it asked for, and a result is shared with
+equality. The macros from `build-depends`, and from the
+names and versions of local packages, are facts, not core: CPP records
+which ones it asked for, and a result is shared with
 any settings that have the same core and the same value for those. If the
 parse was too slow or crashed, all of them count. Included files are not
 read yet, so they are not part of the key. So in diff mode an unchanged

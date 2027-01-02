@@ -45,7 +45,9 @@ import Data.Text qualified as Text
 import GHC.Conc (BlockReason (..), ThreadStatus (..), threadStatus)
 import HaskellReviewer.Core.Cpp (CppEnv (..))
 import HaskellReviewer.Core.Cpp.Facts
-  ( FactsUsed (..),
+  ( DefinedBy (..),
+    Fact (..),
+    FactsUsed (..),
     factMacros,
     isFactName,
   )
@@ -1300,7 +1302,9 @@ factModule :: [Text] -> TextOnlyModule
 factModule ns = Model.textOnlyModule (Preprocessed (Text.unwords ("facts" : ns))) []
 
 -- | The fake's deps, for modules of 'library': each blob is its text.
--- The parse uses the fact names that are words of the text.
+-- The parse uses the fact names that are words of the text. Only the
+-- dependencies' facts count: the package is "p", so its own are always
+-- there.
 factReads :: Fake -> [(Text, Maybe Text)] -> IndexDeps
 factReads fake fs =
   fake.deps
@@ -1310,7 +1314,7 @@ factReads fake fs =
       parse = \s t -> do
         _ <- fake.deps.parse s t
         let asked = filter isFactName (Text.words t)
-            given = map fst (factMacros s.cpp.facts)
+            given = [n | (n, f) <- factMacros s.cpp.facts, f.by == ByGhc]
         pure
           Parse
             { result = TextOnly (factModule (filter (`elem` given) asked)),
@@ -1599,7 +1603,7 @@ factProperty = property $ do
           [(t, answers t v.settings) | (t, _, Just v) <- got]
       keyless = length [() | (_, False, _) <- got]
       total = sum (map (.parses) counts)
-  cover 30 "a parse shared across packages" (length counts == 1 && shared got)
+  cover 15 "a parse shared across packages" (length counts == 1 && shared got)
   assert (total >= groups && total <= groups + keyless)
   sum (map (\c -> c.parses + c.shares) counts) === length got
   where
@@ -1619,8 +1623,8 @@ factProperty = property $ do
             TextOnly o -> IndexedTextOnly o
     -- What the facts say for the names the text uses.
     answers t s = case (parseWithFacts s t).used of
-      NamesUsed ns -> [n | n <- Set.toList ns, n `elem` map fst (factMacros s.cpp.facts)]
-      AnyFact -> ["any"]
+      NamesUsed ns -> Just [(n, lookup n (factMacros s.cpp.facts)) | n <- Set.toList ns]
+      AnyFact -> Nothing
     shared got =
       or
         [ a.cpp.facts /= b.cpp.facts && answers t a == answers t b

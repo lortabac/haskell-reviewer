@@ -34,7 +34,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import HaskellReviewer.Core.Cpp.Facts
-  ( FactsUsed,
+  ( DefinedBy (..),
+    Fact (..),
+    FactsUsed,
     PackageFacts,
     PackageMacro (..),
     factMacros,
@@ -78,14 +80,29 @@ arch names are GHC's, and System.Info uses the same ones (linux,
 darwin, mingw32, x86_64, aarch64, i386). With --ghc 9.12 the missing
 numbers are 0.
 
-Without -hide-all-packages GHC also adds MIN_VERSION_pkg and
-VERSION_pkg for every exposed package; Cabal hides them all and adds
-its own for the build-depends. We don't know the versions, so (SPEC
-§3.1, D-84): MIN_VERSION_pkg(...) is 1 for any package, but
-defined(MIN_VERSION_pkg) only for build-depends, with - turned into _.
-VERSION_pkg is left out. The table records which packages it was asked
-for: a change to the others is not a change for the module (Note
-[Package facts] in "HaskellReviewer.Core.Cpp.Facts").
+Package macros come from two headers (D-431):
+
+- GHC makes MIN_VERSION_pkg and VERSION_pkg for every exposed package,
+  the build-depends under Cabal. It adds them after the -optP flags
+  with no guard, so ours win against -D, like the built-ins.
+- Cabal's cabal_macros.h also has them for the package itself, plus
+  CURRENT_* and TOOL_VERSION_*, each under #ifndef. It's read after the
+  flags, so -D wins.
+
+-U does nothing to either, as both come after the flags. #undef in the
+file works.
+
+We don't know the versions of other packages (SPEC §3.1, D-84): their
+VERSION_pkg is "unknown", and MIN_VERSION_pkg(...) is 1 for any
+package, but defined(MIN_VERSION_pkg) only for build-depends and the
+package itself, with - turned into _. The table records which macros it
+was asked for: a change to the others is not a change for the module
+(Note [Package facts] in "HaskellReviewer.Core.Cpp.Facts").
+
+Of Cabal's tools we only know ghc, ghc_pkg and runghc, which have GHC's
+version. For another one, MIN_TOOL_VERSION_x(...) is 1 and nothing is
+defined. A file in no component gets the tool macros too, unlike in
+Cabal: harmless.
 
 Left out, as they depend on flags: __PIC__, AVX/SSE4/FMA,
 __GLASGOW_HASKELL_LLVM__, __GLASGOW_HASKELL_ASSERTS_IGNORED__. Also
@@ -107,7 +124,8 @@ data Macro
     FunctionMacro Int [BodyPart]
   | -- | @__LINE__@.
     LineMacro
-  | -- | @MIN_VERSION_pkg(…)@: 1 with any arguments.
+  | -- | @MIN_VERSION_pkg(…)@ and @MIN_TOOL_VERSION_x(…)@: 1 with any
+    -- arguments.
     MinVersionMacro
   deriving (Eq, Show)
 
@@ -118,8 +136,8 @@ data Macro
 data BodyPart = Lit Text | Param Int | QuotedParam Int
   deriving (Eq, Show)
 
--- | Defined macros by name. Also the @MIN_VERSION_@ names that were
--- undefined: they don't get the default of 1 any more ('lookupMacro').
+-- | Defined macros by name. Also the names that were undefined: a
+-- @MIN_@ one doesn't get the default of 1 any more ('lookupMacro').
 -- And the package facts asked for so far: see Note [Package facts] in
 -- "HaskellReviewer.Core.Cpp.Facts". The constructor is not exported, so
 -- nothing can look a name up and not record it.
@@ -140,24 +158,71 @@ data MacroFlag
 
 -- * Building
 
--- | The macros before the file: the flags, in order, then what GHC
--- defines (Note [GHC's macros]), then the packages' macros. GHC passes
--- its own -D after the user's, so the built-ins win:
--- @-U__GLASGOW_HASKELL__@ does nothing.
+-- | The macros before the file: the flags, in order; Cabal's, each if
+-- not defined yet; then GHC's, over the flags (Note [GHC's macros]).
 macroTable :: GhcVersion -> Platform -> PackageFacts -> [MacroFlag] -> MacroTable
 macroTable ghc p facts flags =
-  foldl' (\m (n, x) -> defineMacro n x m) fromFlags (builtins ghc p <> packages)
+  foldl' define withCabal (builtins ghc p <> packages ByGhc)
   where
     fromFlags = foldl' applyFlag (MacroTable Map.empty Set.empty mempty) flags
-    packages = [(n, packageMacro m) | (n, m) <- factMacros facts]
+    withCabal = foldl' defineNew fromFlags (toolMacros ghc <> packages ByCabal)
+    define m (n, x) = defineMacro n x m
+    defineNew m (n, x)
+      | Map.member n m.defs = m
+      | otherwise = defineMacro n x m
+    packages who = [(n, packageMacro f.macro) | (n, f) <- factMacros facts, f.by == who]
     packageMacro = \case
       MinVersion -> MinVersionMacro
+      StringMacro t -> stringMacro t
+
+-- | Cabal's macros for the tools that come with GHC.
+toolMacros :: GhcVersion -> [(Text, Macro)]
+toolMacros ghc = concatMap tool ["ghc", "ghc_pkg", "runghc"]
+  where
+    tool t =
+      ("TOOL_VERSION_" <> t, stringMacro (fullVersion ghc))
+        : [m | Right m <- [parseDefine [minVersion t]]]
+    -- Cabal's formula, on one line.
+    minVersion t =
+      "MIN_TOOL_VERSION_"
+        <> t
+        <> "(major1,major2,minor) ( (major1) < "
+        <> part 0
+        <> " || (major1) == "
+        <> part 0
+        <> " && (major2) < "
+        <> part 1
+        <> " || (major1) == "
+        <> part 0
+        <> " && (major2) == "
+        <> part 1
+        <> " && (minor) <= "
+        <> part 2
+        <> " )"
+    part = showText . versionPart ghc
+
+stringMacro :: Text -> Macro
+stringMacro t = ObjectMacro (lexText ("\"" <> t <> "\""))
+
+-- | A number of the version, from 0. A missing one is 0.
+versionPart :: GhcVersion -> Int -> Int
+versionPart (GhcVersion ns) i = case drop i ns of
+  n : _ -> n
+  [] -> 0
+
+-- | With at least three numbers.
+fullVersion :: GhcVersion -> Text
+fullVersion (GhcVersion ns) =
+  Text.intercalate "." (map showText (ns <> replicate (3 - length ns) 0))
+
+showText :: Int -> Text
+showText = Text.pack . show
 
 -- | What GHC defines.
 builtins :: GhcVersion -> Platform -> [(Text, Macro)]
-builtins (GhcVersion ns) p =
+builtins ghc p =
   [ ("__GLASGOW_HASKELL__", obj (num (part 0 * 100 + part 1))),
-    ("__GLASGOW_HASKELL_FULL_VERSION__", obj ("\"" <> fullVersion <> "\"")),
+    ("__GLASGOW_HASKELL_FULL_VERSION__", stringMacro (fullVersion ghc)),
     ("__GLASGOW_HASKELL_PATCHLEVEL1__", obj (num (part 2))),
     ("__GLASGOW_HASKELL_PATCHLEVEL2__", obj (num (part 3))),
     ("__GHCVERSION_H__", obj ""),
@@ -174,12 +239,9 @@ builtins (GhcVersion ns) p =
     <> [("__IO_MANAGER_WINIO__", obj "1") | p.os == "mingw32"]
     <> [m | Right m <- [parseDefine [minVersionGhc]]]
   where
-    part i = case drop i ns of
-      n : _ -> n
-      [] -> 0
-    num = Text.pack . show
+    part = versionPart ghc
+    num = showText
     obj = ObjectMacro . lexText
-    fullVersion = Text.intercalate "." (map num (ns <> replicate (3 - length ns) 0))
     x86 = p.arch == "x86_64" || p.arch == "i386"
     -- From ghcversion.h, on one line.
     minVersionGhc =
@@ -352,10 +414,10 @@ undefineMacro n m =
 
 -- * Lookup
 
--- | A macro by name. A @MIN_VERSION_pkg@ never defined is still 1
--- when called (SPEC §3.1), but not 'isDefined'. After @#undef@ it's
--- just a name, as in gcc. Go on with the table given back: it has the
--- name recorded, if it's a fact's.
+-- | A macro by name. A @MIN_VERSION_pkg@ or @MIN_TOOL_VERSION_x@ never
+-- defined is still 1 when called (SPEC §3.1), but not 'isDefined'.
+-- After @#undef@ it's just a name, as in gcc. Go on with the table given
+-- back: it has the name recorded, if it's a fact's.
 lookupMacro :: Text -> MacroTable -> (Maybe Macro, MacroTable)
 lookupMacro n m = (found, ask n m)
   where
@@ -387,3 +449,4 @@ ask n m
 isMinVersion :: Text -> Bool
 isMinVersion n =
   "MIN_VERSION_" `Text.isPrefixOf` n && n /= "MIN_VERSION_GLASGOW_HASKELL"
+    || "MIN_TOOL_VERSION_" `Text.isPrefixOf` n

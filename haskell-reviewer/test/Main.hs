@@ -106,7 +106,7 @@ import HaskellReviewer.Effects.HelperTest qualified
 import HaskellReviewer.Effects.Lang (warmUpLangs)
 import HaskellReviewer.Effects.LangTest qualified
 import HaskellReviewer.Effects.LogTest qualified
-import HaskellReviewer.Effects.Parser (warmUpParser)
+import HaskellReviewer.Effects.Parser (warmUpFacts, warmUpParser)
 import HaskellReviewer.Effects.RevisionsTest qualified
 import HaskellReviewer.Effects.Source (warmUpListing, warmUpObjects, warmUpWorkTree)
 import HaskellReviewer.Effects.SourceTest qualified
@@ -183,6 +183,8 @@ main = do
   -- The same for the refs route. It parses and resolves the warm-up
   -- project too, here on one thread.
   warmUpRefs
+  -- Diff sessions read package facts, each after its own warm-up.
+  warmUpFacts
   -- And for the text search route.
   warmUpTextSearch
   -- The line diff's paths, before its tests run in parallel.
